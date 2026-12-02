@@ -701,6 +701,26 @@ Deno.test("a pin is its chat's line, by who pinned, naming the message it is of"
   assertEquals(unpin.payload?.ref_external_id, `whatsapp:${pinnedID}`);
 });
 
+Deno.test("a message the account starred is its own view of the chat, naming the message", async () => {
+  const { handler, published } = harness();
+  const starredID = "wmw.5491100000000.5491100000001.5491100000001.M1";
+  await handler(post(
+    "/whatsapp-web-webhook",
+    batch({
+      rooms: [{
+        address: "5491100000001",
+        view: { starred: true },
+        message: starredID,
+        timestamp: "2026-09-28T12:00:00Z",
+      }],
+    }),
+  ));
+  const [star] = published as MessageEvent[];
+  assertEquals(said(star), { view: { starred: true } });
+  assertEquals(star.payload?.ref_external_id, `whatsapp:${starredID}`);
+  assertEquals(star.envelope.sender, undefined); // the account's own view: nobody else's line
+});
+
 Deno.test("a call and a direct chat's timer are lines in their chat, by who did it", async () => {
   const { handler, published } = harness();
   await handler(post(
