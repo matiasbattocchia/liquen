@@ -737,7 +737,7 @@ one peripheral for both.
   extra?: {}        // the sidecar: backfill·muted·archived (silencing marks), consumed, silence, via, exec, sender_* (sender facts), <service> provenance, raw
   status?: {        // delivery lifecycle — ONE mutable json_patch-merged column, never events
     state?          // the stage whose stamp landed last (envelope.status is its shorthand view):
-                    // queued · dispatched · failed · delivered · read · deleted
+                    // queued · dispatched · failed · delivered · read · played · deleted
     queued_at? · dispatched_at? · failed_at?   // one stamp per state, named after it — the
                     // stamps stay as the row's history; an agent's message bound for a wire
                     // is born `queued` (the store stamps it), and `queued` again is the

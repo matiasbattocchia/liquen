@@ -558,7 +558,7 @@ function nameMentionTokens(
  *  bridge's `sent` names what the dispatch stamp already said (`dispatched`) and moves
  *  nothing. */
 function stateOf(status: Record<string, unknown>): DeliveryStatus | undefined {
-  for (const key of ["failed", "read", "delivered"] as const) {
+  for (const key of ["failed", "played", "read", "delivered"] as const) {
     if (status[key] !== undefined) return key;
   }
   return undefined;
@@ -881,10 +881,10 @@ function mapRevoke(
   ];
 }
 
-/** Delivery/read receipts → the row's `status` lifecycle (§3): `state` takes the furthest
- *  stage, and every stage present lands on its own stamp (`delivered_at`, `read_at`,
- *  `failed_at`) — scalars in a direct chat, and in groups per-participant maps that
- *  `json_patch` accumulates reader by reader. */
+/** Delivery/read/played receipts → the row's `status` lifecycle (§3): `state` takes the
+ *  furthest stage, and every stage present lands on its own stamp (`delivered_at`,
+ *  `read_at`, `played_at`, `failed_at`) — scalars in a direct chat, and in groups
+ *  per-participant maps that `json_patch` accumulates reader by reader. */
 function mapStatus(
   s: NonNullable<WABatch["statuses"]>[number],
   connection: string,
@@ -899,6 +899,9 @@ function mapStatus(
     st.delivered_at = s.status.delivered as Lifecycle["delivered_at"];
   }
   if (s.status.read !== undefined) st.read_at = s.status.read as Lifecycle["read_at"];
+  if (s.status.played !== undefined) {
+    st.played_at = s.status.played as Lifecycle["played_at"];
+  }
   return mergeOnly(connection, s.external_id, now(), { status: st });
 }
 

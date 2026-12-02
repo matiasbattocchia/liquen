@@ -577,7 +577,7 @@ export function pgSweeper(
              AND NOT flag(extra, 'delta')
              AND status ->> 'reported_at' IS NULL
              AND (status ->> 'withdrawn_at' IS NOT NULL
-                    AND status ->> 'state' NOT IN ('dispatched', 'delivered', 'read')
+                    AND status ->> 'state' NOT IN ('dispatched', 'delivered', 'read', 'played')
                   OR status ->> 'state' = 'failed'
                     AND status ->> 'withdrawn_at' IS NULL
                     AND (external_id IS NOT NULL
@@ -618,7 +618,7 @@ export function pgSweeper(
            WHERE type = 'message' AND agent_id IS NOT NULL
              AND payload ->> 'turn_id' IS NOT NULL
              AND NOT flag(extra, 'delta')
-             AND status ->> 'state' IN ('dispatched', 'delivered', 'read')
+             AND status ->> 'state' IN ('dispatched', 'delivered', 'read', 'played')
              AND status ->> 'corrected_at' IS NULL
              AND (status ->> 'stalled_at' IS NOT NULL
                   OR status ->> 'reported_at' IS NOT NULL

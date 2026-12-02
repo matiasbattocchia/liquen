@@ -363,6 +363,7 @@ export type DeliveryStatus =
   | "failed"
   | "delivered"
   | "read"
+  | "played"
   | "deleted"
   | "withdrawn";
 
@@ -385,6 +386,8 @@ export interface Lifecycle {
   failed_at?: string;
   delivered_at?: string | Record<string, string>;
   read_at?: string | Record<string, string>;
+  /** A voice note listened to, a view-once medium opened: past `read`, never before it. */
+  played_at?: string | Record<string, string>;
   deleted_at?: string;
   attempts?: number;
   error?: string;

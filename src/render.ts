@@ -2206,7 +2206,7 @@ interface LineOpts {
 }
 
 /** The states of a message that went out. */
-const OUT = new Set(["dispatched", "delivered", "read"]);
+const OUT = new Set(["dispatched", "delivered", "read", "played"]);
 
 /** Whether a line wears no `id`: an add or a remove (a reaction, a transcript) is a leaf,
  *  and nothing in the vocabulary points back at one. */

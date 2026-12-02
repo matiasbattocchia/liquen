@@ -1106,6 +1106,24 @@ Deno.test("a receipt maps to a merge-only status draft: state + read_at map", as
   assertEquals(e.status?.read_at, { "5491177777777": "2026-08-11T12:07:00Z" });
 });
 
+Deno.test("a played receipt is the stage past read: a voice note heard, its own stamp", async () => {
+  const { handler, published } = harness();
+  await handler(post(
+    "/whatsapp-web-webhook",
+    batch({
+      statuses: [{
+        external_id: "wmw.orig.1",
+        conversation_address: "5491199999999",
+        status: { read: "2026-08-11T12:07:00Z", played: "2026-08-11T12:08:00Z" },
+      }],
+    }),
+  ));
+  const e = published[0] as MessageEvent;
+  assertEquals(e.status?.state, "played");
+  assertEquals(e.status?.read_at, "2026-08-11T12:07:00Z");
+  assertEquals(e.status?.played_at, "2026-08-11T12:08:00Z");
+});
+
 Deno.test("typing rides the conversation's newest row, one row per writer, and a stop takes it off", async () => {
   const dir = await Deno.makeTempDir();
   const log = await openLog(dir);

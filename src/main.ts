@@ -1127,7 +1127,7 @@ export async function start(
           e.status.reported_at === undefined ||
         (e.status.stalled_at ?? e.status.reported_at ?? e.status.withdrawn_at) !== undefined &&
           e.status.corrected_at === undefined &&
-          ["dispatched", "delivered", "read"].includes(e.status.state ?? "")
+          ["dispatched", "delivered", "read", "played"].includes(e.status.state ?? "")
       ),
   }));
   // the mirror rides the RAW log (§4): it copies between a mind and its alias surfaces, and

@@ -119,7 +119,7 @@ export function createSweeper(db: DatabaseSync): Sweeper {
        AND json_extract(extra, '$.delta') IS NOT 1
        AND json_extract(status, '$.reported_at') IS NULL
        AND (json_extract(status, '$.withdrawn_at') IS NOT NULL
-              AND json_extract(status, '$.state') NOT IN ('dispatched', 'delivered', 'read')
+              AND json_extract(status, '$.state') NOT IN ('dispatched', 'delivered', 'read', 'played')
             OR json_extract(status, '$.state') = 'failed'
               AND json_extract(status, '$.withdrawn_at') IS NULL
               AND (external_id IS NOT NULL OR NOT ${TRANSIENT}
@@ -142,7 +142,7 @@ export function createSweeper(db: DatabaseSync): Sweeper {
      WHERE type = 'message' AND agent_id IS NOT NULL
        AND json_extract(payload, '$.turn_id') IS NOT NULL
        AND json_extract(extra, '$.delta') IS NOT 1
-       AND json_extract(status, '$.state') IN ('dispatched', 'delivered', 'read')
+       AND json_extract(status, '$.state') IN ('dispatched', 'delivered', 'read', 'played')
        AND json_extract(status, '$.corrected_at') IS NULL
        AND (json_extract(status, '$.stalled_at') IS NOT NULL
             OR json_extract(status, '$.reported_at') IS NOT NULL
