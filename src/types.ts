@@ -265,8 +265,10 @@ export type RoomChange = {
   /** Who may post (`send`) or edit the room (`info`), the disappearing timer, join
    *  approval, visibility: each as the service words it, `"changed"` when it does not. */
   settings?: Record<string, Json>;
-  /** A message pinned (the line's `ref_external_id` names it), or the room itself. */
+  /** A message pinned (the line's `ref_external_id` names it), or the room itself;
+   *  `until`, when the pin lapses. */
   pinned?: boolean;
+  until?: string;
   /** A call's start or end; a recording (its link) or a transcript ready after it, which
    *  carries no state of its own. */
   call?: {
@@ -302,6 +304,8 @@ export type RoomChange = {
   tab?: string;
   picture?: "set" | "removed";
   invite_link?: "reset" | "set" | "removed";
+  /** The room's invite link as it now stands, beside `invite_link`. */
+  link?: string;
   reminder?: string;
   /** The room has a new address: the line stands in the old one. */
   moved?: { to: string };

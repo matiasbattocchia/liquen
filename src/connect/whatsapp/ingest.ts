@@ -231,6 +231,11 @@ export interface WARoom {
   picture?: "set" | "removed";
   /** A change whatsmeow could not read, by its tag. */
   unknown?: string[];
+  /** A message pinned for everyone in the chat, `false` unpinned: `message` is its wmw id,
+   *  `until` when the pin lapses. */
+  pinned?: boolean;
+  message?: string;
+  until?: string;
   call?: RoomChange["call"];
   /** How the account's own app shows the chat, already in the room vocabulary. */
   view?: RoomView;
@@ -253,8 +258,10 @@ export interface WASessionEvent {
   /** `connected` on every (re)connect of a paired number, `disconnected` when its socket
    *  drops (whatsmeow reconnects by itself; the pair brackets the outage), `logged_out`
    *  when the phone unpairs it, `temporary_ban` when WhatsApp bars the number for a while
-   *  (`extra.expire`, seconds, when it says). */
-  event: keyof typeof STATE_OF;
+   *  (`extra.expire`, seconds, when it says), `replaced` when another connection took the
+   *  session over, `client_outdated` when WhatsApp refuses the bridge's whatsmeow until it
+   *  is upgraded. A word not among these is taken and left. */
+  event: string;
   organization_id: string;
   address: string;
   /** Set for a personal session: the member the pairing bound (bridge SessionMapping). */
@@ -319,9 +326,11 @@ export function createWhatsAppWebhook(deps: WhatsAppWebhookDeps): WebhookHandler
     const connection = batch.organization_address;
     if (!connection) return text(400, "missing organization_address");
     // a number kept to its chat with itself imports no history, whatever the bridge sends
-    // (its pairing asked for none, and a bridge started since knows nothing of the ask)
-    if (batch.history && selfOnly(await deps.store?.connection(SERVICE, connection))) {
-      return json(200, {});
+    // (its pairing asked for none, and a bridge started since knows nothing of the ask), and
+    // hears that chat alone: every other chat's lines are left before they are read
+    if (selfOnly(await deps.store?.connection(SERVICE, connection))) {
+      if (batch.history) return json(200, {});
+      batch = heardOnly(batch, connection);
     }
 
     // caches BEFORE messages: a first-sight group subject or pushname arrives in the same
@@ -406,6 +415,21 @@ export function createWhatsAppWebhook(deps: WhatsAppWebhookDeps): WebhookHandler
       }
     }
     return json(200, {});
+  };
+}
+
+/** A batch of a number kept to its chat with itself: that chat's lines alone, its address
+ *  the number's own. The names the batch carries stay, the caches' to keep. */
+function heardOnly(batch: WABatch, connection: string): WABatch {
+  const own = (c: { conversation_address?: string }) => c.conversation_address === connection;
+  return {
+    ...batch,
+    messages: batch.messages?.filter(own),
+    statuses: batch.statuses?.filter(own),
+    edits: batch.edits?.filter(own),
+    revokes: batch.revokes?.filter(own),
+    typing: batch.typing?.filter(own),
+    rooms: batch.rooms?.filter((r) => r.address === connection),
   };
 }
 
@@ -734,6 +758,9 @@ function mapRoom(
     linked: links(r.linked),
     unlinked: links(r.unlinked),
     invite_link: r.invite_link === undefined ? undefined : "reset",
+    link: r.invite_link,
+    pinned: r.pinned,
+    until: r.until,
     picture: r.picture,
     call: r.call,
     changed: r.unknown,
@@ -761,6 +788,7 @@ function mapRoom(
     ...joined.map((p) => `+${p.address}`),
     ...left.map((p) => `-${p.address}`),
     ...(renamed ? [`=${renamed}`] : []),
+    ...(r.message ? [`@${r.message}`] : []),
     ...(Object.keys(rest).length ? [`~${digest(JSON.stringify(rest))}`] : []),
   ].join("");
   return {
@@ -779,6 +807,8 @@ function mapRoom(
       external_id: externalId(`room.${connection}.${r.address}.${ts}.${change}`),
     },
     parts: [part],
+    // the message a pin is of, as a reaction names the one it lands on
+    ...(r.message ? { payload: { ref_external_id: externalId(r.message) } } : {}),
     ...(Object.keys(marks).length ? { extra: marks } : {}),
   };
 }
@@ -937,14 +967,17 @@ async function media(req: Request, deps: WhatsAppWebhookDeps): Promise<Response>
 
 /* ── the sessions/events route: the bridge's lifecycle → the connections map (§4) ── */
 
-/** The bridge's lifecycle words, in the connections map's (§5): a socket that dropped is
- *  `unavailable`, a phone that unlinked the device `signed_out`, a ban `suspended`. */
-const STATE_OF = {
+/** The bridge's lifecycle words, in the connections map's (§5): a socket that dropped or a
+ *  session another connection took over is `unavailable`, a phone that unlinked the device
+ *  `signed_out`, a ban `suspended`, a whatsmeow WhatsApp refuses `failing`. */
+const STATE_OF: Record<string, ConnectionState> = {
   connected: "connected",
   disconnected: "unavailable",
+  replaced: "unavailable",
   logged_out: "signed_out",
   temporary_ban: "suspended",
-} as const satisfies Record<string, ConnectionState>;
+  client_outdated: "failing",
+};
 
 function session(
   req: Request,
@@ -953,8 +986,14 @@ function session(
 ): Promise<Response> {
   return req.json().then(async (e: WASessionEvent) => {
     if (!e.address || !e.event) return text(400, "missing address or event");
-    const state: ConnectionState | undefined = STATE_OF[e.event];
-    if (!state) return text(400, `unknown session event ${e.event}`);
+    const state: ConnectionState | undefined = Object.hasOwn(STATE_OF, e.event)
+      ? STATE_OF[e.event]
+      : undefined;
+    if (!state) {
+      // a bridge newer than this ingest says more than it reads: taken, said, and left
+      console.warn(`[ingest] session event ${e.event} for ${e.address} is not read here`);
+      return json(200, {});
+    }
     // The row is main's to make, when the pairing lands (`landWhatsApp`), with whose the
     // number is and whether it is kept to its chat with itself: an event for a number with no row is
     // taken and left, and the batches behind it are refused at the gate until the row is

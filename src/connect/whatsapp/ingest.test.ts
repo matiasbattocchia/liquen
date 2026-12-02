@@ -653,7 +653,7 @@ Deno.test("every field of a group's change is the room vocabulary's", async () =
     { description: "" },
     { settings: { send: "admins", info: "all" } },
     { settings: { disappearing: 604800, approval: true } },
-    { invite_link: "reset" },
+    { invite_link: "reset", link: "https://chat.whatsapp.com/abc" },
     { linked: [{ address: "999@g.us", name: "Barrio", as: "community" }] },
     { state: "deleted" },
     { state: "suspended" },
@@ -664,6 +664,41 @@ Deno.test("every field of a group's change is the room vocabulary's", async () =
   assertEquals(ids.size, published.length, "changes in one second are each their own line");
   const suspended = published[7] as MessageEvent;
   assertEquals(suspended.envelope.sender, undefined, "WhatsApp's own hand is the account's line");
+});
+
+Deno.test("a pin is its chat's line, by who pinned, naming the message it is of", async () => {
+  const { handler, published } = harness();
+  const at = "2026-09-28T12:00:00Z";
+  const g = "123-456@g.us";
+  const pinnedID = "wmw.5491100000000.123-456.5491100000001.M1";
+  await handler(post(
+    "/whatsapp-web-webhook",
+    batch({
+      rooms: [
+        {
+          address: g,
+          pinned: true,
+          message: pinnedID,
+          until: "2026-09-29T12:00:00Z",
+          by: { address: "5491100000001" },
+          timestamp: at,
+        },
+        {
+          address: g,
+          pinned: false,
+          message: pinnedID,
+          by: { address: "5491100000002" },
+          timestamp: at,
+        },
+      ],
+    }),
+  ));
+  const [pin, unpin] = published as MessageEvent[];
+  assertEquals(said(pin), { pinned: true, until: "2026-09-29T12:00:00Z" });
+  assertEquals(pin.payload?.ref_external_id, `whatsapp:${pinnedID}`);
+  assertEquals(pin.envelope.sender, { address: "5491100000001" });
+  assertEquals(said(unpin), { pinned: false });
+  assertEquals(unpin.payload?.ref_external_id, `whatsapp:${pinnedID}`);
 });
 
 Deno.test("a call and a direct chat's timer are lines in their chat, by who did it", async () => {
@@ -1238,21 +1273,45 @@ Deno.test("sessions/events: connected moves the row the pairing made, and makes 
   assertEquals("self_only" in (upserts[0].extra ?? {}), false); // the pairing's word stands
 });
 
-Deno.test("a history batch for a number kept to its chat with itself lands nothing; a live one is the ingest's as ever", async () => {
+Deno.test("a number kept to its chat with itself hears that chat alone, and none of its history", async () => {
+  const own = "5491100000000";
   const { store } = fakeStore({
     service: "whatsapp",
-    address: "5491100000000",
+    address: own,
     agentId: "matias",
     extra: { self_only: true },
   });
   const { handler, published } = harness({ store });
+  const self = textMessage({
+    external_id: `wmw.${own}.${own}.${own}.SELF`,
+    conversation_address: own,
+    sender_address: own,
+  });
   const old = await handler(
-    post("/whatsapp-web-webhook", batch({ history: true, messages: [textMessage()] })),
+    post("/whatsapp-web-webhook", batch({ history: true, messages: [self] })),
   );
   assertEquals(old.status, 200);
   assertEquals(published, []);
-  await handler(post("/whatsapp-web-webhook", batch({ messages: [textMessage()] })));
-  assertEquals(published.length, 1);
+  const live = await handler(post(
+    "/whatsapp-web-webhook",
+    batch({
+      messages: [textMessage(), self],
+      statuses: [{
+        external_id: textMessage().external_id,
+        conversation_address: "5491199999999",
+        status: { read: "2026-08-11T12:01:00Z" },
+      }],
+      rooms: [{ address: "123-456@g.us", description: "", timestamp: "2026-08-11T12:00:00Z" }],
+      typing: [{
+        conversation_address: "5491199999999",
+        sender_address: "5491199999999",
+        state: "composing",
+        timestamp: "2026-08-11T12:00:00Z",
+      }],
+    }),
+  ));
+  assertEquals(live.status, 200);
+  assertEquals(published.map((e) => (e as MessageEvent).envelope.conversation.address), [own]);
 });
 
 Deno.test("sessions/events: a drop, a logout and a ban record the map's words, stamped — what the anchor reads", async () => {
@@ -1263,7 +1322,9 @@ Deno.test("sessions/events: a drop, a logout and a ban record the map's words, s
     extra: { state: "connected" },
   });
   const { handler } = harness({ store });
-  for (const event of ["disconnected", "logged_out", "temporary_ban"]) {
+  for (
+    const event of ["disconnected", "logged_out", "temporary_ban", "replaced", "client_outdated"]
+  ) {
     const res = await handler(
       post("/whatsapp-web-management/sessions/events", {
         event,
@@ -1273,13 +1334,15 @@ Deno.test("sessions/events: a drop, a logout and a ban record the map's words, s
     );
     assertEquals(res.status, 200);
   }
-  assertEquals(upserts.length, 3);
+  assertEquals(upserts.length, 5);
   assertEquals(upserts[0].extra?.state, "unavailable");
   assert(typeof upserts[0].extra?.unavailable_at === "string");
   assertEquals(upserts[0].agentId, undefined); // the owner is already on the row; unchanged
   assertEquals(upserts[1].extra?.state, "signed_out");
   assert(typeof upserts[1].extra?.signed_out_at === "string");
   assertEquals(upserts[2].extra?.state, "suspended");
+  assertEquals(upserts[3].extra?.state, "unavailable"); // another connection took it over
+  assertEquals(upserts[4].extra?.state, "failing"); // WhatsApp refuses the bridge's client
 });
 
 Deno.test("sessions/events: an owned number's logout tells its owner once; a shared one's tells nobody", async () => {
@@ -1310,7 +1373,7 @@ Deno.test("sessions/events: an owned number's logout tells its owner once; a sha
   assertEquals(org.published, []);
 });
 
-Deno.test("sessions/events: a word the row already says keeps its stamp; an unknown one is refused", async () => {
+Deno.test("sessions/events: a word the row already says keeps its stamp; an unknown one is taken and left", async () => {
   const row = {
     service: "whatsapp",
     address: "5491100000000",
@@ -1329,12 +1392,12 @@ Deno.test("sessions/events: a word the row already says keeps its stamp; an unkn
   assertEquals(upserts[0].extra?.unavailable_at, undefined); // since stays where it was
   const odd = await handler(
     post("/whatsapp-web-management/sessions/events", {
-      event: "stream_replaced",
+      event: "keepalive_timeout",
       organization_id: "org-1",
       address: "5491100000000",
     }),
   );
-  assertEquals(odd.status, 400);
+  assertEquals(odd.status, 200);
   assertEquals(upserts.length, 1);
 });
 
