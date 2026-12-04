@@ -61,6 +61,7 @@ goes with its words. Each skill the system describes is one file under
 | `<reaction>`, `action="remove"` | ✗ | `send.md` |
 | `mentions="…"` | ✗ | |
 | `<image/>` `<audio/>` `<document/>` … `name path` | ✗ | `path`: `bash.md` |
+| `<system kind="unreadable">the model provider could not read <path></system>` | ✗ | In an image's or a PDF's place, after its marker, a tool result's included: the provider refused its bytes |
 | Data elements `<location>` `<contacts>` `<calendar>` `<pr>` `<issue>` `<discussion>` `<review>` `<review_comment>` `<payment>`, `data=` `diff=` | ✗ | Sending `<location>` and `<contacts>`: `send.md` |
 | `<transcript re path>` | ✗ | The Processors note: `path` names the whole text of a long one |
 | `<interactive>` `options` `links` | ✗ | `send.md` |

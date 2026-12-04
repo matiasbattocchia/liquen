@@ -392,6 +392,9 @@ export interface RenderInput {
    *  durable re-viewable handle. A uri the table lacks keeps its marker. Absent ⇒ markers
    *  only. */
   media?: ReadonlyMap<string, MediaBlock>;
+  /** Files the provider refused in this step's request, beyond those the window already
+   *  names (`unreadableIn`): the request drawn again without them (nu's `attempt`). */
+  unreadable?: ReadonlySet<string>;
   /** What xi read below the checkpoint's floor for `<before>` (§5). Absent ⇒ none. */
   before?: BeforePool;
   /** Who is one of us (§4, §5): the roster's word for each member, and who steers this
@@ -1172,6 +1175,20 @@ function stepOf(e: Event, session: Session): string | undefined {
     : undefined;
 }
 
+/** The files a provider refused to read (§5): a step whose request was refused for one of
+ *  its blocks drew the request again without it, and names it on its first row
+ *  (`extra.unreadable`). That row is newer than every line carrying the file, so while
+ *  any of them is in the window the row is too, and no request inlines it again. */
+export function unreadableIn(window: Event[]): Set<string> {
+  const refused = new Set<string>();
+  for (const e of window) {
+    const uris = e.extra?.unreadable;
+    if (!Array.isArray(uris)) continue;
+    for (const uri of uris) if (typeof uri === "string") refused.add(uri);
+  }
+  return refused;
+}
+
 /** The window's media budget (§5): which attachments inline, NEWEST first — a burst of
  *  images can't stack base64 past the API's request cap; past it the oldest keep their
  *  markers (the path is re-viewable). An inlined picture stays until the checkpoint like
@@ -1189,6 +1206,7 @@ export function wantedMedia(
   let budget = MEDIA_BUDGET;
   const events = regions(window, session, compactAt).events;
   const past = pastRuns(events);
+  const refused = unreadableIn(window);
   for (const e of [...events].reverse()) {
     // world and own-room attachments, and tool-result attachments (the model asked to see those)
     if (e.type !== "message" && e.type !== "tool_result") continue;
@@ -1196,6 +1214,7 @@ export function wantedMedia(
     for (const p of filesOf(e)) {
       // local bytes only — external links inline as url-source blocks, budget-free
       if (isExternal(p.file.uri) || p.file.size === undefined) continue;
+      if (refused.has(p.file.uri)) continue;
       // what the loader would refuse spends nothing: an oversize file keeps its marker
       if (!inlineable(p.file.mime_type) || p.file.size > INLINE_CAP) continue;
       if (past.has(p.file.uri) || p.file.size > budget) continue;
@@ -1218,6 +1237,7 @@ function renderMessages(
     archive,
     cut: pinned,
     media,
+    unreadable: refusedNow,
     roster,
     connections,
     offered,
@@ -1315,6 +1335,16 @@ function renderMessages(
   const mediaBlocks = (e: Event): ContentBlockParam[] => {
     const blocks: ContentBlockParam[] = [];
     for (const p of filesOf(e)) {
+      // a file the provider refused draws the harness's word in its block's place: the
+      // marker above still names it, and the model learns why nothing follows
+      if (refused.has(p.file.uri)) {
+        const handle = isExternal(p.file.uri) ? p.file.uri : pathOf(p.file.uri);
+        blocks.push({
+          type: "text",
+          text: systemEl("unreadable", `the model provider could not read ${handle}`),
+        });
+        continue;
+      }
       if (isExternal(p.file.uri) && inlineable(p.file.mime_type)) {
         blocks.push(
           p.file.mime_type === "application/pdf"
@@ -1489,6 +1519,7 @@ function renderMessages(
   // the request-level media budget (`wantedMedia`): the table may hold more, the budget
   // decides what inlines
   const inlineBudget = new Set(wantedMedia(window, session, compactAt));
+  const refused = new Set([...unreadableIn(window), ...(refusedNow ?? [])]);
 
   // the anchor as the model read it: what moved since the anchor before it (§5)
   let anchored: string | undefined;
@@ -2453,7 +2484,7 @@ function checkpointEl(e: SummaryEvent, window: Event[]): string {
  *  it renders, or what a harness alarm is for (`unload`, `signed_out`), so they read apart
  *  without the sentence having to announce itself. */
 function systemEl(
-  kind: "error" | "control" | "alarm" | "unload" | "signed_out" | "tool_result",
+  kind: "error" | "control" | "alarm" | "unload" | "signed_out" | "tool_result" | "unreadable",
   text: string,
   flags: string[] = [],
 ): string {

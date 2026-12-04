@@ -1870,6 +1870,36 @@ Deno.test("media: a tool_result's attachment renders INSIDE its block — aread 
   );
 });
 
+Deno.test("media: a file a step names unreadable is asked for no more, and the harness's word takes its block's place", () => {
+  const t = "2026-07-21T10:00:00Z";
+  const use = toolUseE("u1", t, "turn1", "bash", { command: "aread dot.png" });
+  const res = toolResultE("r1", t, "turn1", "[media image/png · 4 bytes]", "u1");
+  res.parts.push({
+    type: "file",
+    kind: "image",
+    file: { mime_type: "image/png", uri: "file:///w/dot.png", name: "dot.png", size: 4 },
+  });
+  const events: Event[] = [mindMsg("e1", t, "mira la imagen", false), use, res];
+  assertEquals(wantedMedia(events, SESSION), ["file:///w/dot.png"]);
+  const named = toolUseE("u2", t, "turn2", "bash", { command: "ls" });
+  named.extra = { unreadable: ["file:///w/dot.png"] };
+  assertEquals(wantedMedia([...events, named], SESSION), []);
+  const { messages } = render({
+    events: [...events, named],
+    docs: [],
+    session: SESSION,
+    zone: "UTC",
+    now: t,
+    media: new Map([["file:///w/dot.png", { media_type: "image/png", data: "AQID" }]]),
+  });
+  const blocks = messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []));
+  const result = blocks.find((b) => b.type === "tool_result") as Anthropic.ToolResultBlockParam;
+  assertEquals((result.content as Anthropic.ContentBlockParam[])[1], {
+    type: "text",
+    text: '<system kind="unreadable">the model provider could not read /w/dot.png</system>',
+  });
+});
+
 /* ── WUM caps: a burst does not get to decide the prompt's size (§5) ───── */
 
 /** One world message in conversation `conv`, minute `m` — the burst generator. */

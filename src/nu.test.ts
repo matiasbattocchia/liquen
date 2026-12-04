@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
-import { checkpoint, nu, type TurnConfig } from "./nu.ts";
+import { checkpoint, nu, refusedMedia, type TurnConfig } from "./nu.ts";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Emission } from "./mu.ts";
 import { canned } from "./testing.ts";
@@ -364,6 +364,138 @@ Deno.test("nu: a think is a think — an over-budget window never makes it wait 
   ));
   assertEquals(kinds, ["think"]);
   assertEquals(out[0].type, "message");
+});
+
+/* ── a file the provider refuses: left out, sent again, named on the step ──── */
+
+const PDF_URI = "storage://media/cv.pdf";
+const PDF_MEDIA = new Map([[PDF_URI, { media_type: "application/pdf", data: "YnBsaXN0MDA=" }]]);
+
+/** Ana's line in the mind's room carrying a PDF whose bytes the provider will refuse. */
+function pdfLine(): Event {
+  return {
+    id: "01000000-0000-7000-8000-000000000100",
+    ts: "2026-01-01T10:00:02.000Z",
+    type: "message",
+    envelope: {
+      service: "local",
+      connection_address: "default",
+      conversation: { address: "mind@a1" },
+      sender: { address: "ana", name: "Ana" },
+    },
+    parts: [{
+      type: "file",
+      kind: "document",
+      file: { mime_type: "application/pdf", uri: PDF_URI, name: "cv.pdf", size: 8 },
+    }],
+  };
+}
+
+/** The provider's refusal of a request's first document block, by its place, as Anthropic
+ *  words it; any other request is answered with `text`. */
+function refusingPdf(seen: Anthropic.MessageCreateParamsNonStreaming[], text: string) {
+  return (p: Anthropic.MessageCreateParamsNonStreaming) => {
+    seen.push(p);
+    const n = p.messages.findIndex((m) =>
+      Array.isArray(m.content) && m.content.some((b) => b.type === "document")
+    );
+    if (n === -1) return Promise.resolve(canned([{ kind: "assistant", text }]));
+    const k = (p.messages[n].content as Anthropic.ContentBlockParam[])
+      .findIndex((b) => b.type === "document");
+    const message = `messages.${n}.content.${k}.pdf.source.base64.data: ` +
+      "The PDF specified was not valid.";
+    const body = { type: "error", error: { type: "invalid_request_error", message } };
+    return Promise.reject(
+      Object.assign(new Error(`400 ${JSON.stringify(body)}`), { status: 400 }),
+    );
+  };
+}
+
+Deno.test("nu: a file the provider refuses is left out and the request sent again; the step names it, and no later request carries it", async () => {
+  const seen: Anthropic.MessageCreateParamsNonStreaming[] = [];
+  const events = [...exchange(0), pdfLine()];
+  const input = { events, docs: [], tools: [], compactPrompt: PROMPT, config: CONFIG };
+  const out = await nu({ ...input, media: PDF_MEDIA }, refusingPdf(seen, "no pude abrirlo"));
+  assertEquals(seen.length, 2);
+  const again = JSON.stringify(seen[1].messages);
+  assert(!again.includes('"document"'));
+  assertStringIncludes(again, `the model provider could not read ${PDF_URI}`);
+  assertEquals(out[0].extra?.unreadable, [PDF_URI]);
+  const said = out.find((e) => e.type === "message") as Draft<MessageEvent>;
+  assertEquals(said.parts[0], { type: "text", kind: "text", text: "no pude abrirlo" });
+  // the next step's window holds the row that names it: one request, drawn as the retry was
+  const next: Anthropic.MessageCreateParamsNonStreaming[] = [];
+  const stepped = out.map((e, i) => ({
+    ...e,
+    id: `01000000-0000-7000-8000-${String(200 + i).padStart(12, "0")}`,
+  })) as Event[];
+  await nu(
+    { ...input, events: [...events, ...stepped], media: PDF_MEDIA },
+    refusingPdf(next, "ok"),
+  );
+  assertEquals(next.length, 1);
+  // Ana's line and the note in its block's place, as the retry drew them (the cache marks
+  // move with the window's end)
+  const line = (p: Anthropic.MessageCreateParamsNonStreaming) =>
+    (p.messages[2].content as Anthropic.TextBlockParam[]).slice(0, 2).map((b) => b.text);
+  assertEquals(line(next[0]), line(seen[1]));
+});
+
+Deno.test("checkpoint: a file the provider refuses is left out of the record's request, and the record names it", async () => {
+  const events = [...exchange(0), pdfLine(), ...exchange(1), ...exchange(2)];
+  const seen: Anthropic.MessageCreateParamsNonStreaming[] = [];
+  const out = await checkpoint(
+    {
+      events,
+      docs: [],
+      tools: [],
+      compactPrompt: PROMPT,
+      media: PDF_MEDIA,
+      config: { ...CONFIG, compactAt: 1, keepRecent: 0 },
+    },
+    refusingPdf(seen, "## Open\n- el CV de Ana no se pudo leer"),
+  );
+  assertEquals(seen.length, 2);
+  assert(!JSON.stringify(seen[1].messages).includes('"document"'));
+  assertEquals(out.length, 1);
+  assert(out[0].type === "summary");
+  assertEquals(out[0].extra?.unreadable, [PDF_URI]);
+});
+
+Deno.test("refusedMedia: the block a refusal names, as its file — inside a tool result too, or by its url", () => {
+  const messages: Anthropic.MessageParam[] = [
+    { role: "user", content: "hola" },
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "<document/>" },
+        {
+          type: "document",
+          source: { type: "base64", media_type: "application/pdf", data: "QQ==" },
+        },
+        {
+          type: "tool_result",
+          tool_use_id: "u1",
+          content: [
+            { type: "text", text: "[media]" },
+            { type: "image", source: { type: "url", url: "https://x.com/a.png" } },
+          ],
+        },
+      ],
+    },
+  ];
+  const media = new Map([["storage://media/a.pdf", {
+    media_type: "application/pdf",
+    data: "QQ==",
+  }]]);
+  const pdf = "messages.1.content.1.pdf.source.base64.data: The PDF specified was not valid.";
+  assertEquals(refusedMedia(pdf, messages, media), "storage://media/a.pdf");
+  const deep = "messages.1.content.2.content.1.image.source.url: Unable to download the file.";
+  assertEquals(refusedMedia(deep, messages, media), "https://x.com/a.png");
+  // a block that is no attachment, an error naming none, bytes from no file
+  assertEquals(refusedMedia("messages.1.content.0.text: empty", messages, media), null);
+  assertEquals(refusedMedia("prompt is too long", messages, media), null);
+  assertEquals(refusedMedia(pdf, messages, new Map()), null);
 });
 
 Deno.test("checkpoint: a window under budget is nothing to do — no call, no event", async () => {

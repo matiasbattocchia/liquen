@@ -1901,6 +1901,14 @@ itself) — and stay until the checkpoint, like the rest of the window: turning 
 marker at a close would rewrite a block mid-history. Two caps keep the base64 sane:
 per-file (3MB raw) and a window budget (12MB raw, NEWEST first; url blocks are
 budget-free); past it the oldest falls back to its marker, a rewrite accepted as rare.
+What inlines is what the bytes show: the loader names the mime from their head, never from
+the file's name or its sender's claim, so a file whose head is not an image's or a PDF's
+keeps its marker. A file whose head is right and whose body the provider still cannot
+read is refused by its place in the request (`messages.N.content.M.pdf.source…`): nu
+draws the request again without it, a `<system kind="unreadable">` in its block's place,
+and sends it again, and the step's first row names the uri (`extra.unreadable`). That row
+is newer than every line carrying the file, so while one is in the window the row is too,
+and no later request, think or checkpoint, carries it.
 A run of pictures, one sender's back-to-back images in one room, inlines its first three
 (`RUN_IMAGES`): the opening shots and their caption say what the run is, and the rest keep
 their markers for `aread`. A line with words ends a run, a mark does not, and the count

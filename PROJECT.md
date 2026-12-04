@@ -7798,9 +7798,16 @@ refusal for size as a try, so this refusal went again at every tick. A refusal o
 kind, a 4xx that is not weather, is now a try: the whole window, the lean one, then the
 record written with no call, and the floor moves within three looks.
 
-A file whose head is right and whose body is broken, a download cut short, still reaches
-the provider. After the ladder ends, each think that still carries it is refused, once
-per new input; nothing drops a block the provider refused.
+A file whose head is right and whose body is broken, a download cut short, passes the
+sniff and still reaches the provider. Anthropic names the block it refuses by its place in
+the request, so nu reads that place, finds the file the block was drawn from, and sends the
+request again drawn without it, a `<system kind="unreadable">` where the block stood; the
+step's first row, or the checkpoint's record, names the uri in `extra.unreadable`, which
+render reads off the window so no later request carries it. One step leaves out at most 8
+files. `refusedMedia` reads Anthropic's wording only: on Gemini, how a refused inline file
+is worded is untested, and a refusal that names no block's place leaves the request as it
+was, so the file fails each think that carries it and the checkpoint ladder is what ends
+it.
 
 ### What is open (2026-10-20)
 

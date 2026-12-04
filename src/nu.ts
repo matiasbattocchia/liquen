@@ -35,6 +35,7 @@ import type { CacheKind } from "./transport/mod.ts";
 import {
   anchorDue,
   anchorText,
+  type Archive,
   type BeforePool,
   type Env,
   type Member,
@@ -66,6 +67,38 @@ export type { ModelTransport };
  *  (§9). The sleeps are wall time a turn spends holding its lease, which the heartbeat
  *  covers. */
 export const RETRY_DELAYS_MS = [5_000, 20_000];
+
+/** The most attachments one step's request leaves out before its refusal stands: each is a
+ *  request the provider refuses (and bills nothing for) before the next is drawn. */
+const MAX_REFUSED = 8;
+
+/** The attachment a refusal names, as the uri it was drawn from. The provider says which
+ *  block it could not read by its place in the request (`messages.38.content.5.pdf.source
+ *  .base64.data: The PDF specified was not valid.`; a tool result's own content one level
+ *  deeper), and the block's bytes are the ones the media table holds for one uri. Null
+ *  when the error names no image or document block, or one that came from no file. */
+export function refusedMedia(
+  error: string,
+  messages: Anthropic.MessageParam[],
+  media: ReadonlyMap<string, MediaBlock> | undefined,
+): string | null {
+  const at = /messages\.(\d+)((?:\.content\.\d+)+)\.(?:image|pdf|document)\.source\b/.exec(error);
+  if (!at) return null;
+  let node: unknown = messages[Number(at[1])];
+  for (const i of at[2].split(".content.").slice(1)) {
+    const content = (node as { content?: unknown } | undefined)?.content;
+    node = Array.isArray(content) ? content[Number(i)] : undefined;
+  }
+  const block = node as
+    | { type?: string; source?: { type?: string; data?: string; url?: string } }
+    | undefined;
+  if (block?.type !== "image" && block?.type !== "document") return null;
+  const source = block.source;
+  if (source?.type === "url") return source.url ?? null;
+  if (source?.type !== "base64") return null;
+  for (const [uri, b] of media ?? []) if (b.data === source.data) return uri;
+  return null;
+}
 
 export interface TurnConfig {
   agentId: AgentId;
@@ -176,7 +209,7 @@ function turnOf(input: TurnInput, transport: ModelTransport) {
   // a cut call is theirs, not the weather's. Whoever needs a call takes this, so a
   // checkpoint is tried exactly as a think is.
   const delays = config.retryDelaysMs ?? RETRY_DELAYS_MS;
-  const attempt = async (
+  const weathered = async (
     step: StepInput,
     stream?: Emit,
   ): Promise<StepResult & { tries: number }> => {
@@ -189,6 +222,31 @@ function turnOf(input: TurnInput, transport: ModelTransport) {
       if (input.signal?.aborted || res.ok || !retryable(res.status, res.error)) break;
     }
     return { ...res, tries };
+  };
+  // A refusal that names one of the request's attachments (a file whose bytes the provider
+  // cannot read) is refused at every step that carries it: the request is drawn again
+  // without it (`redraw`) and sent again, and the files left out come back as `unreadable`
+  // for the step to record, so no later request carries them.
+  const attempt = async (
+    step: StepInput,
+    stream?: Emit,
+    redraw?: (unreadable: ReadonlySet<string>) => Anthropic.MessageParam[],
+  ): Promise<StepResult & { tries: number; unreadable?: string[] }> => {
+    const refused = new Set<string>();
+    let current = step;
+    let tries = 0;
+    for (;;) {
+      const res = await weathered(current, stream);
+      tries += res.tries;
+      const uri = !res.ok && !input.signal?.aborted && redraw && refused.size < MAX_REFUSED
+        ? refusedMedia(res.error, current.messages, input.media)
+        : null;
+      if (uri === null || refused.has(uri)) {
+        return { ...res, tries, ...(refused.size ? { unreadable: [...refused] } : {}) };
+      }
+      refused.add(uri);
+      current = { ...current, messages: redraw!(refused) };
+    }
   };
 
   // the prefix the think reads: a checkpoint writes against it too, so what the agent's
@@ -214,7 +272,13 @@ function turnOf(input: TurnInput, transport: ModelTransport) {
 
 /** What render reads for this invocation — the think's request, and the checkpoint's: the
  *  checkpoint's window is laid out exactly as the next think's would be (§5). */
-function renderInput(input: TurnInput, session: Session, env: Env, now: string): RenderInput {
+function renderInput(
+  input: TurnInput,
+  session: Session,
+  env: Env,
+  now: string,
+  unreadable?: ReadonlySet<string>,
+): RenderInput {
   return {
     events: input.events,
     docs: input.docs,
@@ -224,6 +288,7 @@ function renderInput(input: TurnInput, session: Session, env: Env, now: string):
     env,
     ambient: input.ambient,
     media: input.media,
+    ...(unreadable ? { unreadable } : {}),
     before: input.before,
     roster: input.roster,
     connections: input.connections,
@@ -252,10 +317,16 @@ export async function checkpoint(
   const { config } = input;
   const { session, turnId, attempt, env } = turnOf(input, transport);
   const now = new Date().toISOString();
+  const draw = (archive: Archive, unreadable?: ReadonlySet<string>) =>
+    render({ ...renderInput(input, session, env, now, unreadable), archive }).messages;
+  // the span the record's request is drawn over, kept so a refused attachment can be left
+  // out of that same request
+  let drawn: Archive | undefined;
+  let unreadable: string[] | undefined;
   const summary = await buildSummary({
     system: systemOf({ events: input.events, docs: input.docs, env }),
     tools: input.tools,
-    window: (archive) => render({ ...renderInput(input, session, env, now), archive }).messages,
+    window: (archive) => draw(drawn = archive),
     events: input.events,
     session,
     model: config.model,
@@ -267,13 +338,20 @@ export async function checkpoint(
     prompt: input.compactPrompt,
     turnId,
     signal: input.signal,
-  }, (step) =>
-    attempt(
+  }, async (step) => {
+    const res = await attempt(
       { ...step, kind: "checkpoint" },
       emit && ((d) => emit(d.kind === "text" ? { ...d, kind: "checkpoint" } : d)),
-    ));
+      drawn && ((u) => draw(drawn!, u)),
+    );
+    unreadable = res.unreadable;
+    return res;
+  });
   if (input.signal?.aborted) return []; // the cancel cut the checkpoint: it stands for itself
-  return summary ? [summary] : [];
+  if (!summary) return [];
+  // the files left out, on what the checkpoint wrote, record or failure: the window holds
+  // it as long as it holds a line carrying one of them
+  return [unreadable ? { ...summary, extra: { ...summary.extra, unreadable } } : summary];
 }
 
 /** Run one turn: render → mu (retrying) → stamp. Never throws; failure returns an error event. */
@@ -304,20 +382,25 @@ export async function nu(
   const now = ts();
   const rendered = render(renderInput(input, session, env, now));
 
-  const res = await attempt({
-    ...rendered,
-    model: config.model,
-    maxTokens: config.maxTokens,
-    effort: config.effort,
-    tools: input.tools,
-    turnId,
-    kind: "think",
-    signal: input.signal,
-  }, emit);
+  const res = await attempt(
+    {
+      ...rendered,
+      model: config.model,
+      maxTokens: config.maxTokens,
+      effort: config.effort,
+      tools: input.tools,
+      turnId,
+      kind: "think",
+      signal: input.signal,
+    },
+    emit,
+    (u) => render(renderInput(input, session, env, now, u)).messages,
+  );
   if (input.signal?.aborted) return []; // the principal spoke, not the weather: their row closes it
   if (!res.ok) { // unstamped ⇒ terminal (decide idles)
     const { error, status, tries } = res;
-    return [errorEvent(error, status === undefined ? { tries } : { status, tries })];
+    const e = errorEvent(error, status === undefined ? { tries } : { status, tries });
+    return [res.unreadable ? { ...e, extra: { ...e.extra, unreadable: res.unreadable } } : e];
   }
 
   // The model's words in the session's own room. consumed: the coalescing horizon — what
@@ -470,5 +553,9 @@ export async function nu(
   // the step's first row, whichever it is, carries the horizon too: a reader names the
   // turn's opener from the row that opens it
   if (read && events.length > 0) events[0].extra = { ...events[0].extra, consumed: read.id };
+  // and the files its request left out, the provider having refused them (`unreadableIn`)
+  if (res.unreadable && events.length > 0) {
+    events[0].extra = { ...events[0].extra, unreadable: res.unreadable };
+  }
   return events;
 }
