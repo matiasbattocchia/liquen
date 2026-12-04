@@ -3,8 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenAI } from "@google/genai";
 import { explained, googleClient, googleTransport } from "./google.ts";
 import { silenced } from "./mod.ts";
-import { mu } from "../mu.ts";
-import { retryable } from "../nu.ts";
+import { mu, retryable } from "../mu.ts";
 import type { Delta } from "../types.ts";
 
 const KEY = Deno.env.get("GEMINI_API_KEY");

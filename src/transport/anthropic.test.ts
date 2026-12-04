@@ -2,8 +2,7 @@ import { assert, assertEquals, assertObjectMatch, assertRejects } from "@std/ass
 import Anthropic from "@anthropic-ai/sdk";
 import { anthropicClient, anthropicTransport } from "./anthropic.ts";
 import { silenced } from "./mod.ts";
-import { mu } from "../mu.ts";
-import { retryable } from "../nu.ts";
+import { mu, retryable } from "../mu.ts";
 import type { Delta } from "../types.ts";
 
 const KEY = Deno.env.get("ANTHROPIC_API_KEY");

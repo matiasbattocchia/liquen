@@ -77,7 +77,7 @@ import { roomOnly } from "../room.ts";
 import { clipStart } from "../exec/truncate.ts";
 import { SENDER_EMAIL, SENDER_NAME, senderEmail, senderFacts } from "../sender.ts";
 import { type Words, words } from "../i18n.ts";
-import { retryable } from "../nu.ts";
+import { retryable } from "../mu.ts";
 import { DEFAULT_PRESENCE } from "../config.ts";
 import {
   answer,

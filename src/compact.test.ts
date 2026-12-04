@@ -620,6 +620,28 @@ Deno.test("buildSummary: the first try is the window, and a refusal for size is 
   const { out: down } = await ladder(events, () => Promise.reject(new Error("fetch failed")));
   assert(down !== null && down.type === "error");
   assertEquals(down.parts[0].data.attempt, undefined);
+  const busy = Object.assign(new Error("529 overloaded"), { status: 529 });
+  const { out: shed } = await ladder(events, () => Promise.reject(busy));
+  assert(shed !== null && shed.type === "error");
+  assertEquals(shed.parts[0].data.attempt, undefined);
+});
+
+Deno.test("buildSummary: a request refused for what it carries is a try, and the climb ends with no call", async () => {
+  const events: Event[] = [msg("hacé el informe", false), ...step(1), errorEv("overloaded")];
+  const bad = Object.assign(
+    new Error("400 messages.38.content.5.pdf.source.base64.data: The PDF specified was not valid."),
+    { status: 400 },
+  );
+  const first = await ladder(events, () => Promise.reject(bad));
+  assert(first.out !== null && first.out.type === "error");
+  assertEquals(first.out.parts[0].data.attempt, true);
+  const once = [...events, triedEv(bad.message)];
+  const lean = await ladder(once, () => Promise.reject(bad));
+  assert(lean.out !== null && lean.out.type === "error");
+  assertEquals(lean.out.parts[0].data.attempt, true);
+  const last = await ladder([...once, triedEv(bad.message)]);
+  assertEquals(last.seen.length, 0);
+  assert(last.out !== null && last.out.type === "summary");
 });
 
 Deno.test("buildSummary: a cut or empty record is a try", async () => {

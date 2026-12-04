@@ -7786,11 +7786,21 @@ property list naming the CV he had meant to share from LinkedIn, not the CV. The
 took the mime from the file's extension and inlined it as a PDF document block, and the
 provider refused every request that carried it (`messages.38.content.5.pdf.source.base64
 .data: The PDF specified was not valid`), the checkpoint included, so the window could
-not compact it away. From 16:13 to 18:40 every wake of matias's mind ended on that 400.
+not compact it away. From 16:13 to 18:45 every wake of matias's mind ended on that 400.
 `loadMediaBlock` now takes the mime from the bytes: the extension only spares the read of
 a file that could never inline, and a file whose head is not an image's or a PDF's stays a
-marker. A file whose head is right and whose body is broken, a download cut short, still
-reaches the provider and is refused on every step it stays in the trailing region.
+marker.
+
+The window was over budget, so each minute's tick asked for a checkpoint, and each failed
+one was an error the principal's WhatsApp received: 107 `[sistema] checkpoint failed`
+messages in under two hours. The ladder that ends a checkpoint which cannot be written counted only a
+refusal for size as a try, so this refusal went again at every tick. A refusal of any
+kind, a 4xx that is not weather, is now a try: the whole window, the lean one, then the
+record written with no call, and the floor moves within three looks.
+
+A file whose head is right and whose body is broken, a download cut short, still reaches
+the provider. After the ladder ends, each think that still carries it is refused, once
+per new input; nothing drops a block the provider refused.
 
 ### What is open (2026-10-20)
 

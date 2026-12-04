@@ -2198,11 +2198,13 @@ layer**:
   the error that ended it for the same reason — inside a loop they ARE the content.
   A checkpoint that cannot be written is an error event, not a record — the model wrote it
   badly (cut at the output cap or at the end of the context window, empty, or a tool call
-  in its place), the API refused the request as too long, or the call never completed. The
+  in its place), the API refused the request, too long or carrying what it cannot read, or
+  the call never completed. The
   turn ends on it, unstamped: the window stays uncovered whichever it was, and a turn taken
   over it would cost more and say less. **Three tries**: a call that answered without a
-  record, or was refused for its size, is a try (`attempt` on the error, counted since the
-  floor) and wakes its session at once. The first try is the window as the thinks read it,
+  record, or that the API refused (a 4xx, the request's own fault: its size, or a document
+  it cannot read), is a try (`attempt` on the error, counted since the floor) and wakes its
+  session at once. The first try is the window as the thinks read it,
   which keeps the cache; the second is the window **lean**, at low effort, with the tools
   offered and none callable (no thinking, each call and its outcome one `<system
   kind="tool_result">` line clipped at 500 characters a side; words, the world's lines,

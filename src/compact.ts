@@ -46,7 +46,7 @@ import {
   mediaTokens,
   ownVoice,
 } from "./render.ts";
-import type { StepCall, StepInput } from "./mu.ts";
+import { retryable, type StepCall, type StepInput } from "./mu.ts";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { CacheKind } from "./transport/mod.ts";
 import { LOCAL_CONNECTION } from "./session.ts";
@@ -418,10 +418,10 @@ function unread(covered: Event[]): string {
  *  never completed, or the model answered without a usable checkpoint (cut at the ceiling,
  *  or empty). All three end the turn on the error, unstamped, and the next input retries:
  *  a partial record would stand for the whole window, and a checkpoint that keeps failing
- *  would otherwise cost a call on every wake and show nowhere. A call that got no record
- *  climbs a rung (`tries`): the window, then the window lean at low effort, whose prefix
- *  is no longer the cached one, then the record `unread` writes with no call at all, so a
- *  span no request carries still moves the floor. */
+ *  would otherwise cost a call on every wake and show nowhere. A call that got no record,
+ *  or that the API refused, climbs a rung (`tries`): the window, then the window lean at
+ *  low effort, whose prefix is no longer the cached one, then the record `unread` writes
+ *  with no call at all, so a span no request carries still moves the floor. */
 export async function buildSummary(
   input: CompactInput,
   call: StepCall,
@@ -504,9 +504,12 @@ export async function buildSummary(
     turnId: input.turnId,
     signal: input.signal,
   });
-  // weather was retried in nu and a failed call cost nothing: only the call that answered
-  // without a record, or was refused for its size, is a try
-  if (!res.ok) return failed(res.error, TOO_LONG.test(res.error));
+  // weather was retried in nu and goes again at the next look. A refusal is the request's
+  // own, its size or what it carries (a document the provider cannot read), and the same
+  // request is refused at every look: a try, like the call that answered without a record
+  if (!res.ok) {
+    return failed(res.error, TOO_LONG.test(res.error) || !retryable(res.status, res.error));
+  }
   if (res.stop === "max_tokens") return failed("cut off at the output ceiling", true);
   if (res.stop === "model_context_window_exceeded") {
     return failed("cut off at the end of the context window", true);

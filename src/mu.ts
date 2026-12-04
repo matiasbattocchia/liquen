@@ -54,6 +54,17 @@ export type StepResult =
   | { ok: true; emissions: Emission[]; usage: Usage; stop: StopReason }
   | { ok: false; error: string; status?: number };
 
+/** Which failures the slow retries cover: weather — a rate limit, a server-side error, a
+ *  timeout, a conflict, or a dropped connection (no status at all). A 4xx is the request's
+ *  own fault, and the same request fails the same way however often it is sent. So is a
+ *  quota counted per day, whatever its status: refused once, it is refused until the next
+ *  day, and its error says so ("per day", or a quota id with "PerDay"). */
+export function retryable(status: number | undefined, error = ""): boolean {
+  if (/per ?day/i.test(error)) return false;
+  return status === undefined || status === 408 || status === 409 || status === 429 ||
+    status >= 500;
+}
+
 /** The API's stop reasons: `model_context_window_exceeded` is the output running into the
  *  context window, which the wire sends and the SDK's type does not list yet. */
 export type StopReason = Anthropic.StopReason | "model_context_window_exceeded";

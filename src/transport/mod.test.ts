@@ -16,7 +16,7 @@ import {
 } from "./mod.ts";
 import { openCredentials } from "../store/credentials.ts";
 import { membersAt } from "../testing.ts";
-import { retryable } from "../nu.ts";
+import { retryable } from "../mu.ts";
 import type { Delta } from "../types.ts";
 
 const REQUEST = {
