@@ -153,16 +153,34 @@ Deno.test("loadMediaBlock: images/PDFs inline as base64; other kinds and missing
   const root = await Deno.makeTempDir();
   try {
     const img = `${root}/dot.png`;
-    await Deno.writeFile(img, new Uint8Array([1, 2, 3]));
+    await Deno.writeFile(img, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
     const block = await loadMediaBlock(img);
     assertEquals(block?.media_type, "image/png");
-    assertEquals(block?.data, "AQID");
-    assertEquals((await loadMediaBlock(`file://${img}`))?.data, "AQID"); // canonical form too
+    assertEquals(block?.data, "iVBORw==");
+    assertEquals((await loadMediaBlock(`file://${img}`))?.data, "iVBORw=="); // canonical form too
     assertEquals(await loadMediaBlock("https://x.com/a.png"), null); // external: url block, not bytes
     const audio = `${root}/note.mp3`;
     await Deno.writeFile(audio, new Uint8Array([1]));
     assertEquals(await loadMediaBlock(audio), null); // not inlineable — the marker stands alone
     assertEquals(await loadMediaBlock(`${root}/gone.pdf`), null);
+  } finally {
+    await Deno.remove(root, { recursive: true });
+  }
+});
+
+Deno.test("loadMediaBlock: the bytes name the mime — a file they do not show to be an image or a PDF stays a marker", async () => {
+  const root = await Deno.makeTempDir();
+  try {
+    // what an iPhone sends as a "PDF" shared from another app: a property list naming it
+    const plist = `${root}/cv.pdf`;
+    await Deno.writeFile(plist, new TextEncoder().encode("bplist00\xa3\x01\x02\x03_cv.pdf"));
+    assertEquals(await loadMediaBlock(plist), null);
+    const pdf = `${root}/real.pdf`;
+    await Deno.writeFile(pdf, new TextEncoder().encode("%PDF-1.7\n%%EOF"));
+    assertEquals((await loadMediaBlock(pdf))?.media_type, "application/pdf");
+    const png = `${root}/photo.jpg`; // a PNG under a .jpg name goes as what it is
+    await Deno.writeFile(png, new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]));
+    assertEquals((await loadMediaBlock(png))?.media_type, "image/png");
   } finally {
     await Deno.remove(root, { recursive: true });
   }
@@ -200,13 +218,13 @@ Deno.test("localFiles: a file is kept the moment it is named — a later write t
     const home = `${root}/home`;
     await Deno.mkdir(home);
     const files = localFiles({ home, roots: [home] }, storage);
-    await Deno.writeFile(`${home}/dot.png`, new Uint8Array([1, 2, 3]));
+    await Deno.writeFile(`${home}/dot.png`, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
     const { part, named } = await files.resolve("dot.png");
     assertEquals(named, "dot.png");
     assert(/^storage:\/\/media\/[0-9a-f]{32}\.png$/.test(part.file.uri));
-    assertEquals([part.kind, part.file.name, part.file.size], ["image", "dot.png", 3]);
-    await Deno.writeFile(`${home}/dot.png`, new Uint8Array([4]));
-    assertEquals((await loadMediaBlock(part.file.uri, storage))?.data, "AQID");
+    assertEquals([part.kind, part.file.name, part.file.size], ["image", "dot.png", 4]);
+    await Deno.writeFile(`${home}/dot.png`, new Uint8Array([0x89, 0x50, 0x4e, 0x47, 4]));
+    assertEquals((await loadMediaBlock(part.file.uri, storage))?.data, "iVBORw==");
     // named again, it is the bytes there now: another object
     assert((await files.resolve("dot.png")).part.file.uri !== part.file.uri);
     await assertRejects(() => files.resolve("gone.png"), Deno.errors.NotFound, "gone.png");

@@ -7779,6 +7779,19 @@ or called off, wherever the floor is, since the calendar learns only what the as
 writes; a line about an event that starts before the next look is green, and the yellow cap
 holds only for a decision that can wait.
 
+### A "PDF" that was not one stopped the mind for hours (2026-12-04) — FIXED
+
+On new a contact's iPhone sent `B5A8CDA6-….pdf` over WhatsApp: 239 bytes, an Apple binary
+property list naming the CV he had meant to share from LinkedIn, not the CV. The loader
+took the mime from the file's extension and inlined it as a PDF document block, and the
+provider refused every request that carried it (`messages.38.content.5.pdf.source.base64
+.data: The PDF specified was not valid`), the checkpoint included, so the window could
+not compact it away. From 16:13 to 18:40 every wake of matias's mind ended on that 400.
+`loadMediaBlock` now takes the mime from the bytes: the extension only spares the read of
+a file that could never inline, and a file whose head is not an image's or a PDF's stays a
+marker. A file whose head is right and whose body is broken, a download cut short, still
+reaches the provider and is refused on every step it stays in the trailing region.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

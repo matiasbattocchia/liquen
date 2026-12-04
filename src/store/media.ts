@@ -106,7 +106,8 @@ export function isBytes(mime: string): boolean {
 export const MEDIA_MARK = "__MU_MEDIA__:";
 
 /** Magic-byte signatures — the FALLBACK when the extension says nothing (extension
- *  first: it's free and rarely lies). 16 bytes decide every format the mime map names. */
+ *  first: it's free and rarely lies), and the only word on what inlines to the model
+ *  (`loadMediaBlock`). 16 bytes decide every format the mime map names. */
 export function sniffMime(bytes: Uint8Array): string | null {
   const at = (i: number, ...sig: number[]) => sig.every((b, j) => bytes[i + j] === b);
   const ascii = (i: number, s: string) => at(i, ...[...s].map((c) => c.charCodeAt(0)));
@@ -659,12 +660,16 @@ const MEDIA_MEMO_BYTES = 64 * 1024 * 1024;
 export async function loadMediaBlock(uri: string, storage?: Storage): Promise<MediaBlock | null> {
   if (isExternal(uri)) return null; // external links inline as url-source blocks, not bytes
   if (isStored(uri) && !storage) return null;
-  const named = mimeOf(isStored(uri) ? keyOf(uri) : pathOf(uri)); // a nameless file sniffs
+  // the name only spares a read: the provider refuses a block whose bytes are not what its
+  // media_type says, and it refuses the whole request with it, every step the file stays
+  // in the trailing region. So the bytes name the mime, and a file they do not show to be
+  // an image or a PDF stays a marker, whatever its name or its sender's mime claim
+  const named = mimeOf(isStored(uri) ? keyOf(uri) : pathOf(uri));
   if (named && !inlineable(named)) return null;
   try {
     const bytes = isStored(uri) ? await storage!.get(keyOf(uri)) : await Deno.readFile(pathOf(uri));
     if (!bytes || bytes.length > INLINE_CAP) return null;
-    const mime = named ?? sniffMime(bytes);
+    const mime = sniffMime(bytes);
     if (!mime || !inlineable(mime)) return null;
     return { media_type: mime, data: encodeBase64(bytes) };
   } catch {
