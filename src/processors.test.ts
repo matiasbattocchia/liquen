@@ -217,13 +217,33 @@ Deno.test("a failing or silent processor publishes nothing", async () => {
   });
 });
 
-Deno.test("transcribable: silenced, actions, the model's voice, copies and wireless rows skip", () => {
+Deno.test("a forwarded note and a note in reply get their words", async () => {
+  await withTranscriber("wc -c > /dev/null && echo 'pagaste por transferencia?'", async (t) => {
+    await t.publish(voiceNote(t.media, { external_id: "wa:fwd", payload: { action: "forward" } }));
+    await t.waitFor(async () => (await t.transcripts()).length === 1);
+    await t.publish(
+      voiceNote(t.media, {
+        external_id: "wa:re",
+        payload: { action: "reply", ref_external_id: "wa:q" },
+      }),
+    );
+    await t.waitFor(async () => (await t.transcripts()).length === 2);
+    const refs = (await t.transcripts()).map((e) => e.payload?.ref_external_id);
+    assertEquals(refs, ["wa:fwd", "wa:re"]);
+  });
+});
+
+Deno.test("transcribable: silenced, changes to another row, the model's voice, copies and wireless rows skip", () => {
   const base = voiceNote("storage://media/x.ogg") as MessageEvent;
   assert(transcribable({ ...base, id: "e1" }));
+  assert(transcribable({ ...base, id: "e1", payload: { action: "forward" } }));
+  assert(transcribable({ ...base, id: "e1", payload: { action: "reply" } }));
   assert(!transcribable(voiceNote("https://x.io/a.ogg") as MessageEvent)); // a link: no bytes held
   assert(!transcribable({ ...base, id: "e1", extra: { backfill: true } })); // silenced (§5)
   assert(!transcribable({ ...base, id: "e1", extra: { via: { event: "e0" } } })); // a copy
-  assert(!transcribable({ ...base, id: "e1", payload: { action: "edit" } }));
+  for (const action of ["edit", "add", "remove", "delete"] as const) {
+    assert(!transcribable({ ...base, id: "e1", payload: { action } }));
+  }
   assert(!transcribable({ ...base, id: "e1", payload: { turn_id: "T1" } })); // its own voice
   const wireless = { ...base, id: "e1", envelope: { ...base.envelope } };
   delete wireless.envelope.external_id;

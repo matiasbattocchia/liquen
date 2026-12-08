@@ -854,6 +854,11 @@ Deno.test("attention: a note whose words are on the way is SEALED — not news u
   } as Event;
   assertEquals(decide([looked(1), copy], SESSION, P, NOON), "ignore");
   assertEquals(decide([looked(1), copy, named], SESSION, P, NOON), "think");
+  // a forwarded note and a note in reply are notes of their own: their words are coming too
+  for (const action of ["forward", "reply"] as const) {
+    const sent = { ...note(MIND, 0), payload: { action } } as Event;
+    assertEquals(decide([looked(1), sent], SESSION, P, NOON), "ignore");
+  }
   // past the processor's deadline nobody is coming: the note is news as it stands
   assertEquals(decide([looked(20), note(MIND, 11)], SESSION, P, NOON), "think");
   // a kind no processor takes is never sealed

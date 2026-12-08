@@ -7809,6 +7809,21 @@ is worded is untested, and a refusal that names no block's place leaves the requ
 was, so the file fails each think that carries it and the checkpoint ladder is what ends
 it.
 
+### A forwarded voice note never got its words (2026-12-07) — FIXED
+
+On new Lautaro forwarded the escribana's voice note at 13:12. The mind thought "waiting on
+the forwarded audio, since there's no transcript yet" and closed on `<|SILENCE|>`, and the
+words never came: the transcriber skipped any message carrying an `action`, and WhatsApp
+ingests a forward as `action: "forward"` and a quoted reply as `action: "reply"`. Attention
+skipped the same rows, so nothing waited and nothing failed; the prompt's own promise that
+voice notes turn readable was the only thing it broke. Since November, 12 notes, all 7
+replies and all 5 forwards, got no transcript, while 348 of 349 plain ones did. When the
+principal asked at 19:53, the mind transcribed it through the `transcribe-audio` skill and
+answered. `ownNote` is now the one shape both read: a wire message that is not the model's
+voice and changes no other row (`edit`, `add`, `remove`, `delete`), so a reply and a
+forward transcribe, and attention holds them for their words. The notes skipped before
+stay without words.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

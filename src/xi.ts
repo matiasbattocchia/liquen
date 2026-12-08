@@ -77,7 +77,7 @@ import {
   nameResolver,
   type Resolve,
 } from "./describe.ts";
-import { PROCESSOR_TIMEOUT_MS } from "./processors.ts";
+import { ownNote, PROCESSOR_TIMEOUT_MS } from "./processors.ts";
 import { machine } from "./awake.ts";
 import type { Appender, Reader } from "./store/log.ts";
 import type { AgentRow, Registry } from "./store/agents.ts";
@@ -539,15 +539,13 @@ function words(e: Event): { ref: string } | undefined {
 }
 
 /** A note whose words are ON THE WAY: a processor is configured for its kind (`Wake.
- *  processors`), it is the shape the transcriber takes (a wire message carrying a file of
- *  that kind — not a reply, a forward, or a turn's own attachment), no transcript in the
- *  window names it yet, and the processor's deadline has not passed. The words name the
- *  note by its wire id, or by its row when the mirror carried both into a mind (§4). */
+ *  processors`), it is the shape the transcriber takes (`ownNote`, carrying a file of that
+ *  kind), no transcript in the window names it yet, and the processor's deadline has not
+ *  passed. The words name the note by its wire id, or by its row when the mirror carried
+ *  both into a mind (§4). */
 function sealed(e: Event, events: Event[], wake: Wake, now: number): boolean {
   const kinds = wake.processors ?? [];
-  if (kinds.length === 0 || e.type !== "message") return false;
-  if (e.payload?.action !== undefined || e.payload?.turn_id !== undefined) return false;
-  if (!e.envelope.external_id) return false;
+  if (kinds.length === 0 || !ownNote(e)) return false;
   const media = e.parts.some((p) =>
     p.type === "file" && kinds.includes(p.kind) && isStored(p.file.uri)
   );

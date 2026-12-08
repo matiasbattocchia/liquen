@@ -37,9 +37,11 @@
  *               given, and the model never runs twice over them.
  *
  * What never transcribes: silenced rows (history and muted chats are not news, §5), the
- * model's own voice (`turn_id` — it knows what it said), action-carrying events, mirror
- * copies (`extra.via` — the origin transcribes; fan-in carries the words to the mind), and
- * rows without an `external_id` (nothing stable to point at).
+ * model's own voice (`turn_id` — it knows what it said), a row that changes another
+ * (`edit`, `add`, `remove`, `delete` — it carries no note of its own), mirror copies
+ * (`extra.via` — the origin transcribes; fan-in carries the words to the mind), and rows
+ * without an `external_id` (nothing stable to point at). A reply and a forward are notes of
+ * their own, and transcribe like any.
  *
  * SERIAL, one at a time — a note. Transcription is CPU-bound and a note transcribes in
  * roughly its own duration; a burst of forwarded notes is exactly when N model trees must
@@ -55,7 +57,7 @@ import { saveMedia } from "./store/media.ts";
 import { isStored, keyOf, type Storage } from "./store/storage.ts";
 import { silenced } from "./render.ts";
 import type { Appender, Reader, Subscriber } from "./store/log.ts";
-import type { Draft, Event, FilePart, MessageEvent, Part } from "./types.ts";
+import type { Action, Draft, Event, FilePart, MessageEvent, Part } from "./types.ts";
 
 /** A hung model must not wedge the queue (a real 0.9.1 failure mode): well past the
  *  transcribe-in-own-duration rule for the longest note a platform accepts. It is also the
@@ -98,11 +100,23 @@ export function createTranscriber(deps: TranscriberDeps): () => void {
   });
 }
 
+/** What a row does to another rather than say anything itself: one carrying these holds no
+ *  note of its own. */
+const CHANGES: ReadonlySet<Action> = new Set(["edit", "add", "remove", "delete"]);
+
+/** A message whose files are its own to hear: the wire brought it (an `external_id` for the
+ *  words to name), it is not the model's own voice (`turn_id`), and it changes no other row.
+ *  The transcriber hears these, and attention holds them for their words (xi `sealed`), so a
+ *  note is held exactly when its words are coming. */
+export function ownNote(e: Event): e is MessageEvent {
+  if (e.type !== "message" || e.payload?.turn_id !== undefined) return false;
+  const action = e.payload?.action;
+  return (action === undefined || !CHANGES.has(action)) && !!e.envelope.external_id;
+}
+
 /** The audio part of a message that wants words, or null — the skip list in the header. */
 export function transcribable(e: Event): FilePart | null {
-  if (e.type !== "message" || silenced(e)) return null;
-  if (e.payload?.action || e.payload?.turn_id || e.extra?.via) return null;
-  if (!e.envelope.external_id) return null;
+  if (!ownNote(e) || silenced(e) || e.extra?.via) return null;
   const audio = e.parts.find((p): p is FilePart => p.type === "file" && p.kind === "audio");
   return audio && isStored(audio.file.uri) ? audio : null;
 }
