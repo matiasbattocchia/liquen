@@ -23,15 +23,15 @@ import { helpFlag } from "../help.ts";
 import { entry } from "../../entry.ts";
 
 /** The release of open-bsp-whatsmeow this package runs. */
-export const BRIDGE_RELEASE = "v0.2.0";
+export const BRIDGE_RELEASE = "v0.2.1";
 
 /** Each binary of `BRIDGE_RELEASE`, by platform, and the SHA-256 it must match: the
  *  release's own SHA256SUMS. */
 export const BRIDGE_SUMS: Readonly<Record<string, string>> = {
-  "linux-amd64": "98b89a862a99bfc05a46c0e0764d24a0346f1eb05fbd572a37455e1876bfa5c5",
-  "linux-arm64": "de770d1afe6aa2b2b2a7c28f2830f7e0b64d4a340150493239ef9277ce1e5f1f",
-  "darwin-amd64": "78863190dfe6460640508747e761cd0815475ff85753a95f25340b3d9961c954",
-  "darwin-arm64": "1b0a3742db8d0215d2560b036a2ad8dfb7754c9cddc92d6b7d928a9c149290f3",
+  "linux-amd64": "6e65191c70eee82f180c14109eb5a989ce0acd0a3e0da484c061974a3edfeafe",
+  "linux-arm64": "49fafb27dd4805a9d582f1cb4f372cb468ba91242182458684ed687800f403f1",
+  "darwin-amd64": "67af08c48c38c1e267e1c412c3d8a31900c80f4526baed993c4f73ce9f7ab62c",
+  "darwin-arm64": "73760f47ec2c7caa022172aa327b1d20f4d187d16f9470c45fe41f34e510ad89",
 };
 
 const RELEASES = "https://github.com/matiasbattocchia/open-bsp-whatsmeow/releases/download";

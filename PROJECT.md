@@ -7867,6 +7867,21 @@ Open:
   the bridge at first start into a cache that a recreated container loses.
 - Windows and other platforms have no build: there `bridgeUrl` names one.
 
+### Voice notes leave as voice notes (2026-12-14) — FIXED
+
+An Ogg Opus audio an agent sent over the whatsmeow bridge got a WhatsApp id and never
+arrived: the bridge declared it as the bare `audio/ogg` liquen gives, and sent it as a
+plain audio file. open-bsp-whatsmeow v0.2.1, which liquen now pins, sends an audio whose
+bytes are Ogg Opus as a voice note: PTT, its length in seconds, and
+`audio/ogg; codecs=opus`, the mime WhatsApp delivers. Any other audio goes as the file it
+is. The same report's other half, a relative media path that lost the receiver's folder,
+was already settled on liquen's side: the path names `ingest/media/…`, so it resolves
+under `/whatsapp/ingest`.
+
+Open: no voice note has gone through a phone on v0.2.1. The reporter's own patch, the
+same three fields, was delivered and played as a voice note. `~/new`'s shared bridge is
+its own build and gets none of this until it is rebuilt and restarted.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones
