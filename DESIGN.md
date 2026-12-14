@@ -3911,7 +3911,8 @@ WhatsApp bridge's address, and when the count moved it brings every agent in lin
 its row beside the work, never under it. What a process reads only at its start is the
 exception, and short: where the store is, the edge's port, the tunnel's argv, and the keys
 a connector's spec names (`ConnectorSpec.start`: the surfaces Google and Microsoft listen
-to, the address Teams subscribes at). `liquen restart` takes those up, and code.
+to, the address Teams subscribes at, whether the WhatsApp bridge is liquen's own). `liquen
+restart` takes those up, and code.
 
 **Commands write the store, never the file.** `liquen agent <name>` is an upsert: it makes
 the agent or changes it, a flag per setting (`--model`, `--tools '[send, bash]'`, the value
@@ -4099,6 +4100,9 @@ loudly, the same law as an unknown config key.
   single process, so a connection is *up or down*: either half dying takes the connection
   down and the supervisor brings both back together. Half-alive (inbound flowing, outbound
   silently dead — the failure that reads as a broken agent) is not a representable state.
+  WhatsApp's unit holds a third part when the org names no bridge: the whatsmeow bridge,
+  started as the process's child, its lines tagged with the connection's, and ended with
+  the process however the process ends (CONNECTORS §3).
 - **No dependency order, no readiness probes, no IPC.** The log is the bus; every process
   tails it, so start order is irrelevant. A child finds the org the way every process does
   (cwd walks up to `config.yaml`) and env rides through untouched (secrets only).

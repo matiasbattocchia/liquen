@@ -23,5 +23,9 @@ COPY . .
 ENV DENO_DIR=/deno-dir
 RUN deno install && chmod -R a+rX /deno-dir
 
+# the WhatsApp bridge the package runs, fetched into root's cache at build, so a container
+# starts with it and fetches nothing; an org that never connects WhatsApp may drop the line
+RUN deno run -A @liquen/liquen/whatsapp-bridge
+
 VOLUME /data
 ENTRYPOINT ["./entrypoint.sh"]

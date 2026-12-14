@@ -2,16 +2,20 @@
  * connect/whatsapp/config.ts — the whatsapp connector's catalog (the config rules, §4):
  * its DEFAULT_s live here and nowhere else, used as argument defaults; the values heal
  * under `connections.whatsapp` (`config.yaml`, or the store) and are validated at boot.
- * The bridge TOKEN is the one thing that stays in env (a secret): WA_BRIDGE_TOKEN.
+ *
+ * `bridgeUrl` says whose bridge it is (`bridge.ts`): null is the one liquen runs beside
+ * the connection, a URL one someone else runs, on the secret they share in env,
+ * WA_BRIDGE_TOKEN. The connection's process reads it at its start, since it decides
+ * whether that process starts a bridge at all.
  *
  * Only what is whatsapp's lives here: the addresses of the bridge seam and the tenant the
  * bridge files this org's sessions under — the bridge is multi-tenant, so two orgs on one
- * sidecar each name their own, and each names where ITS traffic lands. The pairing door
+ * bridge each name their own, and each names where ITS traffic lands. The pairing door
  * hands the bridge that address once (`webhook_url` on `POST /sessions`, kept with the
  * session), and everything the bridge dials for this org — batches, media, session events,
  * the RELATIVE signed media path (`store/media.ts`) — resolves against it. `ingestUrl` is
  * that address as the bridge reaches it; null derives it from this machine's edge, which
- * is right whenever the sidecar shares the host. `historyDays` caps the history a pairing
+ * is right whenever the bridge shares the host. `historyDays` caps the history a pairing
  * asks the phone for (`connect/history.ts`).
  */
 
@@ -19,11 +23,11 @@ import type { ConnectorSpec, RoomKnobs } from "../../config.ts";
 import { connectorConfig } from "../../org.ts";
 import { ingestAddress, localBase } from "../../edge.ts";
 
-export const DEFAULT_BRIDGE_URL = "http://localhost:8081";
 export const DEFAULT_HISTORY_DAYS = 60;
 
 export interface WhatsappConfig {
-  bridgeUrl: string;
+  /** null ⇒ the bridge liquen runs (`bridge.ts`) */
+  bridgeUrl: string | null;
   /** null until `liquen connect whatsapp` declares it (the folder's name) */
   organizationId: string | null;
   /** null ⇒ `http://localhost:<edge.port>/whatsapp/ingest` — see `ingestUrlOf` */
@@ -45,12 +49,14 @@ const aStringOrNull = (v: unknown): string | null => v === null ? null : aString
 export const SPEC: ConnectorSpec = {
   name: "whatsapp",
   doc: "whatsapp — the whatsmeow bridge's liquen side (ingest, dispatch, pairing)",
+  start: ["connections.whatsapp.bridgeUrl"],
   entries: [
     {
       key: "bridgeUrl",
-      value: DEFAULT_BRIDGE_URL,
-      doc: "the whatsmeow bridge's base URL",
-      check: aString,
+      value: null,
+      doc:
+        "the base URL of a whatsmeow bridge someone else runs, on WA_BRIDGE_TOKEN; null ⇒ liquen runs its own beside the connection, its store in data/whatsapp/",
+      check: aStringOrNull,
     },
     {
       key: "organizationId",

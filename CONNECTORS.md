@@ -75,7 +75,7 @@ every liquen process ends by. A deep
 import from a connector is a contract violation, not a convenience.
 
 Run an `import.meta.main` body through `entry` and a custom connector fails the way a
-shipped one does: `throw new Error("the bridge is not answering on :8081")` reaches the
+shipped one does: `throw new Error("the bridge did not answer within 120s")` reaches the
 operator as that sentence and nothing else, while a `TypeError` keeps the stack that
 locates it. Whatever the body prints and exits on its own — a usage line, a missing
 credential — is its own business; the rule is only for what throws.
@@ -92,7 +92,8 @@ starts, the shape it takes, goes in the spec's `start` list, and `liquen reload`
 change to it with the `liquen restart <name>` that takes it up. Every connection has
 `enabled` beside its own knobs: false runs nothing for it and keeps the rest, and `liquen
 connect <name>` sets it true again. Secrets never enter the file — they live in the vault (slack and github keep
-their app, bot, and grants there) or, for a local bridge, in env (`WA_BRIDGE_TOKEN`).
+their app, bot, and grants there, and the WhatsApp bridge liquen runs its bearer) or, for a
+bridge someone else runs, in env (`WA_BRIDGE_TOKEN`).
 
 A connector is reached through the org's edge (DESIGN §9, `src/edge.ts`), and it listens
 where it lives: `serveIngest(root, name, handler)` serves the ingest on
@@ -187,7 +188,7 @@ that hands it over (below).
 A door may **decide** a knob's value the way `liquen init` decides the org's clock — what a
 human would otherwise type, typed once and written with the connection's scope in the
 store, so the org says it from then on. `connections.whatsapp.organizationId` is the case: the whatsmeow bridge is
-multi-tenant, orgs sharing one sidecar each name their own, and the first pairing,
+multi-tenant, orgs sharing one bridge each name their own, and the first pairing,
 whether `liquen connect whatsapp` or the `connect` tool asked it, names the tenant after
 the org's folder. Set it beforehand to
 choose otherwise, in `config.yaml`; a connection already declared is left as found.
@@ -412,13 +413,13 @@ address is the connector's own ingest, `<base>/<service>/ingest`; a relative ref
 replaces its last segment, so the path names `ingest` again and lands at
 `<base>/<service>/ingest/media/…`, a prefix in the base included. The edge hands the ingest
 `/media/…`, and the same door the service posts events at serves it, so the ingest's
-address is said once, not once per leg. Who says it is the pairing door: the whatsmeow
-bridge is one sidecar for many orgs, and `liquen connect whatsapp` registers this org's
+address is said once, not once per leg. Who says it is the pairing door: a whatsmeow
+bridge may serve many orgs, and `liquen connect whatsapp` registers this org's
 ingest as the session's `webhook_url`, which the bridge keeps with the session and dials
 for everything about it — batches, media, lifecycle, and the relative media path. The
 value is `connections.whatsapp.ingestUrl`, null ⇒ this machine's edge
-(`http://localhost:<edge.port>/whatsapp/ingest`), which holds whenever the sidecar shares
-the host; a bridge in a container declares the one it can reach.
+(`http://localhost:<edge.port>/whatsapp/ingest`), which holds for the bridge liquen runs
+and for any bridge on the same host; a bridge elsewhere declares the one it can reach.
 
 Three properties come from signing rather than remembering: verification holds no state,
 so the ingest and the dispatch can be different processes; a restart doesn't invalidate a
@@ -541,26 +542,35 @@ Its contract is already liquen-shaped:
 - *"Phone-sent messages become outgoing rows"* **is** §4's coexistence case, already solved
   on their side.
 
-**Decision: run it as a sidecar; write `connect/whatsapp/ingest.ts` to satisfy its three
-contracts.** The webhook batch → map → `publish` (the ingest half); liquen's dispatch subscriber
-→ `POST /dispatch` (the dispatch half); `liquen connect whatsapp` → the session endpoints (the
-door). Ports work, not a rewrite. A Baileys/TS reimplementation trades the asset for
+**Decision: liquen runs the bridge's own release as a child of the connection, and
+`connect/whatsapp/` satisfies its three contracts.** The webhook batch → map → `publish`
+(the ingest half); liquen's dispatch subscriber → `POST /dispatch` (the dispatch half);
+`liquen connect whatsapp` → the session endpoints (the door). Ports work, not a rewrite,
+and one codebase serves two hosts: OpenBSP runs it hosted for its edge functions, and
+liquen runs it beside the connection. A Baileys/TS reimplementation trades the asset for
 cosmetic homogeneity and re-earns every edge case above.
+
+**The bridge liquen runs** (`whatsapp/bridge.ts`, `whatsapp/release.ts`). With
+`connections.whatsapp.bridgeUrl` null, the connection's process takes the release this
+package pins, a static binary for Linux or macOS checked against its SHA-256 and kept in the
+user's cache, and starts it as its child. Its store is a SQLite file in `data/whatsapp/`,
+its door a socket at `data/run/whatsapp.bridge.sock` that only the org's user may open, and
+its bearer a vault row minted before it first starts. The bridge, the ingest and the dispatch
+are one restart unit, and the bridge holds a pipe from the process, so it ends when the
+process does, however that happens. Nobody installs Go, runs Docker or sets a token. A URL in
+`bridgeUrl` names a bridge someone else runs instead, on `WA_BRIDGE_TOKEN`, and the
+connection's process reads which it is at its start.
 
 Frictions, all small:
 
-- **Postgres is hard-wired** (`pgx`, `search_path=whatsmeow`,
-  `sqlstore.NewWithDB(db, "postgres")`). whatsmeow's `sqlstore` speaks the `sqlite3`
-  dialect too, so the local tier is a driver swap — and the keys then ride the **data
-  volume**, which is what §4 already prescribes for Docker ("credentials ride the DATA
-  VOLUME, never the image").
-- **Key custody**: §4 says session keys land in the vault (`kind: "session"`); whatsmeow
-  wants to own its own store. Resolution: the bridge owns the key store on the data volume,
-  the vault holds a **reference**. The frontier is intact either way — the agent touches
-  neither.
+- **Key custody**: §4 says session keys land in the vault (`kind: "session"`). whatsmeow
+  owns its store, and its keys move with every message, so no fixed credential can be
+  lifted out: the bridge keeps them on the data volume, and the vault holds its bearer.
+  The frontier is intact either way — the agent touches neither.
 - `organization_id` (theirs) ↔ the connection address (ours).
-- **One replica by design** — a WhatsApp session is a single WebSocket. Not horizontally
-  scalable; fine for Docker-per-org, a constraint to remember on edge.
+- **One replica by design** — a WhatsApp session is a single WebSocket, so one bridge holds
+  it, and a second bridge on the same socket refuses to start. Not horizontally scalable;
+  a constraint to remember on edge.
 - Unofficial protocol: ban risk, no templates, no business features. Status/stories are
   dropped (not conversations), and so is a channel the account only follows. History media
   imports as metadata only.

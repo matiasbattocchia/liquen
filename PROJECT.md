@@ -7824,6 +7824,49 @@ voice and changes no other row (`edit`, `add`, `remove`, `delete`), so a reply a
 forward transcribe, and attention holds them for their words. The notes skipped before
 stay without words.
 
+### The WhatsApp bridge runs beside its connection (2026-12-14) — LANDED
+
+With `connections.whatsapp.bridgeUrl` null, now its default, the connection's process
+starts the bridge itself: the open-bsp-whatsmeow release this package pins (v0.2.0), a
+static binary fetched once into the user's cache and checked against its SHA-256 at every
+start. Its store is `data/whatsapp/bridge.db`, its door the socket
+`data/run/whatsapp.bridge.sock`, and its bearer the vault's `whatsapp:bridge`. Nobody
+installs Go, runs Docker or sets `WA_BRIDGE_TOKEN`. A URL in `bridgeUrl` names a bridge
+someone else runs, on `WA_BRIDGE_TOKEN`, which is how OpenBSP keeps using the same code.
+CONNECTORS §3 has the shape; `whatsapp/bridge.ts` and `whatsapp/release.ts` hold it.
+
+- **The bridge learned to be a child**, in its v0.2.0: `LISTEN_ADDR=unix:<path>` serves a
+  socket only its own user may open, and refuses to start over a bridge already answering
+  there; `EXIT_WITH_STDIN` ends it when the parent's end of the pipe closes, a SIGKILL
+  included; and its lines are plain off a terminal. v0.1.0 added the release workflow:
+  a tag publishes the four binaries and their `SHA256SUMS`.
+- **The unit starts the bridge first**, then the ingest and the dispatch, so a door that
+  waits for the ingest finds the bridge answering. What the bridge posts before the ingest
+  opens waits in its outbox.
+- **One process mints the bearer.** The connection's process mints it before the bridge
+  first starts; main and the doors only read it, so two processes never race two tokens
+  into the vault.
+- **A scratch org showed it whole.** `liquen connect whatsapp --shared` got a real QR over
+  the socket. A SIGKILL of the connection's process took the bridge with it within a second,
+  and the supervisor brought both back; a SIGKILL of the bridge ended the process with
+  code 1, and the same followed. `liquen stop` left no bridge behind.
+- **The image fetches at build.** The scaffold's Dockerfile runs
+  `@liquen/liquen/whatsapp-bridge`, so a container starts with the binary.
+- Taking `bridgeUrl` out of `config.yaml` leaves a URL the store holds: going back to the
+  bridge liquen runs is `bridgeUrl: null`, with `liquen reload --overwrite` when the
+  store's value conflicts.
+
+Open:
+
+- `~/new` declares `bridgeUrl: http://localhost:8081` and stays on the shared bridge.
+  Moving it is unlinking the device on the phone (WhatsApp → Linked devices), so the shared
+  bridge lets it go, then pairing again with `bridgeUrl: null`: one device held by two
+  bridges fights itself.
+- No phone has paired through the child yet: the QR came back and nobody scanned it.
+- An org scaffolded before this has no fetch in its Dockerfile, so its container fetches
+  the bridge at first start into a cache that a recreated container loses.
+- Windows and other platforms have no build: there `bridgeUrl` names one.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

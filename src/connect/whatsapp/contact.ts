@@ -17,12 +17,12 @@
  * verified name or the push name the session holds. It is what the principal judges a
  * first contact by: whose phone the number reaches.
  *
- * It is bounded (`timedFetch`) and unqueued, so the tool result IS the outcome and the
- * model is its own retry. That is affordable where a message's is not: the book is
- * WhatsApp's, the patch is idempotent, and a save that never landed costs a second call —
- * so nothing outlives the call for the log to track. The book stays WhatsApp's; what the
- * log sees of it is `sender_saved` on the person's next line, which renders `contact="…"`
- * where it read `external="…"` before.
+ * It is bounded (the bridge's own fetch, `bridge.ts`) and unqueued, so the tool result IS
+ * the outcome and the model is its own retry. That is affordable where a message's is
+ * not: the book is WhatsApp's, the patch is idempotent, and a save that never landed
+ * costs a second call — so nothing outlives the call for the log to track. The book stays
+ * WhatsApp's; what the log sees of it is `sender_saved` on the person's next line, which
+ * renders `contact="…"` where it read `external="…"` before.
  *
  * The bridge's error contract is the dispatch's: 4xx permanent, 5xx transient. Either is
  * the tool's failure here — an errored `tool_result` the model reads and re-decides.
@@ -30,21 +30,20 @@
 
 import type { ContactPort } from "../../xi.ts";
 import { httpError } from "../errors.ts";
-import { timedFetch } from "../http.ts";
+import type { Bridge } from "./bridge.ts";
 
-/** Bind the port to a bridge: `base` answers `connections.whatsapp.bridgeUrl`, asked on
- *  each call, `token` the shared `WA_BRIDGE_TOKEN`. */
-export function whatsappContact(
-  base: () => string,
-  token: string,
-  fetchApi: typeof fetch = timedFetch,
-): ContactPort {
-  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+/** Bind the port to a bridge: `bridge` answers the org's as it stands, asked on each
+ *  call. */
+export function whatsappContact(bridge: () => Promise<Bridge>): ContactPort {
+  const call = async (path: string, init: RequestInit = {}): Promise<Response> => {
+    const { base, token, fetch } = await bridge();
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    return await fetch(`${base}${path}`, { ...init, headers });
+  };
   return {
     write: async ({ connection, address, name, remove }) => {
-      const res = await fetchApi(`${base()}/dispatch`, {
+      const res = await call("/dispatch", {
         method: "POST",
-        headers,
         body: JSON.stringify({
           type: "contact",
           record: { organization_address: connection, conversation_address: address },
@@ -56,10 +55,9 @@ export function whatsappContact(
       return out.name ? { name: out.name } : {};
     },
     lookup: async ({ connection, query }) => {
-      const url = `${base()}/contacts/${encodeURIComponent(connection)}?q=${
-        encodeURIComponent(query)
-      }`;
-      const res = await fetchApi(url, { headers });
+      const res = await call(
+        `/contacts/${encodeURIComponent(connection)}?q=${encodeURIComponent(query)}`,
+      );
       if (!res.ok) throw await httpError(res);
       const out = await res.json() as {
         contacts?: { address: string; extra?: { name?: string } }[];
@@ -70,9 +68,8 @@ export function whatsappContact(
       );
     },
     profile: async ({ connection, address }) => {
-      const res = await fetchApi(
-        `${base()}/profiles/${encodeURIComponent(connection)}/${encodeURIComponent(address)}`,
-        { headers },
+      const res = await call(
+        `/profiles/${encodeURIComponent(connection)}/${encodeURIComponent(address)}`,
       );
       if (!res.ok) throw await httpError(res);
       const out = await res.json() as { on_whatsapp?: boolean; name?: string };

@@ -1,0 +1,137 @@
+/**
+ * connect/whatsapp/release.ts — the whatsmeow bridge this package runs, as published.
+ *
+ * A version of the package names one release of open-bsp-whatsmeow and the SHA-256 of
+ * each of its binaries, so the bridge a checkout runs is the one its code was written
+ * against, and a file that is not that bridge is never run. The binary for this machine
+ * is fetched the first time it is needed and kept outside any org, under the user's cache
+ * (`$XDG_CACHE_HOME`, else `~/.cache`, or `~/Library/Caches` on macOS), in a folder named
+ * for the release: every org on the machine runs the one copy, and a release the package
+ * moves to is fetched beside the last. A kept file is checked against its sum at every
+ * start, and one that fails is fetched again.
+ *
+ * A release builds for Linux and macOS, on amd64 and arm64. Elsewhere the bridge is one
+ * someone else runs, named in `connections.whatsapp.bridgeUrl`.
+ *
+ * Run as a module (`@liquen/liquen/whatsapp-bridge`), it fetches the binary and prints
+ * where it is kept: what an image does at build, so a container starts with it.
+ */
+
+import { encodeHex } from "@std/encoding/hex";
+import { said, withTimeout } from "../http.ts";
+import { helpFlag } from "../help.ts";
+import { entry } from "../../entry.ts";
+
+/** The release of open-bsp-whatsmeow this package runs. */
+export const BRIDGE_RELEASE = "v0.2.0";
+
+/** Each binary of `BRIDGE_RELEASE`, by platform, and the SHA-256 it must match: the
+ *  release's own SHA256SUMS. */
+export const BRIDGE_SUMS: Readonly<Record<string, string>> = {
+  "linux-amd64": "98b89a862a99bfc05a46c0e0764d24a0346f1eb05fbd572a37455e1876bfa5c5",
+  "linux-arm64": "de770d1afe6aa2b2b2a7c28f2830f7e0b64d4a340150493239ef9277ce1e5f1f",
+  "darwin-amd64": "78863190dfe6460640508747e761cd0815475ff85753a95f25340b3d9961c954",
+  "darwin-arm64": "1b0a3742db8d0215d2560b036a2ad8dfb7754c9cddc92d6b7d928a9c149290f3",
+};
+
+const RELEASES = "https://github.com/matiasbattocchia/open-bsp-whatsmeow/releases/download";
+
+/** How long the download may take, all of it: some twenty megabytes. */
+const DOWNLOAD_MS = 5 * 60_000;
+
+/** The platform a release names its binaries by, for this machine: null where it builds
+ *  none. */
+export function platformOf(
+  os: string = Deno.build.os,
+  arch: string = Deno.build.arch,
+): string | null {
+  const cpu = ({ x86_64: "amd64", aarch64: "arm64" } as Record<string, string>)[arch];
+  if (!cpu || (os !== "linux" && os !== "darwin")) return null;
+  return `${os}-${cpu}`;
+}
+
+/** The folder this package keeps its downloads in, outside every org. */
+export function cacheHome(
+  env: (name: string) => string | undefined = (n) => Deno.env.get(n),
+  os: string = Deno.build.os,
+): string {
+  const xdg = env("XDG_CACHE_HOME");
+  if (xdg) return `${xdg}/liquen`;
+  const home = env("HOME");
+  if (!home) {
+    throw new Error(
+      "nowhere to keep the WhatsApp bridge: neither XDG_CACHE_HOME nor HOME is set",
+    );
+  }
+  return `${home}/${os === "darwin" ? "Library/Caches" : ".cache"}/liquen`;
+}
+
+export interface BinaryOptions {
+  /** `cacheHome()` unless given. */
+  cache?: string;
+  /** `platformOf()` unless given. */
+  platform?: string | null;
+  release?: string;
+  sums?: Readonly<Record<string, string>>;
+  fetchApi?: typeof fetch;
+}
+
+/** The bridge binary for this machine, ready to run: the kept file when it matches its
+ *  sum, else the release's, fetched, checked and kept. Answers its path. */
+export async function bridgeBinary(opts: BinaryOptions = {}): Promise<string> {
+  const platform = opts.platform === undefined ? platformOf() : opts.platform;
+  const release = opts.release ?? BRIDGE_RELEASE;
+  const sum = platform === null ? undefined : (opts.sums ?? BRIDGE_SUMS)[platform];
+  if (platform === null || !sum) {
+    throw new Error(
+      `the WhatsApp bridge has no build for ${Deno.build.os} on ${Deno.build.arch}: ` +
+        "name one someone else runs in connections.whatsapp.bridgeUrl",
+    );
+  }
+  const dir = `${opts.cache ?? cacheHome()}/whatsmeow/${release}`;
+  const path = `${dir}/bridge-${platform}`;
+  if (await sha256(path) === sum) return path;
+
+  const url = `${RELEASES}/${release}/bridge-${platform}`;
+  const fetchApi = opts.fetchApi ?? said(withTimeout(fetch, DOWNLOAD_MS), DOWNLOAD_MS);
+  const res = await fetchApi(url);
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`the WhatsApp bridge could not be fetched: ${url} answered ${res.status}`);
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (encodeHex(await crypto.subtle.digest("SHA-256", bytes)) !== sum) {
+    throw new Error(
+      `the WhatsApp bridge fetched from ${url} is not the one this package names: ` +
+        "its SHA-256 does not match, and it is not run",
+    );
+  }
+  await Deno.mkdir(dir, { recursive: true });
+  // written beside its place and moved there whole, so a start never meets half a file
+  const part = `${path}.${crypto.randomUUID()}.part`;
+  await Deno.writeFile(part, bytes, { mode: 0o755 });
+  await Deno.rename(part, path);
+  return path;
+}
+
+/** A file's SHA-256 in hex; null when there is no file. */
+async function sha256(path: string): Promise<string | null> {
+  try {
+    return encodeHex(await crypto.subtle.digest("SHA-256", await Deno.readFile(path)));
+  } catch (err) {
+    if (err instanceof Deno.errors.NotFound) return null;
+    throw err;
+  }
+}
+
+const USAGE = `usage: deno run -A @liquen/liquen/whatsapp-bridge
+
+  Fetch the WhatsApp bridge this package runs into the user's cache, and print its path.
+  A start does the same when the file is not there; an image does it at build.`;
+
+if (import.meta.main) {
+  await entry(async () => {
+    helpFlag(Deno.args, USAGE);
+    console.log(await bridgeBinary());
+  });
+}

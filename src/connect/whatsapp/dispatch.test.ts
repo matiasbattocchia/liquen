@@ -7,6 +7,7 @@ import {
 } from "./dispatch.ts";
 import { withTimeout } from "../http.ts";
 import { externalId } from "./ingest.ts";
+import { bridgeAt } from "./testing.ts";
 import { DispatchError } from "../errors.ts";
 import type { DeliveryPatch, Subscriber } from "../../store/log.ts";
 import type { Draft, Event, EventId, MessageEvent } from "../../types.ts";
@@ -440,7 +441,7 @@ const hang =
     })) as typeof fetch;
 
 Deno.test("bridge send: a hung /dispatch call fails inside the fetch's bound", async () => {
-  const send = bridgeSend("http://bridge.local", "tok", withTimeout(hang, 20));
+  const send = bridgeSend(bridgeAt(withTimeout(hang, 20)));
   const t0 = Date.now();
   const err = await assertRejects(() =>
     send({
@@ -470,10 +471,10 @@ Deno.test("an agent's send names when its conversation stops being engaged; the 
   assertEquals(until, ["2026-11-17T10:10:00.000Z"]);
 
   const bodies: Record<string, unknown>[] = [];
-  const send = bridgeSend("http://bridge.local", "tok", (_url, init) => {
+  const send = bridgeSend(bridgeAt((_url, init) => {
     bodies.push(JSON.parse(String(init?.body)));
     return Promise.resolve(Response.json({ external_id: "wmw.out.2" }));
-  });
+  }));
   const record: WADispatchRecord = {
     id: "e1",
     external_id: "",

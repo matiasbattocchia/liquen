@@ -1,5 +1,6 @@
 import { assertEquals } from "@std/assert";
 import { bridgeStatus, createBridgeProbe, MISSES } from "./probe.ts";
+import { bridgeAt } from "./testing.ts";
 import type { ConnectionRow } from "../../store/connections.ts";
 import type { Appender } from "../../store/log.ts";
 import type { Draft, Event } from "../../types.ts";
@@ -122,18 +123,17 @@ Deno.test("bridgeStatus: 404 is a session it does not hold, a refusal is a bridg
   const answer = (status: number, body = "{}") => () =>
     Promise.resolve(new Response(body, { status }));
   const seen: string[] = [];
-  const ok = bridgeStatus(
-    "http://b",
-    "tok",
+  const ok = bridgeStatus(bridgeAt(
     ((url: string, init: RequestInit) => {
       seen.push(`${url} ${(init.headers as Record<string, string>).authorization}`);
       return Promise.resolve(new Response('{"connected":true}'));
     }) as typeof fetch,
-  );
+    "http://b",
+  ));
   assertEquals(await ok("549 111"), { connected: true });
   assertEquals(seen, ["http://b/sessions/549%20111 Bearer tok"]);
-  assertEquals(await bridgeStatus("http://b", "t", answer(404) as typeof fetch)("549"), null);
+  assertEquals(await bridgeStatus(bridgeAt(answer(404) as typeof fetch))("549"), null);
   let threw = false;
-  await bridgeStatus("http://b", "t", answer(401) as typeof fetch)("549").catch(() => threw = true);
+  await bridgeStatus(bridgeAt(answer(401) as typeof fetch))("549").catch(() => threw = true);
   assertEquals(threw, true);
 });

@@ -20,6 +20,7 @@
     "./config": "./src/catalog.ts",
     "./connect": "./src/connect/connect.ts",
     "./status": "./src/connect/status.ts",
+    "./whatsapp-bridge": "./src/connect/whatsapp/release.ts",
     "./log": "./src/log.ts"
   },
   "publish": {

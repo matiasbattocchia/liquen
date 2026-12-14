@@ -31,6 +31,7 @@ import {
   type WABridgeSessions,
   type WAPairingState,
 } from "./connect.ts";
+import { bridgeReach } from "./bridge.ts";
 
 /** How long a pairing code is good: WhatsApp ends its stream about 3 minutes after minting. */
 export const PAIRING_CODE_MS = 3 * 60_000;
@@ -83,13 +84,17 @@ export async function historyAsked(
 
 export function createWhatsappSignIn(
   opts: {
-    bridge?: (cfg: WhatsappConfig) => WABridgeSessions;
+    bridge?: (cfg: WhatsappConfig, ctx: FlowCtx) => WABridgeSessions | Promise<WABridgeSessions>;
     config?: (root: string) => Promise<WhatsappConfig>;
     pollMs?: number;
   } = {},
 ): SignInFlow {
+  let reach: ReturnType<typeof bridgeReach> | undefined;
   const bridgeOf = opts.bridge ??
-    ((cfg) => bridgeSessions(cfg.bridgeUrl, Deno.env.get("WA_BRIDGE_TOKEN") ?? ""));
+    (async (cfg: WhatsappConfig, ctx: FlowCtx) => {
+      reach ??= bridgeReach(`${ctx.root}/data`, ctx.creds);
+      return bridgeSessions(await reach(cfg.bridgeUrl));
+    });
   const configOf = opts.config ?? whatsappConfig;
   const pollMs = opts.pollMs ?? POLL_MS;
   return {
@@ -106,7 +111,7 @@ export function createWhatsappSignIn(
 
     async run(t, ctx, gate, signal) {
       const cfg = await configOf(ctx.root);
-      const bridge = bridgeOf(cfg);
+      const bridge = await bridgeOf(cfg, ctx);
       const tenant = String(t.extra.organizationId ?? cfg.organizationId ?? basename(ctx.root));
       const pair = typeof t.extra.pair === "string" ? digits(t.extra.pair) : undefined;
       let state: WAPairingState;

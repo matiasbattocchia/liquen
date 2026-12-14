@@ -1048,8 +1048,9 @@ function json(status: number, body: unknown): Response {
  *   deno task run:whatsapp        # serves data/run/ingest/whatsapp.sock behind the edge — the
  *                                 # address the pairing door registered
  *
- * Env: WA_BRIDGE_TOKEN (must equal the bridge's BRIDGE_TOKEN; required). */
-/** The bridge token the served ingest requires — unset is a refusal to bind: an open
+ * The bearer it requires is the bridge's (`bridge.ts`): the vault's for the bridge liquen
+ * runs, WA_BRIDGE_TOKEN for one someone else runs. */
+/** The bridge token the served ingest requires — none is a refusal to bind: an open
  *  route would take any POST as the bridge's word. */
 export function bridgeTokenOf(env: string | undefined): string {
   if (!env) {
@@ -1063,7 +1064,7 @@ export function bridgeTokenOf(env: string | undefined): string {
 export async function runIngest(): Promise<() => Promise<void>> {
   const { openStore } = await import("../../store/mod.ts");
   const { mediaSecret, serveMedia } = await import("../../store/media.ts");
-  const { SPEC } = await import("./config.ts");
+  const { SPEC, whatsappConfig } = await import("./config.ts");
   const { liveKnobs } = await import("../../org.ts");
   const root = findRoot(orgFlag());
   const dir = `${root}/data`;
@@ -1072,6 +1073,11 @@ export async function runIngest(): Promise<() => Promise<void>> {
   const creds = await store.vault();
   const storage = store.storage();
   const knobs = await liveKnobs(root, SPEC, log);
+  const { bridgeUrl } = await whatsappConfig(root);
+  const { childToken } = await import("./bridge.ts");
+  const token = bridgeUrl === null
+    ? await childToken(creds, true)
+    : bridgeTokenOf(Deno.env.get("WA_BRIDGE_TOKEN"));
 
   const handler = createWhatsAppWebhook({
     // a group's facts meet the connection's knobs before the batch lands: the crowd rule,
@@ -1084,7 +1090,7 @@ export async function runIngest(): Promise<() => Promise<void>> {
     store: log, // connections live on the Log (§4) — session events write the map
     storage,
     read: (q) => log.read(q),
-    bridgeToken: bridgeTokenOf(Deno.env.get("WA_BRIDGE_TOKEN")),
+    bridgeToken: token,
   });
   const { serveIngest } = await import("../serve.ts");
   // One door in: the bridge's own address serves the outbound bytes too. `/media/<signed>` is

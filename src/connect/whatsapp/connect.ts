@@ -8,7 +8,7 @@
  * pairing (signin.ts, whatsapp/signin.ts), and on `paired` WRITES THE MAP here
  * (`landWhatsApp`) — the same three writes as the Slack doors, minus the vault: liquen
  * holds NO WhatsApp secret (the Signal session keys live in the bridge's store; liquen's
- * only credential is the shared BRIDGE_TOKEN).
+ * only credential is the bridge's bearer, `bridge.ts`).
  *
  *   paired → connections: ONE row — the session's own number is BOTH the anchor every
  *            event carries AND the principal's identity (unlike Slack's two-row
@@ -21,8 +21,8 @@
  * The row is this write's alone: it says whose the number is and whether it is kept to its
  * chat with itself, so nothing of the number lands before it does. The bridge's session events
  * move its state once it stands, and the batches the bridge sends first are refused at
- * the gate and sent again. Which ingest is the org's to say: the bridge is one sidecar
- * for many orgs, and `webhook_url` on the create request is where THIS session's traffic
+ * the gate and sent again. Which ingest is the org's to say: a bridge may serve many
+ * orgs, and `webhook_url` on the create request is where THIS session's traffic
  * lands from then on (`ingestUrlOf`, `config.ts`).
  *
  * Which is why the door DECLARES the connection and waits for its ingest before it asks
@@ -39,7 +39,7 @@ import type { Draft, MessageEvent } from "../../types.ts";
 import { noSelfShared } from "../self.ts";
 import { SERVICE } from "./ingest.ts";
 import { findRoot, orgFlag } from "../../config.ts";
-import { timedFetch } from "../http.ts";
+import type { Bridge } from "./bridge.ts";
 import { requireIngest } from "../declare.ts";
 import { SPEC } from "./config.ts";
 import { linked } from "../health.ts";
@@ -73,13 +73,13 @@ export interface WABridgeSessions {
   pending(id: string): Promise<WAPairingState>;
 }
 
-/** The bridge's session routes over HTTP, on the shared token. */
-export function bridgeSessions(base: string, token: string): WABridgeSessions {
+/** The bridge's session routes, on its bearer. */
+export function bridgeSessions(bridge: Bridge): WABridgeSessions {
   const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
-    const res = await timedFetch(`${base}${path}`, {
+    const res = await bridge.fetch(`${bridge.base}${path}`, {
       method,
       headers: {
-        authorization: `Bearer ${token}`,
+        authorization: `Bearer ${bridge.token}`,
         ...(body !== undefined ? { "content-type": "application/json" } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -170,7 +170,7 @@ export async function landWhatsApp(address: string, deps: WhatsAppLandDeps): Pro
  * and the bridge fails the pending session then (events.go) rather than idling to its TTL.
  * Expired ⇒ run the door again for a fresh one.
  *
- * Env: WA_BRIDGE_TOKEN (the secret, main's); the knobs are connections.whatsapp. */
+ * The knobs are connections.whatsapp; the bridge is the org's as `bridge.ts` reaches it. */
 const USAGE = `usage: liquen connect whatsapp [agent] [--self] [--phone <digits>]
        liquen connect whatsapp --shared [--phone <digits>]
 

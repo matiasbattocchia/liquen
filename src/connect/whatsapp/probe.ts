@@ -15,7 +15,7 @@
 
 import type { ConnectionRow, ConnectionState } from "../../store/connections.ts";
 import { SERVICE } from "./ingest.ts";
-import { timedFetch } from "../http.ts";
+import type { Bridge } from "./bridge.ts";
 import { setState, type StateStore } from "../health.ts";
 
 /** How often the bridge is asked after its sessions. */
@@ -30,14 +30,10 @@ export type BridgeStatus = (address: string) => Promise<{ connected: boolean } |
 
 /** `GET <base>/sessions/{address}` with the bridge's bearer: 404 is a session it does not
  *  hold, any other refusal or silence is a bridge not there. */
-export function bridgeStatus(
-  base: string,
-  token: string,
-  fetchApi: typeof fetch = timedFetch,
-): BridgeStatus {
+export function bridgeStatus(bridge: Bridge): BridgeStatus {
   return async (address) => {
-    const res = await fetchApi(`${base}/sessions/${encodeURIComponent(address)}`, {
-      headers: { authorization: `Bearer ${token}` },
+    const res = await bridge.fetch(`${bridge.base}/sessions/${encodeURIComponent(address)}`, {
+      headers: { authorization: `Bearer ${bridge.token}` },
     });
     if (res.status === 404) {
       await res.body?.cancel();

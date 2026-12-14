@@ -20,7 +20,7 @@
 
 import type { RoomsPort } from "../../xi.ts";
 import { DispatchError, httpError } from "../errors.ts";
-import { timedFetch } from "../http.ts";
+import type { Bridge } from "./bridge.ts";
 
 /** A seat on the roster as the bridge answers it. */
 interface Seat {
@@ -29,16 +29,13 @@ interface Seat {
   admin?: boolean;
 }
 
-/** Bind the port to a bridge: `base` answers `connections.whatsapp.bridgeUrl`, asked on
- *  each call, `token` the shared `WA_BRIDGE_TOKEN`. */
-export function whatsappRooms(
-  base: () => string,
-  token: string,
-  fetchApi: typeof fetch = timedFetch,
-): RoomsPort {
-  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+/** Bind the port to a bridge: `bridge` answers the org's as it stands, asked on each
+ *  call. */
+export function whatsappRooms(bridge: () => Promise<Bridge>): RoomsPort {
   const call = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
-    const res = await fetchApi(`${base()}${path}`, { ...init, headers });
+    const { base, token, fetch } = await bridge();
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    const res = await fetch(`${base}${path}`, { ...init, headers });
     if (!res.ok) throw await httpError(res);
     return await res.json() as T;
   };

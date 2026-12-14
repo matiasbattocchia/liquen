@@ -77,7 +77,7 @@ import {
 import { openCloudflareSandbox, openLocalSandbox, type SessionUpdate } from "./sandbox.ts";
 import { whatsappContact } from "./connect/whatsapp/contact.ts";
 import { whatsappRooms } from "./connect/whatsapp/rooms.ts";
-import { DEFAULT_BRIDGE_URL } from "./connect/whatsapp/config.ts";
+import { bridgeReach } from "./connect/whatsapp/bridge.ts";
 import { portCall, telegramContact, telegramRooms } from "./connect/telegram/port.ts";
 import { machine } from "./awake.ts";
 import { slackRooms } from "./connect/slack/rooms.ts";
@@ -451,14 +451,14 @@ export async function start(
   // ports already there
   //
   // the address book (§9): one port per service that keeps one — whatsapp's rides the
-  // bridge the dispatcher already talks to, on the same token, and carries both legs:
-  // `contact` writes through it, `search` reads through it. Its address is the org's as
-  // it stands, the default until one is declared
-  const bridgeUrl = () => {
-    const bridge = catalog()?.connections?.whatsapp?.bridgeUrl;
-    return typeof bridge === "string" ? bridge : DEFAULT_BRIDGE_URL;
+  // bridge the dispatcher already talks to, on the same bearer, and carries both legs:
+  // `contact` writes through it, `search` reads through it. The bridge is the org's as it
+  // stands at each call: the one liquen runs until a URL names another
+  const reach = bridgeReach(dir, creds);
+  const bridge = () => {
+    const url = catalog()?.connections?.whatsapp?.bridgeUrl;
+    return reach(typeof url === "string" ? url : null);
   };
-  const bridgeToken = Deno.env.get("WA_BRIDGE_TOKEN") ?? "";
   // a service's port answers while the service is on, and refuses in a sentence while it
   // is disabled
   const on = <T extends object>(service: string, port: T): T =>
@@ -468,7 +468,7 @@ export async function start(
   // telegram's ports ask the connector's process, which alone holds each account's session
   const telegram = portCall(dir);
   const contact: XiPorts["contact"] = {
-    whatsapp: on("whatsapp", whatsappContact(bridgeUrl, bridgeToken)),
+    whatsapp: on("whatsapp", whatsappContact(bridge)),
     telegram: on("telegram", telegramContact(telegram)),
   };
   // the rooms (§9): one port per service whose API opens and changes conversations, over
@@ -477,7 +477,7 @@ export async function start(
   const rooms: XiPorts["rooms"] = {
     slack: on("slack", slackRooms({ tokenFor: slackTokenFor(creds) })),
     microsoft: on("microsoft", teamsRooms({ broker: createGrantBroker({ creds }), creds })),
-    whatsapp: on("whatsapp", whatsappRooms(bridgeUrl, bridgeToken)),
+    whatsapp: on("whatsapp", whatsappRooms(bridge)),
     telegram: on("telegram", telegramRooms(telegram)),
   };
 
@@ -1038,7 +1038,7 @@ export async function start(
         },
         send: async (from, phone, text) => {
           if (isDisabled(org, "whatsapp")) throw disabled("whatsapp");
-          await bridgeSend(bridgeUrl(), bridgeToken)({
+          await bridgeSend(await bridge())({
             id: crypto.randomUUID(),
             external_id: "",
             organization_address: from.connection,
