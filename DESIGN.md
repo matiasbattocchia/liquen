@@ -3833,10 +3833,9 @@ at plane install, an output spill as it lands, and `door.sock` — owned by the 
 it. A doc laid in an agent's folder through the docs' bed, by main or by a connector, is
 the folder's whenever it lands, before boot hands the folder to the agent or after: its
 owner and group are read off the folder, since the user may not be made yet, and a link
-there is never written through. The writer may ask a mode (`Laying`, store/seed.ts),
-which the doc's folder takes too, searchable: a doc the agent is to read and never edit
-is 0444 in a 0555 folder, as an edit renames a file into place. The image carries no
-state and no secret: `.dockerignore` keeps `data/` and `.env` out of `COPY`, and the
+there is never written through. Only the owner is set: a new doc has the default mode and
+a rewritten one keeps its own, since what an agent is to read and never edit is laid in
+`system/`, never in its folder or `shared/`. The image carries no state and no secret: `.dockerignore` keeps `data/` and `.env` out of `COPY`, and the
 entrypoint's `/app/data` link refuses a populated folder in its place.
 
 Local (dev, one user — same shape, no enforcement): `<root>/data/{log/, system/,
