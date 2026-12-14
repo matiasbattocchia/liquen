@@ -216,3 +216,129 @@ Deno.test("a connector's skill is laid by its door, once, and recorded as taken"
     await Deno.remove(root, { recursive: true });
   }
 });
+
+/** Whether this machine makes a user namespace whose root holds a range of uids: where a
+ *  harness's writes as root run without root. */
+const nsRoot = (() => {
+  try {
+    return new Deno.Command("unshare", {
+      args: ["--map-root-user", "--map-auto", "true"],
+      stdout: "null",
+      stderr: "null",
+    }).outputSync().success;
+  } catch {
+    return false;
+  }
+})();
+
+/** `script` run as root in a user namespace, over an org whose agent `ana` main has given
+ *  its folder already (uid 20001, gid 20002, 0700), with `bed` on its files and `stat` of a
+ *  path in hand; answers the JSON it prints. */
+async function asRootAfterChown(script: string): Promise<Record<string, unknown>> {
+  const code = `
+    import { onFiles } from "${new URL("./seed.ts", import.meta.url).href}";
+    const root = await Deno.makeTempDir();
+    const home = root + "/agents/ana";
+    const bed = onFiles(root);
+    const stat = async (path) => {
+      const s = await Deno.lstat(path);
+      return { uid: s.uid, gid: s.gid, mode: (s.mode & 0o7777).toString(8), link: s.isSymlink };
+    };
+    try {
+      await Deno.mkdir(home, { recursive: true });
+      await Deno.chown(home, 20001, 20002);
+      await Deno.chmod(home, 0o700);
+      ${script}
+    } finally {
+      await Deno.remove(root, { recursive: true });
+    }`;
+  const out = await new Deno.Command("unshare", {
+    args: ["--map-root-user", "--map-auto", Deno.execPath(), "eval", code],
+    stdout: "piped",
+    stderr: "piped",
+  }).output();
+  const said = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+  if (!out.success) throw new Error(said(out.stderr));
+  return JSON.parse(said(out.stdout));
+}
+
+Deno.test({
+  name:
+    "as root, a doc laid in an agent's folder after main gave it away is the folder's, in the mode asked",
+  ignore: !nsRoot,
+  fn: async () => {
+    const seen = await asRootAfterChown(`
+      await bed.lay("agent", "ana", "instructions/member", "rules", { mode: 0o444 });
+      await bed.lay("agent", "ana", "instructions", "own");
+      const laid = {
+        rules: await stat(home + "/instructions/member.md"),
+        folder: await stat(home + "/instructions"),
+        own: await stat(home + "/instructions.md"),
+        home: await stat(home),
+      };
+      // the agent makes the rules its own again; the next write sets them back
+      await Deno.chmod(home + "/instructions", 0o755);
+      await Deno.chmod(home + "/instructions/member.md", 0o644);
+      await bed.swap("agent", "ana", "instructions/member", "rules", "rules", { mode: 0o444 });
+      const swapped = {
+        rules: await stat(home + "/instructions/member.md"),
+        folder: await stat(home + "/instructions"),
+      };
+      console.log(JSON.stringify({ laid, swapped }));`);
+    const ana = (mode: string) => ({ uid: 20001, gid: 20002, mode, link: false });
+    assertEquals(seen, {
+      laid: {
+        rules: ana("444"),
+        folder: ana("555"),
+        own: ana("644"), // no mode asked: a new file's
+        home: ana("700"), // the agent's own folder keeps its mode
+      },
+      swapped: { rules: ana("444"), folder: ana("555") },
+    });
+  },
+});
+
+Deno.test({
+  name:
+    "as root, a link in an agent's folder is never written through: at a doc's name it is replaced, on the way it refuses",
+  ignore: !nsRoot,
+  fn: async () => {
+    const seen = await asRootAfterChown(`
+      await Deno.writeTextFile(root + "/secret", "root's");
+      await Deno.mkdir(home + "/instructions");
+      await Deno.symlink(root + "/secret", home + "/instructions/member.md");
+      const read = await bed.text("agent", "ana", "instructions/member");
+      await bed.swap("agent", "ana", "instructions/member", read, "rules", { mode: 0o444 });
+      await Deno.mkdir(root + "/elsewhere");
+      await Deno.symlink(root + "/elsewhere", home + "/notes");
+      const refused = await bed.lay("agent", "ana", "notes/x", "t").then(() => false, () => true);
+      console.log(JSON.stringify({
+        secret: { ...await stat(root + "/secret"), text: await Deno.readTextFile(root + "/secret") },
+        rules: { ...await stat(home + "/instructions/member.md"), text: await Deno.readTextFile(home + "/instructions/member.md") },
+        refused,
+        elsewhere: [...Deno.readDirSync(root + "/elsewhere")].length,
+      }));`);
+    assertEquals(seen, {
+      secret: { uid: 0, gid: 0, mode: "644", link: false, text: "root's" },
+      rules: { uid: 20001, gid: 20002, mode: "444", link: false, text: "rules" },
+      refused: true,
+      elsewhere: 0,
+    });
+  },
+});
+
+Deno.test({
+  name: "off root a mode asked is not applied: the files are the one user's",
+  ignore: Deno.uid() === 0,
+  fn: async () => {
+    const root = await Deno.makeTempDir();
+    try {
+      await onFiles(root).lay("agent", "ana", "instructions/member", "rules", { mode: 0o444 });
+      const mode = (path: string) => Deno.stat(path).then((s) => s.mode! & 0o222);
+      assert(await mode(`${root}/agents/ana/instructions/member.md`));
+      assert(await mode(`${root}/agents/ana/instructions`));
+    } finally {
+      await Deno.remove(root, { recursive: true });
+    }
+  },
+});

@@ -51,7 +51,12 @@
  * `deno compile` note: embed the templates with `--include src/seed`.
  */
 
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
 import type { DocScope } from "./docs.ts";
+import { asRoot } from "../users.ts";
+
+const { O_CREAT, O_DIRECTORY, O_NOFOLLOW, O_RDONLY, O_TRUNC, O_WRONLY } = constants;
 
 const TEMPLATES = new URL("../seed/", import.meta.url);
 
@@ -59,12 +64,21 @@ const TEMPLATES = new URL("../seed/", import.meta.url);
 // registry's URLs — and fetch answers for both
 const read = (rel: string) => fetch(new URL(rel, TEMPLATES)).then((r) => r.text());
 
+/** How a doc is laid in an agent's folder, on files, by a harness running as root: `mode`
+ *  is the file's, and that of the folder holding it, searchable wherever readable (0444
+ *  makes it 0555), unless that folder is the agent's own. An edit renames a file into
+ *  place, so a file stays read-only only in a read-only folder. Off root, and where docs
+ *  are rows, it is not applied. */
+export interface Laying {
+  mode?: number;
+}
+
 /** Where a scaffold is laid: files under a data root, or rows of the docs table. A doc is
  *  named as the table keys it — the scope, the owner (an agent's id, empty for the org's
  *  two scopes), the scope-relative name. */
 export interface Seedbed {
   /** Lay one doc where none is. Answers whether it wrote. */
-  lay(scope: DocScope, owner: string, name: string, text: string): Promise<boolean>;
+  lay(scope: DocScope, owner: string, name: string, text: string, how?: Laying): Promise<boolean>;
 }
 
 /** A bed a release's words are brought into (`bringSystemDocs`): a doc read as laid,
@@ -73,7 +87,14 @@ export interface Relaybed extends Seedbed {
   /** One doc's whole text, frontmatter included, or null where none is. */
   text(scope: DocScope, owner: string, name: string): Promise<string | null>;
   /** Replace one doc's text with `to` while it is still `from`. Answers whether it wrote. */
-  swap(scope: DocScope, owner: string, name: string, from: string, to: string): Promise<boolean>;
+  swap(
+    scope: DocScope,
+    owner: string,
+    name: string,
+    from: string,
+    to: string,
+    how?: Laying,
+  ): Promise<boolean>;
   /** Take one doc out. Answers whether there was one. */
   drop(scope: DocScope, owner: string, name: string): Promise<boolean>;
   /** Lay `text` beside the doc, under a name nothing loads (`<name>.md.new`). Absent
@@ -86,28 +107,39 @@ const pathOf = (root: string, scope: DocScope, owner: string, name: string) =>
   `${root}/${scopeDir(scope, owner)}/${name}.md`;
 const scopeDir = (scope: DocScope, owner: string) => scope === "agent" ? `agents/${owner}` : scope;
 
-/** The files under a data root. */
+/** The files under a data root. As root, a doc written in an agent's folder is the
+ *  folder's (`writeOwned`), whichever process writes it, before main gives the folder to
+ *  the agent's user or after. */
 export function onFiles(root: string): Relaybed {
   const text = (scope: DocScope, owner: string, name: string) =>
     Deno.readTextFile(pathOf(root, scope, owner, name)).catch((err) => {
       if (err instanceof Deno.errors.NotFound) return null;
       throw err;
     });
-  const write = async (path: string, text: string) => {
+  const write = async (
+    scope: DocScope,
+    owner: string,
+    path: string,
+    text: string,
+    how?: Laying,
+  ) => {
+    if (scope === "agent" && asRoot()) {
+      return await writeOwned(`${root}/${scopeDir(scope, owner)}`, path, text, how?.mode);
+    }
     await Deno.mkdir(path.slice(0, path.lastIndexOf("/")), { recursive: true });
     await Deno.writeTextFile(path, text);
   };
   return {
     text,
-    async swap(scope, owner, name, from, to) {
+    async swap(scope, owner, name, from, to, how) {
       if (await text(scope, owner, name) !== from) return false;
-      await write(pathOf(root, scope, owner, name), to);
+      await write(scope, owner, pathOf(root, scope, owner, name), to, how);
       return true;
     },
-    async lay(scope, owner, name, text) {
+    async lay(scope, owner, name, text, how) {
       const path = pathOf(root, scope, owner, name);
       if (await Deno.lstat(path).then(() => true, () => false)) return false;
-      await write(path, text);
+      await write(scope, owner, path, text, how);
       return true;
     },
     drop: (scope, owner, name) =>
@@ -115,8 +147,49 @@ export function onFiles(root: string): Relaybed {
         if (err instanceof Deno.errors.NotFound) return false;
         throw err;
       }),
-    beside: (scope, owner, name, text) => write(`${pathOf(root, scope, owner, name)}.new`, text),
+    beside: (scope, owner, name, text) =>
+      write(scope, owner, `${pathOf(root, scope, owner, name)}.new`, text),
   };
+}
+
+/** `text` written at `path` in the agent's folder `home`, as the folder's: the file and
+ *  each folder the write makes take the owner and group the folder has, read off the
+ *  folder, since the agent's user may not be made yet. With a mode, the file and its
+ *  folder are set to it (`Laying`); with none, the file keeps the mode it has. Owner and
+ *  mode are set through the open file, and a link is never followed: one at the doc's name
+ *  is taken out, and one on the way to it refuses the write, since what it points at is
+ *  someone else's. */
+async function writeOwned(home: string, path: string, text: string, mode?: number) {
+  await Deno.mkdir(home, { recursive: true });
+  const { uid, gid } = await Deno.stat(home);
+  const folders = path.slice(home.length + 1).split("/").slice(0, -1);
+  if (folders.includes("..")) throw new Error(`${path}: ".." leaves the agent's folder`);
+  let dir = home;
+  for (const [i, folder] of folders.entries()) {
+    dir = `${dir}/${folder}`;
+    const made = await Deno.mkdir(dir).then(() => true, (err) => {
+      if (err instanceof Deno.errors.AlreadyExists) return false;
+      throw err;
+    });
+    const at = await open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    try {
+      if (made) await at.chown(uid!, gid!);
+      if (mode !== undefined && i === folders.length - 1) {
+        await at.chmod(mode | (mode & 0o444) >> 2);
+      }
+    } finally {
+      await at.close();
+    }
+  }
+  if ((await Deno.lstat(path).catch(() => null))?.isSymlink) await Deno.remove(path);
+  const file = await open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW);
+  try {
+    await file.writeFile(text);
+    if (mode !== undefined) await file.chmod(mode);
+    await file.chown(uid!, gid!);
+  } finally {
+    await file.close();
+  }
 }
 
 /** The builtin tools whose words are docs (tooldoc.ts), one `kind: tool` file each under

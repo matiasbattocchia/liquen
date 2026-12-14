@@ -7882,6 +7882,30 @@ Open: no voice note has gone through a phone on v0.2.1. The reporter's own patch
 same three fields, was delivered and played as a voice note. `~/new`'s shared bridge is
 its own build and gets none of this until it is rebuilt and restarted.
 
+### A doc laid in an agent's folder is the folder's, whoever lays it (2026-12-14) — FIXED
+
+`liquen start` runs main and the connectors at once, as root. Main gives each agent its
+folder at boot (`chown -R`, `ensureUser`), and a connector laying a doc there through the
+store's bed wrote as root and gave it no owner: a doc laid before main's sweep became the
+agent's, one laid after stayed root's until the next boot. In turtle-agents' prod the sonar
+connector lays every member agent's `instructions/member.md` at start; in the Turtle tenant,
+slow to boot, those files were `root:root`, in the others the agent's. The start order
+decided it.
+
+As root, the bed now writes a doc in an agent's folder as the folder's: the file and every
+folder the write makes take the owner and group the agent's folder has, read off it with a
+stat, since the agent's user may not be made yet. `lay` and `swap` take an optional
+`{ mode }` (`Laying`), set on the file and, searchable, on the folder holding it unless that
+is the agent's own: 0444 makes the folder 0555, as an edit renames a file into place.
+Owner and mode are set through the open file, and a link in the folder is never followed:
+at the doc's name it is replaced, on the way to it the write is refused. Off root, and where
+docs are rows, nothing changes. The tests run the root path in a user namespace
+(`unshare --map-root-user --map-auto`) and skip where none can be made.
+
+Open: turtle-agents' sonar connector passes no mode yet. Its `layRules` takes one after a
+release, and swaps the rules at every start, an unchanged text included, so a fleet laid
+before gets the mode at its next start.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones
