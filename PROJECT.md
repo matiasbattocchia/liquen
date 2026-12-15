@@ -7924,7 +7924,10 @@ Open:
 - The shared bridge is stopped, and `~/open-bsp-whatsmeow/session.db` still holds the
   device. Starting it there (`./start.sh`) puts one device in two bridges, which fight; it
   goes stale as the child's keys move on.
-- No message has gone either way through the child yet.
+
+Traffic went both ways within the hour: after the laptop slept, the bridge reconnected,
+drained the 24 messages WhatsApp had queued and posted them as one batch, and two sends
+went out.
 
 ### What is open (2026-10-20)
 
