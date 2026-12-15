@@ -2592,6 +2592,14 @@ a session's memberships are whole connections. Out of view, it is a pointer in t
 its `keywords` with it. A chat that speaks mid-session brings its doc in as a prefix notice
 (`— added`), and the index drops its line.
 
+**What holds for some agents** is a `load: conditional` doc whose `agents` list names them,
+by their roster ids. To an agent it does not name, the doc is nothing: `list` leaves it out,
+so no index line, search or notice built from the listing reaches it, since another
+agent's rules are noise in an index and a pointer invites the read. To one it names, it
+loads whole, or, when it names conversations too, while one of them is in view. A list
+with no agent's name left in it is a doc for none. What loads is the listing's to say; a
+read by handle is the same read for every agent.
+
 **A doc answers to its keywords.** A `search` whose `in` or `from` a doc's keyword holds
 puts a `<doc handle keywords conversations>` line first and searches the conversations it
 names as if they were named: a nickname that is nobody's saved name reaches its chat
@@ -2656,8 +2664,9 @@ its writers do: people and agents writing a line of prose. A line at the margin 
 a description is text; an indented line continues the field above; `- ` lines under an
 empty field are its list, beside `[a, b]` and a bare `a, b`; one pair of quotes around a
 value is quoting. The header never fails whole. A line that is no field, a field set
-twice, a `kind` or `load` the columns do not know, `conditional` with no conversations,
-and a conversation that is not `service:address` are the header's **problems**, each
+twice, a `kind` or `load` the columns do not know, `conditional` with no conversations or
+agents, a conversation that is not `service:address`, an agent that is no agent's name,
+and `agents` on a doc that is not conditional are the header's **problems**, each
 saying what to fix and what the doc does meanwhile; the doc's heading and its index line
 show them (`· header: load "alwyas" is not always, lazy or conditional; loads lazily`), so
 the writer sees what the header failed to say on every turn until it is fixed, however the
@@ -2711,7 +2720,7 @@ docs {
 
 A row is a doc as a file is: its `text` is the whole document, and `kind`
 (`instruction · skill · memory · tool`, `tool` = MCP config), `description` and `load`
-(`always · lazy · conditional`), `keywords` and `conversations` are its header,
+(`always · lazy · conditional`), `keywords`, `conversations` and `agents` are its header,
 projected by the reader with its problems — one reader, both substrates, and a row with no
 header is likewise not in the index. The handle is `scope/name`; the owner is whoever is asking, so
 an agent names its own doc the way it names a system one. Where the docs live is the

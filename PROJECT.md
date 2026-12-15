@@ -7929,6 +7929,19 @@ Traffic went both ways within the hour: after the laptop slept, the bridge recon
 drained the 24 messages WhatsApp had queued and posted them as one batch, and two sends
 went out.
 
+### A doc names the agents it is for (2026-12-15) — LANDED
+
+An org whose agents do different work, as turtle-agents' tenants with `sonar` and `kb` in
+one org, keeps each agent's rules in `system/` or `shared/`, and every agent's cascade
+listed them all. A `load: conditional` doc now takes an `agents` list beside
+`conversations`, in the same list forms, naming roster ids. An agent it does not name is
+listed nothing of the doc: no body, no index line, no search hit, no reminder. One it names
+loads it whole, or while one of its conversations is in view when it names those too. A
+name no agent can have (`AGENT_NAME`) is a header problem and left out; a list with no name
+left is a doc for none. On `always` or `lazy`, `agents` is ignored and said. The rule is
+`entryOf`'s, so the files, SQLite and Postgres adapters list alike; a read by handle is
+unchanged.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

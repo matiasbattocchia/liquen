@@ -174,6 +174,44 @@ Deno.test("a conditional doc is whole while any of its conversations is in view,
   });
 });
 
+Deno.test("a doc whose agents leave an agent out is nothing to it; to one it names, it loads", async () => {
+  await withRoot(async (root) => {
+    const names = (docs: DocEntry[]) => docs.map((d) => [d.header.name, d.body]);
+    await put(
+      root,
+      "system/rules",
+      doc("instruction", "rules", "load: conditional\nagents: [sonar]\n"),
+    );
+    await put(
+      root,
+      "system/rooms",
+      doc(
+        "instruction",
+        "in that room",
+        "load: conditional\nagents: [sonar, kb]\n" +
+          "conversations: [whatsapp:5491165]\n",
+      ),
+    );
+    await put(root, "shared/typo", doc("skill", "s", "load: conditional\nagents: [Sonar]\n"));
+    await put(root, "shared/open", doc("skill", "o", "load: always\nagents: [sonar]\n"));
+    const docs = openFileDocs(root);
+    const inView = [{ service: "whatsapp", address: "5491165" }];
+    // agents alone: whole for the agent it names; with conversations, both must hold
+    assertEquals(names(await docs.list({ agent: "sonar" })), [
+      ["rooms", undefined],
+      ["rules", "rules"],
+      ["open", "o"],
+    ]);
+    assertEquals(names(await docs.list({ agent: "kb", inView })), [
+      ["rooms", "in that room"],
+      ["open", "o"],
+    ]);
+    // any other agent is listed nothing of them, its conversation in view or not; a list
+    // with no agent's name in it is a doc for none; `always` takes no agents
+    assertEquals(names(await docs.list({ agent: "a1", inView })), [["open", "o"]]);
+  });
+});
+
 /** The columns a header block declares, read as a doc's would be. */
 const columns = (block: string) => columnsOf(readHeader(block));
 
@@ -266,7 +304,7 @@ Deno.test("a value the columns do not know is a problem that says what the doc d
     'load "alwyas" is not always, lazy or conditional; loads lazily',
   ]);
   assertEquals(columns("load: conditional").problems, [
-    'load "conditional" names no conversations; loads lazily',
+    'load "conditional" names no conversations or agents; loads lazily',
   ]);
   assertEquals(columns("load: conditional\nconversations: [5491165, whatsapp:5491165]"), {
     kind: "memory",
@@ -276,6 +314,44 @@ Deno.test("a value the columns do not know is a problem that says what the doc d
   });
   // an empty value is an absent one
   assertEquals(columns("kind:\nload:\ndescription:"), { kind: "memory", load: "lazy" });
+});
+
+Deno.test("agents: a conditional doc's agents, each a name an agent can have, the rest problems", () => {
+  // agents alone is a condition: the doc is conditional, and each list form reads the same
+  for (const list of ["[sonar, kb]", "sonar, kb", "\n  - sonar\n  - kb"]) {
+    assertEquals(columns(`load: conditional\nagents: ${list}`), {
+      kind: "memory",
+      load: "conditional",
+      agents: ["sonar", "kb"],
+    });
+  }
+  // a name no agent can have is left out, and said
+  assertEquals(columns("load: conditional\nagents: [Sonar, kb, kb, 'mind@a1']"), {
+    kind: "memory",
+    load: "conditional",
+    agents: ["kb"],
+    problems: [
+      'agent "Sonar" is not an agent\'s name (lowercase letters, digits and dashes, ' +
+      "starting with a letter); left out",
+      'agent "mind@a1" is not an agent\'s name (lowercase letters, digits and dashes, ' +
+      "starting with a letter); left out",
+    ],
+  });
+  // written, it restricts whatever it holds: no name left is a doc for none, never for all
+  for (const list of ["[Sonar]", "[]", ""]) {
+    const said = columns(`load: conditional\nconversations: [whatsapp:1]\nagents: ${list}`);
+    assertEquals(said.load, "conditional");
+    assertEquals(said.agents, []);
+    assertEquals(said.problems?.at(-1), "agents names no agent; no agent sees the doc");
+  }
+  // it means something under conditional alone: elsewhere it is no column, and said
+  for (const load of ["always", "lazy", "alwyas"]) {
+    const said = columns(`load: ${load}\nagents: [sonar]`);
+    assertEquals(said.agents, undefined);
+    assertEquals(said.problems?.at(-1), 'agents counts only with load "conditional"; ignored');
+  }
+  assertEquals(columns("load: always\nagents: [sonar]").load, "always");
+  assertEquals(columns("agents: [sonar]").load, "lazy");
 });
 
 Deno.test("a header problem rides the doc's listing", async () => {

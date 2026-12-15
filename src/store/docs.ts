@@ -22,7 +22,9 @@
  *   • `load: always`      → `list` returns `{ header, body }` (render inlines it: persona,
  *     core instructions).
  *   • `load: conditional` → the same while any conversation its `conversations` list names
- *     is in view (`DocContext.inView`), and the header alone while none is.
+ *     is in view (`DocContext.inView`), and the header alone while none is. Its `agents`
+ *     list names the agents it is for: to an agent it leaves out, `list` holds no entry
+ *     of the doc at all, so no index, search or notice built from the listing reaches it.
  *   • otherwise           → `{ header }` only, a pointer; the body is pulled on demand — by
  *     the agent via the substrate read, or by render via `read()`.
  *
@@ -47,6 +49,7 @@
  */
 
 import { resolve } from "node:path";
+import { AGENT_NAME } from "../config.ts";
 import type { AgentId } from "../types.ts";
 
 export type DocScope = "system" | "shared" | "agent";
@@ -74,6 +77,9 @@ export interface DocHeader extends DocRef {
   /** The conversations the doc is about: a search that finds the doc reads them, and a
    *  `conditional` doc loads while any one is in view. */
   conversations?: Where[];
+  /** The agents a `conditional` doc is for: any other is listed nothing of it. Empty, it is
+   *  for none; absent, for every agent. */
+  agents?: AgentId[];
   /** The words the doc answers to: its index line shows them, and a search's `in` or
    *  `from` that one of them holds finds the doc. */
   keywords?: string[];
@@ -118,8 +124,9 @@ export interface DocContext {
 }
 
 export interface Docs {
-  /** Every doc in the cascade — header always, body inlined for a doc that loads. A
-   *  conditional doc with none of its conversations in view is a pointer. */
+  /** Every doc in the cascade the context's agent sees — header always, body inlined for a
+   *  doc that loads. A conditional doc with none of its conversations in view is a pointer,
+   *  and one whose `agents` leaves the agent out is not listed. */
   list(ctx: DocContext): Promise<DocEntry[]>;
   /** Pull one doc's body on demand (for a pointer), or null if it's gone. */
   read(ctx: DocContext, ref: DocRef): Promise<string | null>;
@@ -168,7 +175,8 @@ export function openFileDocs(root: string): Docs {
           const body = columns.load !== "lazy" || columns.kind === "memory"
             ? stripFrontmatter(await Deno.readTextFile(path))
             : undefined;
-          out.push(entryOf({ scope, name, ...columns, handle: path }, body, ctx));
+          const entry = entryOf({ scope, name, ...columns, handle: path }, body, ctx);
+          if (entry) out.push(entry);
         }
       }
       return out;
@@ -188,12 +196,17 @@ export function openFileDocs(root: string): Docs {
 }
 
 /** The header columns a doc declares: `kind` (unknown or absent ⇒ `memory`), `load`
- *  (`always`; `conditional` when it names `conversations` to load with; else `lazy`), a
- *  non-empty `description`, its `keywords` and its `conversations`; and the header's
- *  problems, the reader's and each value these columns do not know. */
+ *  (`always`; `conditional` when it names `conversations` to load with, `agents` it is for,
+ *  or both; else `lazy`), a non-empty `description`, its `keywords`, its `conversations`,
+ *  and its `agents` when it is conditional; and the header's problems, the reader's and
+ *  each value these columns do not know. An `agents` field a conditional doc writes
+ *  restricts it whatever it holds: a list with no agent's name in it is a doc for none. */
 export function columnsOf(
   header: Header,
-): Pick<DocHeader, "kind" | "load" | "description" | "keywords" | "conversations" | "problems"> {
+): Pick<
+  DocHeader,
+  "kind" | "load" | "description" | "keywords" | "conversations" | "agents" | "problems"
+> {
   const { fields } = header;
   const problems = [...header.problems];
   const kind = textOf(fields.kind);
@@ -208,17 +221,32 @@ export function columnsOf(
     return [];
   });
   const keywords = listOf(fields.keywords);
+  const scoped = said === "conditional" && fields.agents !== undefined;
+  const agents = scoped
+    ? [...new Set(listOf(fields.agents))].filter((a) => {
+      if (AGENT_NAME.test(a)) return true;
+      problems.push(
+        `agent "${a}" is not an agent's name (lowercase letters, digits and dashes, ` +
+          `starting with a letter); left out`,
+      );
+      return false;
+    })
+    : undefined;
   if (kind && !KINDS.includes(kind)) {
     problems.push(`kind "${kind}" is not instruction, skill, memory or tool; counts as a memory`);
   }
-  if (said === "conditional" && conversations.length === 0) {
-    problems.push(`load "conditional" names no conversations; loads lazily`);
+  if (said === "conditional" && conversations.length === 0 && !agents) {
+    problems.push(`load "conditional" names no conversations or agents; loads lazily`);
   } else if (said && !LOADS.includes(said)) {
     problems.push(`load "${said}" is not always, lazy or conditional; loads lazily`);
   }
+  if (agents?.length === 0) problems.push(`agents names no agent; no agent sees the doc`);
+  if (fields.agents !== undefined && !scoped) {
+    problems.push(`agents counts only with load "conditional"; ignored`);
+  }
   const load = said === "always"
     ? "always"
-    : said === "conditional" && conversations.length > 0
+    : said === "conditional" && (conversations.length > 0 || agents)
     ? "conditional"
     : "lazy";
   return {
@@ -227,6 +255,7 @@ export function columnsOf(
     ...(description ? { description } : {}),
     ...(keywords.length > 0 ? { keywords } : {}),
     ...(conversations.length > 0 ? { conversations } : {}),
+    ...(agents ? { agents } : {}),
     ...(problems.length > 0 ? { problems } : {}),
   };
 }
@@ -285,12 +314,15 @@ function unquote(s: string): string {
 
 /** A listed doc from its header and its body, every adapter's: the body rides along when
  *  the doc loads, and a memory's size is counted whether it loads or not. A conditional
- *  doc loads while one of its conversations is in view, and is a pointer otherwise. */
+ *  doc is nothing to an agent its `agents` leaves out (`undefined`, which the adapter
+ *  leaves out of the listing); to any other it loads while one of its conversations is in
+ *  view, or always when it names none, and is a pointer otherwise. */
 export function entryOf(
   header: DocHeader,
   body: string | undefined,
   ctx: DocContext,
-): DocEntry {
+): DocEntry | undefined {
+  if (!seenBy(header, ctx)) return undefined;
   const sized = header.kind === "memory" && body !== undefined
     ? { ...header, chars: [...body].length }
     : header;
@@ -299,15 +331,23 @@ export function entryOf(
     : { header: sized, body };
 }
 
-/** Whether a doc stands in view of the context: every doc but a conditional one whose
- *  conversations are all out of it. */
+/** Whether the context's agent sees a doc at all: every doc but a conditional one whose
+ *  `agents` does not name it. */
+function seenBy(columns: Pick<DocHeader, "load" | "agents">, ctx: DocContext): boolean {
+  return columns.load !== "conditional" || columns.agents === undefined ||
+    columns.agents.includes(ctx.agent);
+}
+
+/** Whether a doc stands in view of the context: every doc but a conditional one that names
+ *  conversations, all of them out of it. */
 export function inView(
   columns: Pick<DocHeader, "load" | "conversations">,
   ctx: DocContext,
 ): boolean {
-  return columns.load !== "conditional" ||
+  const named = columns.conversations;
+  return columns.load !== "conditional" || named === undefined ||
     (ctx.inView ?? []).some((w) =>
-      (columns.conversations ?? []).some((c) => c.service === w.service && c.address === w.address)
+      named.some((c) => c.service === w.service && c.address === w.address)
     );
 }
 

@@ -4809,6 +4809,77 @@ Deno.test("a conditional doc loads while its conversation has an event in the wi
   }
 });
 
+Deno.test("a doc for other agents is nowhere in the prompt: no body, no index line; one for this agent loads", async () => {
+  const dir = await Deno.makeTempDir();
+  const log = await orgLog(dir);
+  let last: Anthropic.MessageCreateParamsNonStreaming | undefined;
+  const transport: ModelTransport = (params) => {
+    last = params;
+    return Promise.resolve(ok([{ kind: "assistant", text: "ok" }], "end_turn"));
+  };
+  const ports: XiPorts = { log, docs: await docsAt(`${dir}/docs`), transport };
+  const scoped = (agents: string, body: string) =>
+    `---\nkind: instruction\nload: conditional\nkeywords: [ledger]\nagents: ${agents}\n---\n${body}\n`;
+  try {
+    await Deno.writeTextFile(`${dir}/docs/system/mine.md`, scoped("[a1]", "Keep the ledger."));
+    await Deno.writeTextFile(`${dir}/docs/system/theirs.md`, scoped("[sonar]", "Sonar's rules."));
+    await log.publish(principalMsg("hola"));
+    await xi(CONFIG, ports);
+    const system = (last!.system as { text: string }[]).map((b) => b.text).join("");
+    assertStringIncludes(system, `[${dir}/docs/system/mine.md]\nKeep the ledger.`);
+    assertEquals(system.includes("Sonar's rules"), false, "another agent's doc loads no body");
+    assertEquals(system.includes("theirs.md"), false, "…and no index line points at it");
+  } finally {
+    await log.close();
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("search by keyword: a doc for other agents names nothing to this one", async () => {
+  // the profile is sonar's alone: a1's search finds neither it nor, through it, the chat
+  const root = await Deno.makeTempDir();
+  await laid(root);
+  const handle = `${root}/system/juan.md`;
+  await Deno.writeTextFile(
+    handle,
+    "---\nkind: memory\nload: conditional\nagents: [sonar]\nkeywords: [el Juancho]\n" +
+      "conversations: [whatsapp:5492610000001]\n---\nAmigo de la secundaria.\n",
+  );
+  const old: Draft<MessageEvent> = {
+    ts: new Date(Date.now() - 40 * 3_600_000).toISOString(),
+    type: "message",
+    envelope: {
+      service: "whatsapp",
+      connection_address: WA.address,
+      conversation: { address: "5492610000001", kind: "direct", name: "Juan P" },
+      sender: { address: "5492610000001", name: "Juan P" },
+    },
+    parts: [{ type: "text", kind: "text", text: "che, el sábado?" }],
+  };
+  try {
+    await scenario(
+      [
+        ok([{ kind: "tool_use", name: "search", input: { in: "el juancho" } }], "tool_use"),
+        ok([{ kind: "assistant", text: "listo" }], "end_turn"),
+      ],
+      async ({ publish, read }) => {
+        await publish(principalMsg("qué me dijo el Juancho"));
+        await waitFor(async () => (await read("tool_result")).length === 1);
+        const [result] = await read("tool_result");
+        const said = JSON.stringify((result as ToolResultEvent).parts);
+        assertEquals(said.includes("juan.md"), false, "the doc is not named");
+        assertEquals(said.includes("Amigo de la secundaria"), false, "nor read");
+        assertEquals(said.includes("che, el sábado?"), false, "nor its chat reached");
+      },
+      {},
+      [old],
+      { docs: await docsAt(root) },
+    );
+  } finally {
+    await Deno.remove(root, { recursive: true });
+  }
+});
+
 Deno.test("the roster: the prefix splits it into who steers this agent and everyone else", async () => {
   const dir = await Deno.makeTempDir();
   const log = await orgLog(dir);

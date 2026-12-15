@@ -169,11 +169,12 @@ export async function openSqliteDocs(dir: string): Promise<DocTable> {
         const frontmatter = frontmatterOf(r.text);
         if (frontmatter === null) continue; // a doc declares itself, as a file does (§8)
         const columns = columnsOf(frontmatter);
-        out.push(entryOf(
+        const entry = entryOf(
           { scope: r.scope, name: r.name, ...columns, handle: `${r.scope}/${r.name}` },
           stripFrontmatter(r.text),
           ctx,
-        ));
+        );
+        if (entry) out.push(entry);
       }
       return Promise.resolve(out);
     },

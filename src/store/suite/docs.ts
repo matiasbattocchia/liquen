@@ -112,6 +112,44 @@ export function docsSuite(s: DocsSubstrate): void {
     });
   });
 
+  Deno.test("docs: a row whose agents leave an agent out is nothing to it; to one it names, it loads", async () => {
+    const conditional = (extra: string) => `load: conditional\n${extra}`;
+    await withDocs([
+      ["system", "", "rules", doc("instruction", "rules", conditional("agents: [sonar]\n"))],
+      [
+        "system",
+        "",
+        "rooms",
+        doc(
+          "instruction",
+          "in that room",
+          conditional("agents: [sonar, ana]\nconversations: [whatsapp:5491165]\n"),
+        ),
+      ],
+      ["shared", "", "typo", doc("skill", "s", conditional("agents: [Sonar]\n"))],
+      ["shared", "", "open", doc("skill", "o", "load: always\nagents: [sonar]\n")],
+    ], async ({ docs }) => {
+      const names = async (agent: string, inView?: { service: string; address: string }[]) =>
+        (await docs.list({ agent, inView })).map((d) => [d.header.name, d.body]);
+      const inView = [{ service: "whatsapp", address: "5491165" }];
+      // agents alone: whole for the agent it names; with conversations, both must hold
+      assertEquals(await names("sonar"), [
+        ["rooms", undefined],
+        ["rules", "rules"],
+        ["open", "o"],
+      ]);
+      assertEquals(await names("ana", inView), [["rooms", "in that room"], ["open", "o"]]);
+      // any other agent is listed nothing of them, its conversation in view or not; a list
+      // with no agent's name in it is a doc for none; `always` takes no agents
+      assertEquals(await names("a1", inView), [["open", "o"]]);
+      // a read by ref is no listing: what loads is the listing's, not who may read
+      assertEquals(
+        await docs.read({ agent: "a1" }, { scope: "system", kind: "instruction", name: "rules" }),
+        "rules",
+      );
+    });
+  });
+
   Deno.test("docs: a row declares itself — kind, load and description ride in its frontmatter", async () => {
     await withDocs([
       ["agent", "a1", "anywhere/deep/note", doc("skill", "s")],
