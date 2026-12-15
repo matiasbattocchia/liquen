@@ -7902,6 +7902,30 @@ followed: at the doc's name it is replaced, on the way to it the write is refuse
 and where docs are rows, nothing changes. The tests run the root path in a user namespace
 (`unshare --map-root-user --map-auto`) and skip where none can be made.
 
+### `~/new` runs its own bridge (2026-12-15) — LANDED
+
+`~/new` moved off the shared bridge without pairing again. That bridge held one session,
+`~/new`'s, so its whole store was `~/new`'s: with the org and the bridge stopped, SQLite's
+backup copied it, WAL included, to `data/whatsapp/bridge.db`, and `bridgeUrl: null` applied
+at start with no conflict, since the store and its base both held the old URL. The child
+bridge authenticated as the same linked device and came up `connected`, with its polls,
+profiles and sessions row, the webhook address included. Nobody scanned a code and no
+history was asked for again. A store that holds other orgs' sessions copies the same way,
+less their rows; or the org pairs again.
+
+- **The bridge speaks before the edge listens.** On a whole-org start the bridge connects
+  in about a second, before the edge takes `:8787`: its `connected` event was refused, and a
+  profile picture it stored in that window failed. A batch waits in the outbox, but a
+  session event and a picture are tried once. The probe sets the row to `connected` within
+  30 seconds, and the picture is stored again when the profile is next read.
+
+Open:
+
+- The shared bridge is stopped, and `~/open-bsp-whatsmeow/session.db` still holds the
+  device. Starting it there (`./start.sh`) puts one device in two bridges, which fight; it
+  goes stale as the child's keys move on.
+- No message has gone either way through the child yet.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones
