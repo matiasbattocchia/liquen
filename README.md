@@ -70,3 +70,8 @@ reads the file fresh on every turn.
 
 This repo is the package. An org runs a checkout of it once its `deno.jsonc` says
 `"links": ["../liquen"]`, and `deno task check` and `deno task test` gate every change.
+
+## Credits
+
+**Supported by Turtle.** liquen is developed with the support of [Turtle](https://turtle.xyz),
+which runs the agents of its Sonar product on it in production.
