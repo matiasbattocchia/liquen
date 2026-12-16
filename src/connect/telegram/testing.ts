@@ -3,6 +3,8 @@
  * call recorded, each answer scripted.
  */
 
+import { tl } from "@mtcute/deno";
+import { wireError } from "./client.ts";
 import type { TgMessage, TgOutbound, TgPeer, TgWire } from "./wire.ts";
 
 export const SELF: TgPeer = { id: "700100", kind: "user", name: "Ana Paz", username: "anapaz" };
@@ -22,6 +24,12 @@ export function message(over: Partial<TgMessage> = {}): TgMessage {
     entities: [],
     ...over,
   };
+}
+
+/** A refusal as a wire call throws it: Telegram's error as mtcute builds it off the
+ *  wire, in the dispatch contract's terms. */
+export function refusal(code: number, text: string): Error {
+  return wireError(tl.RpcError.fromTl({ _: "mt_rpc_error", errorCode: code, errorMessage: text }));
 }
 
 export interface FakeWire extends TgWire {

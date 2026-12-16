@@ -67,12 +67,13 @@ import type {
 } from "../../types.ts";
 import { roomPart } from "../../room.ts";
 import { setState, type StateStore } from "../health.ts";
-import { type Bios, floodSeconds } from "./bio.ts";
+import type { Bios } from "./bio.ts";
 import { fromTelegram } from "./text.ts";
 import { reactionDiff, standingOn } from "./reactions.ts";
 import {
   chatOf,
   externalId,
+  FloodWait,
   messageIdOf,
   ownNumbering,
   SERVICE,
@@ -637,11 +638,10 @@ export function createTelegramIngest(deps: TelegramIngestDeps): {
         const ms = (await deps.wire.since(chat.id, since)).filter((m) => history(m.date));
         return await publish(await linesOf(ms));
       } catch (err) {
-        const wait = floodSeconds(err);
-        if (wait === undefined || tries >= IMPORT_TRIES) {
+        if (!(err instanceof FloodWait) || tries >= IMPORT_TRIES) {
           return deps.onError?.(`importing the history of ${chat.id}`, err);
         }
-        await sleep(wait * 1_000);
+        await sleep(err.seconds * 1_000);
       }
     }
   };

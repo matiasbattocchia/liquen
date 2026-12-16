@@ -7,7 +7,7 @@ import {
   type TelegramIngestDeps,
 } from "./ingest.ts";
 import { externalId, messageIdOf } from "./wire.ts";
-import { fakeWire, FORUM, message, SELF, SOL, TEAM } from "./testing.ts";
+import { fakeWire, FORUM, message, refusal, SELF, SOL, TEAM } from "./testing.ts";
 import type { ConnectionRow } from "../../store/connections.ts";
 import type { Storage } from "../../store/storage.ts";
 import type { Draft, Event, MessageEvent } from "../../types.ts";
@@ -792,7 +792,7 @@ Deno.test("telegram ingest: the import reads every chat but the followed, keeps 
     dialogs: () => Promise.resolve([SOL, news, TEAM]),
     since: (chat: string) => {
       if (chat === TEAM.id && tries++ === 0) {
-        return Promise.reject(new Error("FLOOD_WAIT_3"));
+        return Promise.reject(refusal(420, "FLOOD_WAIT_17"));
       }
       return Promise.resolve([
         message({ id: 1, chat: chat === SOL.id ? SOL : TEAM, date: "2026-10-01T00:00:00.000Z" }),
@@ -813,7 +813,7 @@ Deno.test("telegram ingest: the import reads every chat but the followed, keeps 
     wire.calls.filter((c) => c.op === "since").map((c) => c.args[0]),
     [SOL.id, TEAM.id, TEAM.id],
   );
-  assertEquals(waits, [3_000]);
+  assertEquals(waits, [17_000]);
   assertEquals(published.map((d) => [d.envelope.conversation.address, d.extra?.backfill]), [
     ["700200", true],
     ["-4100", true],

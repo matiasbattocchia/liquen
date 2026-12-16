@@ -1,6 +1,9 @@
 import { assert, assertEquals } from "@std/assert";
 import { Long, type tl } from "@mtcute/deno";
 import { glyphOf, whole } from "./client.ts";
+import { DispatchError } from "../errors.ts";
+import { refusal } from "./testing.ts";
+import { FloodWait } from "./wire.ts";
 
 const said = (userId: number, emoticon: string): tl.RawMessagePeerReaction => ({
   _: "messagePeerReaction",
@@ -13,6 +16,22 @@ const counted = (emoticon: string, count: number): tl.RawReactionCount => ({
   _: "reactionCount",
   reaction: { _: "reactionEmoji", emoticon },
   count,
+});
+
+Deno.test("telegram client: a flood wait is a 429 with Telegram's seconds, a premium one too, and another 420 a 429 alone", () => {
+  for (const [text, seconds] of [["FLOOD_WAIT_17", 17], ["FLOOD_PREMIUM_WAIT_5", 5]] as const) {
+    const err = refusal(420, text);
+    assert(err instanceof FloodWait, text);
+    assertEquals([err.code, err.seconds], [429, seconds]);
+  }
+  for (const text of ["SLOWMODE_WAIT_30", "FLOOD_TEST_PHONE_WAIT_3"]) {
+    const err = refusal(420, text);
+    assert(err instanceof DispatchError && !(err instanceof FloodWait), text);
+    assertEquals(err.code, 429);
+  }
+  const err = refusal(400, "PEER_ID_INVALID");
+  assert(err instanceof DispatchError && !(err instanceof FloodWait));
+  assertEquals(err.code, 400);
 });
 
 Deno.test("telegram client: a glyph is the emoji, a custom one its id, and Stars none", () => {

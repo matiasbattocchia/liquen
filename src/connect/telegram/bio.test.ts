@@ -1,6 +1,7 @@
 import { assertEquals } from "@std/assert";
-import { createBios, floodSeconds, FRESH_MS, QUEUE } from "./bio.ts";
+import { createBios, FRESH_MS, QUEUE } from "./bio.ts";
 import { DispatchError } from "../errors.ts";
+import { refusal } from "./testing.ts";
 
 /** A clock the test moves, and a sleep that moves it. */
 function clock() {
@@ -75,7 +76,7 @@ Deno.test("telegram bio: a flood wait holds every read until it is out", async (
   const failed: string[] = [];
   const bios = createBios({
     about: () => {
-      if (++calls === 1) return Promise.reject(new DispatchError("FLOOD_WAIT_17", 429));
+      if (++calls === 1) return Promise.reject(refusal(420, "FLOOD_WAIT_17"));
       return Promise.resolve("ok");
     },
     now: c.now,
@@ -88,8 +89,26 @@ Deno.test("telegram bio: a flood wait holds every read until it is out", async (
   assertEquals(failed, ["1"]);
   // not remembered: asked again, and read
   assertEquals(await bios.of("1", 60_000), "ok");
-  assertEquals(floodSeconds(new Error("FLOOD_PREMIUM_WAIT_5")), 5);
-  assertEquals(floodSeconds(new Error("PEER_ID_INVALID")), undefined);
+});
+
+Deno.test("telegram bio: a premium flood wait holds for its seconds, a wait that names none for a minute", async () => {
+  const cases: [Error, number[]][] = [
+    [refusal(420, "FLOOD_PREMIUM_WAIT_5"), [5_000]],
+    [refusal(420, "SLOWMODE_WAIT_30"), [60_000]],
+    [new DispatchError("rate limited", 429), [60_000]],
+    [refusal(400, "PEER_ID_INVALID"), []],
+  ];
+  for (const [err, slept] of cases) {
+    const c = clock();
+    const bios = createBios({
+      about: () => Promise.reject(err),
+      now: c.now,
+      sleep: c.sleep,
+      gapMs: 0,
+    });
+    assertEquals(await bios.of("1", 60_000), undefined);
+    assertEquals(c.slept, slept, err.message);
+  }
 });
 
 Deno.test("telegram bio: a full queue turns the next one away, and a stop reads no more", async () => {

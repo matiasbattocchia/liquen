@@ -53,9 +53,9 @@ import {
 import type { ConnectionState } from "../../store/connections.ts";
 import type { MediaKind } from "../../types.ts";
 import { DispatchError, SignedOut } from "../errors.ts";
-import { floodSeconds } from "./bio.ts";
 import {
   chatOf,
+  FloodWait,
   GENERAL,
   type TgAction,
   type TgEntity,
@@ -102,9 +102,11 @@ export function wireError(err: unknown): Error {
   if (err instanceof DispatchError) return err;
   if (tl.RpcError.is(err)) {
     if (ENDED.has(err.text)) return new SignedOut(`Telegram ended the session: ${err.text}`);
-    if (floodSeconds(err.text) !== undefined || err.code === 420) {
-      return new DispatchError(err.text, 429);
+    // mtcute takes the number out of the text (`FLOOD_WAIT_%d`) and onto the error
+    if (err.is("FLOOD_WAIT_%d") || err.is("FLOOD_PREMIUM_WAIT_%d")) {
+      return new FloodWait(err.text, err.seconds);
     }
+    if (err.code === 420) return new DispatchError(err.text, 429);
     return new DispatchError(err.text, err.code >= 500 ? 503 : 400);
   }
   return err instanceof Error ? err : new Error(String(err));

@@ -11,6 +11,7 @@
  */
 
 import { DispatchError } from "../errors.ts";
+import { FloodWait } from "./wire.ts";
 
 /** How long a read stands: a profile is rewritten rarely. */
 export const FRESH_MS = 7 * 24 * 60 * 60_000;
@@ -23,7 +24,8 @@ export const QUEUE = 256;
 const KEPT = 4096;
 
 export interface BioDeps {
-  /** One person's about text off the wire. A `DispatchError` of code 429 is a wait. */
+  /** One person's about text off the wire. A `FloodWait` is a wait of its seconds, any
+   *  other `DispatchError` of code 429 a wait of a minute. */
   about: (user: string) => Promise<string>;
   /** The clock and the sleep the spacing reads (§9: the seam a test moves). */
   now?: () => number;
@@ -38,12 +40,6 @@ export interface Bios {
   of(user: string, waitMs?: number): Promise<string | undefined>;
   /** No more reads. */
   stop(): void;
-}
-
-/** The seconds a flood refusal asks for, off its message (`FLOOD_WAIT_17`). */
-export function floodSeconds(err: unknown): number | undefined {
-  const m = /FLOOD(?:_PREMIUM)?_WAIT_(\d+)/.exec(String(err instanceof Error ? err.message : err));
-  return m ? Number(m[1]) : undefined;
 }
 
 export function createBios(deps: BioDeps): Bios {
@@ -69,8 +65,11 @@ export function createBios(deps: BioDeps): Bios {
       if (known.size > KEPT) known.delete(known.keys().next().value!);
       return about;
     } catch (err) {
-      const wait = floodSeconds(err) ??
-        (err instanceof DispatchError && err.code === 429 ? 60 : undefined);
+      const wait = err instanceof FloodWait
+        ? err.seconds
+        : err instanceof DispatchError && err.code === 429
+        ? 60
+        : undefined;
       if (wait !== undefined) await sleep(wait * 1_000);
       deps.onError?.(user, err);
       return undefined;

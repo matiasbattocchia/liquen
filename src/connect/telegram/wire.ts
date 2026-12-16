@@ -14,6 +14,7 @@
 
 import type { ConnectionState } from "../../store/connections.ts";
 import type { MediaKind } from "../../types.ts";
+import { DispatchError } from "../errors.ts";
 
 export const SERVICE = "telegram" as const;
 
@@ -201,9 +202,17 @@ export interface TgOutbound {
   reply?: number;
 }
 
+/** A flood wait that names its length: a 429 carrying the seconds Telegram asked for. */
+export class FloodWait extends DispatchError {
+  constructor(message: string, readonly seconds: number) {
+    super(message, 429);
+  }
+}
+
 /** One account's live session. Every call rides the session's single connection, which
  *  is why the connector's process alone holds one: a second client on the same session
- *  costs the account the session. A call Telegram refuses throws `DispatchError`. */
+ *  costs the account the session. A call Telegram refuses throws `DispatchError`, a
+ *  `FloodWait` when the refusal names how long to wait. */
 export interface TgWire {
   /** The account. */
   self: TgPeer;
