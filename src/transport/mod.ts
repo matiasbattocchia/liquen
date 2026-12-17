@@ -21,6 +21,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { ModelTransport } from "../mu.ts";
 import type { UsageRow } from "../store/log.ts";
 import type { Credentials } from "../store/credentials.ts";
+import { VaultClosed } from "../store/sealed.ts";
 import { DEFAULT_WARM_HOURS, EFFORTS, type ProviderName } from "../config.ts";
 import type { Effort } from "../types.ts";
 import { anthropicClient, anthropicTransport } from "./anthropic.ts";
@@ -87,12 +88,19 @@ export function aiKey(provider: ProviderName, agentId?: string): string {
  *  chain, the environment's (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, an `ant auth login`). */
 export type KeyOf = (provider: ProviderName, agentId?: string) => Promise<string | undefined>;
 
-/** The vault's keys: the agent's own row before the org's. */
+/** The vault's keys: the agent's own row before the org's. A closed vault (sealed.ts) holds
+ *  none the call can read, so the environment's chain answers, as for an org that keeps its
+ *  key there; the vault said why it is closed when it opened. */
 export function vaultKeys(creds: Pick<Credentials, "get">): KeyOf {
   return async (provider, agentId) => {
-    const own = agentId ? await creds.get(aiKey(provider, agentId)) : null;
-    const row = own ?? await creds.get(aiKey(provider));
-    return row?.value.api_key || undefined;
+    try {
+      const own = agentId ? await creds.get(aiKey(provider, agentId)) : null;
+      const row = own ?? await creds.get(aiKey(provider));
+      return row?.value.api_key || undefined;
+    } catch (err) {
+      if (err instanceof VaultClosed) return undefined;
+      throw err;
+    }
   };
 }
 

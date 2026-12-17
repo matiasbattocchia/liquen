@@ -40,6 +40,7 @@
 import { parse, stringify } from "@std/yaml";
 import type { Effort, Json, PolicyAction, PresenceLevel, Rule } from "./types.ts";
 import { checkPrices, type Price } from "./prices.ts";
+import { isKmsKey } from "./store/seal.ts";
 import { type AgentRow, agentScope, type ConfigRow } from "./store/agents.ts";
 
 /** The file the org declares itself in, and the marker of its root. */
@@ -250,6 +251,7 @@ export interface OrgConfig {
     database: string; // "sqlite" ⇒ SQLite in data/log; a Postgres URL ⇒ that database
     docs: "filesystem" | "database"; // where the docs live: files under data/, or the database's docs table
     storage: string; // "filesystem" ⇒ data/storage; a bucket's URL ⇒ that bucket, over the S3 API
+    vaultKey: string | null; // null ⇒ the vault in plaintext; a Cloud KMS key's name or a key file ⇒ sealed
     sandbox: string | null; // null ⇒ shells on this machine; "bwrap" ⇒ in bubbles; a URL ⇒ that gateway's
     mounts: string[]; // more of this machine a bubble shows, read-only unless `:rw`
     sandboxSleepMinutes: number; // a gateway sandbox's life after its last bash call
@@ -402,6 +404,18 @@ const DEPLOYMENT: Entry[] = [
       "/<bucket>, ?region= where the service wants one) ⇒ that bucket, over the S3 API (R2, " +
       "S3, Supabase Storage), its keys read from STORAGE_ACCESS_KEY_ID and " +
       "STORAGE_SECRET_ACCESS_KEY. An agent reads a file through its door, either way",
+  },
+  {
+    key: "vaultKey",
+    value: null,
+    doc: "what seals the vault's secrets at rest: null ⇒ they are plaintext in the database; " +
+      "a Cloud KMS key's name (projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>) or " +
+      "the path of a key file (absolute or under ~/: 32 bytes, raw, hex or base64, readable " +
+      "by its owner alone, the format the WhatsApp bridge's SEALER_KEY_FILE reads) ⇒ that " +
+      "key wraps the org's own, and every secret is sealed under it, the plaintext ones at " +
+      "the next start. KMS is called with the metadata server's token, or the application " +
+      "default credentials. A key that cannot be opened leaves the vault closed and the org " +
+      "running; `liquen vault` unseals it or moves it to another key",
   },
   {
     key: "sandbox",
@@ -1401,6 +1415,26 @@ function validateDeployment(where: OrgConfig["deployment"], path: string): void 
   }
   const mounts = checkMounts(where.mounts);
   if (mounts) throw new Error(`${path}: deployment.mounts ${mounts}`);
+  const vaultKey = checkVaultKey(where.vaultKey);
+  if (vaultKey) {
+    throw new Error(
+      `${path}: deployment.vaultKey ${vaultKey} (got ${JSON.stringify(where.vaultKey)})`,
+    );
+  }
+}
+
+/** What `deployment.vaultKey` may hold: null, a Cloud KMS key's resource name, or a key
+ *  file's path, absolute or under `~/`. Whether the file is there, and only its owner's,
+ *  is the vault's to say when it opens. A complaint, or null when fine. */
+export function checkVaultKey(v: unknown): string | null {
+  if (v === null || (typeof v === "string" && isKmsKey(v))) return null;
+  const shape = "must be null, a Cloud KMS key's name " +
+    "(projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>), or a key file's path, " +
+    "absolute or under ~/";
+  if (typeof v !== "string") return shape;
+  if (v.startsWith("projects/")) return shape;
+  if (!(v.startsWith("/") || v.startsWith("~/")) || v.split("/").includes("..")) return shape;
+  return null;
 }
 
 /** What `edge.publicUrl` may hold: null, or an https:// base — an origin, or an origin

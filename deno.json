@@ -21,7 +21,8 @@
     "./connect": "./src/connect/connect.ts",
     "./status": "./src/connect/status.ts",
     "./whatsapp-bridge": "./src/connect/whatsapp/release.ts",
-    "./log": "./src/log.ts"
+    "./log": "./src/log.ts",
+    "./vault": "./src/vault.ts"
   },
   "publish": {
     "exclude": [
@@ -61,6 +62,7 @@
     "connect": "deno run -A --env-file=.env src/connect/connect.ts",
     "status": "deno run -A --env-file=.env src/connect/status.ts",
     "log": "deno run -A --env-file=.env src/log.ts",
+    "vault": "deno run -A --env-file=.env src/vault.ts",
     "proxy": "deno run -A --env-file=.env src/proxy/proxy.ts",
     "run:slack": "deno run -A --env-file=.env src/connect/slack/run.ts",
     "connect:slack": "deno run -A --env-file=.env src/connect/slack/connect.ts",

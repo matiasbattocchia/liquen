@@ -1396,6 +1396,29 @@ The 3×2 grid, each cell real and distinct:
   agent's substrate tool IS SQL-with-RLS, so co-residence is safe); on SQLite the agent
   has **no SQL client at all** — it reaches the store only through xi's tools, and in
   Docker the files are broker-owned.
+  **The vault is sealed at rest when the org names a key** (`deployment.vaultKey`, null
+  by default: plaintext, as before). The org has one AES-256-GCM data key of its own,
+  kept in the store wrapped (`vault_seal`) by what the knob names: a Cloud KMS key, called
+  over REST with the metadata server's token (GKE's workload identity) or the application
+  default credentials, or a key file in the WhatsApp bridge's `SEALER_KEY_FILE` format,
+  refused when anyone but its owner can read it. KMS is called to wrap the key when it is
+  made and to unwrap it once per process that opens the vault; the process holds it as a
+  WebCrypto key nothing exports (src/store/seal.ts). Each field of a `value` is sealed on
+  its own, bound to its row and its name, and stored marked `sealed:v1:`: a sealed field
+  moved to another row or field does not open, and the store still merges a write field
+  by field, so two processes writing different fields both land. The first open under a
+  key seals every plaintext field in one transaction; from then on no write is plaintext,
+  and a plaintext field read back is refused (src/store/sealed.ts). A vault whose key does
+  not open — the file gone, wrong or readable by others; KMS down or refusing; a seal
+  under another key, or a seal with no key named — never answers in plaintext: it stays
+  closed and says why in the run log, every credential refused with that reason, and the
+  org runs on; the proxy fronts no grant, a model key is the environment's, and the
+  connectors that need a credential fail saying it, and are restarted by the supervisor.
+  A closed vault tries again a minute after it failed. `liquen vault unseal` (the org
+  stopped) opens every field and drops the seal; `liquen vault rewrap` wraps the same data
+  key by the key the knob names now, and changes no value. The sign-ins in flight and the
+  OAuth states are not sealed: a device code or a state lives minutes. The key, its IAM
+  and the workload identity are the deployment's, never liquen's.
   Connecting is **interactive, dev-shaped** — `gh login` / `claude login` is the pattern
   devs expect (Claude-Code MCP logins likewise): a `liquen connect <service>` flow writes the
   connection row + vault rows.
@@ -4021,6 +4044,7 @@ prices · retentionDays, how long the log keeps what was said, null for ever),
 `deployment` (where the org's parts live: database —
 sqlite is SQLite in `data/log`, a Postgres URL is a schema of that database, its password in
 `PGPASSWORD` · docs — filesystem, or database, the table of that database, either engine ·
+vaultKey — what seals the vault at rest, a Cloud KMS key or a key file, null for nothing (§4) ·
 sandbox — this machine bare or in bubbles,
 or a gateway, which needs the docs in the database · mounts · sandboxSleepMinutes),
 `shared`

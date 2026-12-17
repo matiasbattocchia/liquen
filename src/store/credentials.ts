@@ -28,10 +28,15 @@
  *
  * Broker-side by construction: connectors read rows; agents never can (the exec plane
  * has no port here). On Postgres the same table wears RLS deny-all (§9).
+ *
+ * Sealed at rest when `deployment.vaultKey` names a key (sealed.ts): each field of a
+ * `value` is kept sealed, and `vault_seal` holds the org's data key wrapped. This module
+ * keeps the rows as given; `extra` is never secret and never sealed.
  */
 
 import { DatabaseSync } from "node:sqlite";
 import { AGENTS_DDL } from "./agents.ts";
+import type { SealRow, VaultRows } from "./sealed.ts";
 
 export interface CredentialRow {
   key: string;
@@ -103,13 +108,22 @@ export const CREDENTIALS_DDL = `CREATE TABLE IF NOT EXISTS credentials (
   updated_at TEXT NOT NULL
 );`;
 
+/** The vault's seal (sealed.ts): one row, when its values are sealed — what wraps the
+ *  org's data key (a Cloud KMS key's name, a key file's path), and the key wrapped. */
+export const VAULT_SEAL_DDL = `CREATE TABLE IF NOT EXISTS vault_seal (
+  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  wrapper    TEXT NOT NULL,
+  wrapped    TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);`;
+
 /** Open the vault on the org's log.db (its own connection — WAL serves both). */
 /** `now` is the clock the OAuth-state TTL is measured against (§9): a test ages a state
  *  by moving it rather than waiting ten minutes. */
 export async function openCredentials(
   dir: string,
   opts: { now?: () => number } = {},
-): Promise<Credentials> {
+): Promise<Credentials & VaultRows> {
   const now = opts.now ?? Date.now;
   await Deno.mkdir(`${dir}/log`, { recursive: true });
   const db = new DatabaseSync(`${dir}/log/log.db`);
@@ -126,7 +140,8 @@ export async function openCredentials(
        born    INTEGER NOT NULL,
        used    INTEGER NOT NULL DEFAULT 0
      );
-     ${SIGN_INS_DDL}`,
+     ${SIGN_INS_DDL}
+     ${VAULT_SEAL_DDL}`,
   );
   // field-wise merge, in SQL: every top-level field of `b` lands WHOLE over `a`'s. The
   // inner patch first removes each field `b` names (json_patch alone would merge nested
@@ -200,6 +215,22 @@ export async function openCredentials(
     const r = getC.get(key) as RawRow | undefined;
     return r ? rowOf(r) : null;
   };
+  const getS = db.prepare("SELECT wrapper, wrapped FROM vault_seal WHERE id = 1");
+  const sealOf = () => (getS.get() as SealRow | undefined) ?? null;
+  const offerS = db.prepare(
+    `INSERT INTO vault_seal (id, wrapper, wrapped, updated_at) VALUES (1, ?, ?, ?)
+     ON CONFLICT(id) DO NOTHING`,
+  );
+  const setS = db.prepare(
+    `INSERT INTO vault_seal (id, wrapper, wrapped, updated_at) VALUES (1, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET wrapper = excluded.wrapper, wrapped = excluded.wrapped,
+       updated_at = excluded.updated_at`,
+  );
+  const dropS = db.prepare("DELETE FROM vault_seal");
+  const allV = db.prepare("SELECT key, value FROM credentials ORDER BY key");
+  const swapV = db.prepare(
+    "UPDATE credentials SET value = ?, updated_at = ? WHERE key = ? AND value = ?",
+  );
 
   return {
     put(row: CredentialRow): Promise<void> {
@@ -274,6 +305,42 @@ export async function openCredentials(
 
     settleTicket(id): Promise<boolean> {
       return Promise.resolve(Number(settleT.run(id).changes) > 0);
+    },
+
+    seal(): Promise<SealRow | null> {
+      return Promise.resolve(sealOf());
+    },
+
+    offerSeal(row): Promise<SealRow> {
+      offerS.run(row.wrapper, row.wrapped, new Date().toISOString());
+      return Promise.resolve(sealOf()!);
+    },
+
+    async reseal(fn, seal): Promise<number> {
+      // the new values are made before the write lock is taken, and land only over the
+      // values they were made from: a value another process wrote meanwhile fails the
+      // whole transaction, and the next open makes them again
+      const next: [string, string, string][] = [];
+      for (const r of allV.all() as { key: string; value: string }[]) {
+        const after = JSON.stringify(await fn(r.key, JSON.parse(r.value)));
+        if (after !== r.value) next.push([r.key, r.value, after]);
+      }
+      const at = new Date().toISOString();
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        for (const [key, was, value] of next) {
+          if (Number(swapV.run(value, at, key, was).changes) === 0) {
+            throw new Error(`the vault's ${key} changed while it was being sealed`);
+          }
+        }
+        if (seal === null) dropS.run();
+        else if (seal !== undefined) setS.run(seal.wrapper, seal.wrapped, at);
+        db.exec("COMMIT");
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
+      }
+      return next.length;
     },
 
     close(): Promise<void> {

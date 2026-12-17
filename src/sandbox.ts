@@ -21,6 +21,7 @@ import {
 import type { ShellUpdate } from "./exec/jobs.ts";
 import { type Files, localFiles } from "./store/media.ts";
 import type { Store } from "./store/mod.ts";
+import { VaultClosed } from "./store/sealed.ts";
 import type { Storage } from "./store/storage.ts";
 import { createGrantBroker, frontedFor, hostAllowed } from "./proxy/grants.ts";
 import { openCA } from "./proxy/ca.ts";
@@ -432,8 +433,16 @@ async function installProxy(dir: string, store: Store): Promise<ProxyHandle> {
   const broker = createGrantBroker({ creds });
   const ca = await openCA(dir);
   // the vault as it reads now: a grant stored while the org runs is fronted from the next
-  // command on, and one removed stops swapping at once
-  const read = async () => (await creds.list("")).filter((r) => typeof r.extra?.env === "string");
+  // command on, and one removed stops swapping at once. A closed vault fronts none, and
+  // the proxy runs on (sealed.ts)
+  const read = async () => {
+    try {
+      return (await creds.list("")).filter((r) => typeof r.extra?.env === "string");
+    } catch (err) {
+      if (err instanceof VaultClosed) return [];
+      throw err;
+    }
+  };
   let fronted = await read();
   const state = await readProxyState(dir);
   let saving = Promise.resolve();

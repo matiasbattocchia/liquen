@@ -207,7 +207,13 @@ export async function start(
   const declared = config.root ? await readFile(config.root) : parseDeclared("", dir);
   const { deployment } = declared;
   const store = storeAt(
-    databaseOf(dir, deployment.database, deployment.docs, deployment.storage),
+    databaseOf(
+      dir,
+      deployment.database,
+      deployment.docs,
+      deployment.storage,
+      deployment.vaultKey,
+    ),
   );
   // a harness running as root gives Linux to its agents (users.ts): the floors get their
   // owners before anything is laid on them

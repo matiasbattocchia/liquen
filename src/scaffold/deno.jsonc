@@ -56,6 +56,10 @@
     "log": {
       "command": "deno run -A --env-file=.env @liquen/liquen/log",
       "description": "what the agents did: turns, export, errors, tool-calls, requests, spend, tail"
+    },
+    "vault": {
+      "command": "deno run -A --env-file=.env @liquen/liquen/vault",
+      "description": "whether the vault is sealed; unseal it, or move it to another key"
     }
   }
 }

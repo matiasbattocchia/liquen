@@ -169,9 +169,12 @@ if (import.meta.main) {
     const root = findRoot(org);
     const store = await openStore(root);
     const log = await store.log();
-    const creds = await store.vault();
+    // the rows as kept: keys and field names read the same sealed or not, and a closed
+    // vault reads them too
+    const creds = await store.vaultRows();
     try {
       const s = await statusOf(log, creds);
+      const seal = await creds.seal();
       if (json) {
         console.log(JSON.stringify(s, null, 2));
         return;
@@ -201,7 +204,11 @@ if (import.meta.main) {
         );
       }
 
-      console.log("\nvault (keys and value field names only — secrets never print):");
+      console.log(
+        `\nvault (keys and value field names only — secrets never print; ${
+          seal ? `sealed, its key wrapped by ${seal.wrapper}` : "not sealed"
+        }):`,
+      );
       for (const r of s.vault) {
         console.log(
           `  ${r.key}  ${r.owner ? `owner=${r.owner}` : "org"}  fields=${r.fields.join(",")}`,

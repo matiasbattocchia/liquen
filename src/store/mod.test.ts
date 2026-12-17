@@ -12,12 +12,14 @@ Deno.test("databaseOf: sqlite is SQLite under the data root; a URL is Postgres, 
     dir: "/org/data",
     docs: "filesystem",
     storage: "filesystem",
+    vaultKey: null,
   });
   assertEquals(databaseOf("/org/data", "sqlite", "database", "https://x.r2.dev/org"), {
     engine: "sqlite",
     dir: "/org/data",
     docs: "database",
     storage: "https://x.r2.dev/org",
+    vaultKey: null,
   });
   assertEquals(databaseOf("/org/data", "postgres://liquen@db:5432/liquen?schema=acme"), {
     engine: "postgres",
@@ -26,6 +28,7 @@ Deno.test("databaseOf: sqlite is SQLite under the data root; a URL is Postgres, 
     dir: "/org/data",
     docs: "filesystem",
     storage: "filesystem",
+    vaultKey: null,
   });
   assertEquals(
     databaseOf("/org/data", "postgres://liquen@db:5432/liquen?sslmode=require", "database"),
@@ -36,6 +39,7 @@ Deno.test("databaseOf: sqlite is SQLite under the data root; a URL is Postgres, 
       dir: "/org/data",
       docs: "database",
       storage: "filesystem",
+      vaultKey: null,
     },
   );
 });

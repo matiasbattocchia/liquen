@@ -8,6 +8,7 @@
  */
 
 import type { CredentialRow, Credentials, TicketRow } from "../credentials.ts";
+import type { SealRow, VaultRows } from "../sealed.ts";
 import { connect, count, rows } from "./sql.ts";
 import { prepare } from "./schema.ts";
 
@@ -23,7 +24,7 @@ const merge = (a: string, b: string) =>
 export async function openPgCredentials(
   url: string,
   opts: { schema?: string; now?: () => number } = {},
-): Promise<Credentials> {
+): Promise<Credentials & VaultRows> {
   const schema = opts.schema ?? "public";
   const now = opts.now ?? Date.now;
   const sql = connect(url, schema);
@@ -185,6 +186,60 @@ export async function openPgCredentials(
         "UPDATE sign_ins SET settled = 1 WHERE ticket = $1::text AND settled = 0",
         [id],
       ) > 0;
+    },
+
+    async seal(): Promise<SealRow | null> {
+      const [r] = await rows<SealRow>(sql, "SELECT wrapper, wrapped FROM vault_seal WHERE id = 1");
+      return r ?? null;
+    },
+
+    async offerSeal(row): Promise<SealRow> {
+      await count(
+        sql,
+        `INSERT INTO vault_seal (id, wrapper, wrapped, updated_at)
+         VALUES (1, $1::text, $2::text, $3::text) ON CONFLICT (id) DO NOTHING`,
+        [row.wrapper, row.wrapped, new Date().toISOString()],
+      );
+      const [r] = await rows<SealRow>(sql, "SELECT wrapper, wrapped FROM vault_seal WHERE id = 1");
+      return r;
+    },
+
+    async reseal(fn, seal): Promise<number> {
+      // the table locked against every other writer for the transaction: the values read
+      // are the values replaced
+      return await sql.begin(async (tx) => {
+        await tx.unsafe("LOCK TABLE credentials IN SHARE ROW EXCLUSIVE MODE");
+        const at = new Date().toISOString();
+        let changed = 0;
+        for (
+          const r of await rows<{ key: string; value: string }>(
+            tx,
+            "SELECT key, value FROM credentials ORDER BY key",
+          )
+        ) {
+          const before = JSON.parse(r.value);
+          const after = await fn(r.key, before);
+          if (JSON.stringify(after) === JSON.stringify(before)) continue;
+          await count(
+            tx,
+            "UPDATE credentials SET value = $1::jsonb, updated_at = $2::text WHERE key = $3::text",
+            [JSON.stringify(after), at, r.key],
+          );
+          changed++;
+        }
+        if (seal === null) await count(tx, "DELETE FROM vault_seal");
+        else if (seal !== undefined) {
+          await count(
+            tx,
+            `INSERT INTO vault_seal (id, wrapper, wrapped, updated_at)
+             VALUES (1, $1::text, $2::text, $3::text)
+             ON CONFLICT (id) DO UPDATE SET wrapper = excluded.wrapper,
+               wrapped = excluded.wrapped, updated_at = excluded.updated_at`,
+            [seal.wrapper, seal.wrapped, at],
+          );
+        }
+        return changed;
+      }) as number;
     },
 
     async close(): Promise<void> {

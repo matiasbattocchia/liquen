@@ -740,6 +740,36 @@ Deno.test("system.prices: the org's own rows, none unless said, checked at boot"
   });
 });
 
+Deno.test("deployment.vaultKey: null, a Cloud KMS key's name or a key file's path — a mistyped KMS name is a boot error, never a file path", async () => {
+  await withDir(async (root) => {
+    const write = (vaultKey: unknown) =>
+      Deno.writeTextFile(`${root}/config.yaml`, JSON.stringify({ deployment: { vaultKey } }));
+    await Deno.writeTextFile(`${root}/config.yaml`, "{}");
+    assertEquals((await readConfig(root)).deployment.vaultKey, null);
+    for (
+      const good of [
+        "projects/acme/locations/global/keyRings/liquen/cryptoKeys/vault",
+        "/etc/liquen/vault.key",
+        "~/.config/liquen/vault.key",
+      ]
+    ) {
+      await write(good);
+      assertEquals((await readConfig(root)).deployment.vaultKey, good);
+    }
+    for (
+      const bad of [
+        "projects/acme/keyRings/liquen/cryptoKeys/vault",
+        "vault.key",
+        "/etc/../vault.key",
+        32,
+      ]
+    ) {
+      await write(bad);
+      await assertRejects(() => readConfig(root), Error, "deployment.vaultKey must be");
+    }
+  });
+});
+
 Deno.test("system.retentionDays: whole days or null — 0, a negative or a fraction is a boot error, not a pass that clears the whole log", async () => {
   await withDir(async (root) => {
     const write = (retentionDays: unknown) =>

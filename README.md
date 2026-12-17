@@ -61,7 +61,8 @@ Your org is a folder. `config.yaml` declares what you want pinned, `.env` holds 
 secrets, `data/` the living state: `liquen agent` and `liquen connect` write there, and
 `liquen config` prints every setting as it stands. Tell your agent who it is in `data/agents/<you>/instructions.md`. It
 reads the file fresh on every turn. The log keeps every message and transcript the org
-sees until `system.retentionDays` says for how many days.
+sees until `system.retentionDays` says for how many days, and the vault's secrets are
+sealed at rest once `deployment.vaultKey` names a Cloud KMS key or a key file.
 
 ## More
 

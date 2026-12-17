@@ -16,6 +16,8 @@ import { type DocStore, storeAt } from "../mod.ts";
 import { connect } from "../pg/sql.ts";
 import { ident } from "../pg/schema.ts";
 import { openPgDocs } from "../pg/docs.ts";
+import type { VaultRows } from "../sealed.ts";
+import type { Kms } from "../seal.ts";
 
 /** What a suite gets a store from: a store nothing has written to, per test. */
 export interface Substrate {
@@ -28,6 +30,11 @@ export interface Substrate {
 export interface Store {
   open(opts?: { now?: () => number }): Promise<Log>;
   vault(opts?: { now?: () => number }): Promise<Credentials>;
+  /** The same vault as a process opens it under `deployment.vaultKey` = `key`, Cloud KMS
+   *  reached through `kms`. */
+  sealed(key: string | null, kms?: Kms): Promise<Credentials>;
+  /** The vault's rows as the engine keeps them. */
+  rows(): Promise<Credentials & VaultRows>;
   drop(): Promise<void>;
 }
 
@@ -62,10 +69,13 @@ export async function withStore(
 export const sqlite: Substrate = {
   async fresh(): Promise<Store> {
     const dir = await Deno.makeTempDir();
-    const store = storeAt({ engine: "sqlite", dir, docs: "filesystem" });
+    const at = { engine: "sqlite", dir, docs: "filesystem" } as const;
+    const store = storeAt(at);
     return {
       open: store.log,
       vault: store.vault,
+      sealed: (vaultKey, kms) => storeAt({ ...at, vaultKey, kms }).vault(),
+      rows: store.vaultRows,
       drop: () => Deno.remove(dir, { recursive: true }),
     };
   },
@@ -78,11 +88,14 @@ export function postgres(url: string): { fresh(): Promise<Store & { schema: stri
     fresh() {
       const schema = `liquen_t_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
       // the docs are the schema's own table: no data root is needed, none is given
-      const store = storeAt({ engine: "postgres", url, schema, dir: "", docs: "database" });
+      const at = { engine: "postgres", url, schema, dir: "", docs: "database" } as const;
+      const store = storeAt(at);
       return Promise.resolve({
         schema,
         open: store.log,
         vault: store.vault,
+        sealed: (vaultKey, kms) => storeAt({ ...at, vaultKey, kms }).vault(),
+        rows: store.vaultRows,
         drop: async () => {
           const sql = connect(url);
           try {

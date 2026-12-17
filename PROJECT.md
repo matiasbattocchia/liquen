@@ -7971,6 +7971,22 @@ request paths and the dispatch lines. `data/run/` is now 0700 and the run log 06
 older org has. Nothing an agent runs needs the folder. An operator runs `liquen` commands
 as the org's user.
 
+### The vault is sealed at rest when the org names a key (2026-12-17) — LANDED
+
+`credentials.value` (Slack tokens, members' API keys, OAuth client secrets) was plaintext
+in log.db and on Postgres. `deployment.vaultKey` (null by default) names a Cloud KMS key
+or a key file in the WhatsApp bridge's format; the org's own AES-256-GCM key is kept
+wrapped by it (`vault_seal`), each field is sealed bound to its row and name, the first
+open seals what was plaintext in one transaction, and a key that does not open leaves the
+vault closed and the org running (`seal.ts`, `sealed.ts`). `liquen vault` says what seals
+it, `unseal` turns sealing off with the org stopped, and `rewrap` moves the key.
+
+Open: a field's name stays readable (`token`, `client_secret`): only its value is sealed,
+which keeps the store's field-by-field merge. An ADC file of type `external_account`
+(workload identity federation off GCP) is refused; the metadata server and a user's or a
+service account's file are read. A connector started on its own, outside `liquen start`,
+is not seen by `unseal`'s check that the org is stopped.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

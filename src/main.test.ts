@@ -17,6 +17,8 @@ import { canned, scripted } from "./testing.ts";
 import { readTurns } from "./turns.ts";
 import { poke, removeAgent, upsertAgent } from "./roster.ts";
 import { onFiles } from "./store/seed.ts";
+import { databaseOf, storeAt } from "./store/mod.ts";
+import { encodeBase64 } from "@std/encoding/base64";
 
 type Principal = AgentConfig & Policy;
 
@@ -325,6 +327,32 @@ Deno.test("the file applied at boot: the agents it declares are rows, and each r
   } finally {
     await main.stop();
     await Deno.remove(root, { recursive: true });
+  }
+});
+
+Deno.test("a vault whose key does not open boots closed: main comes up and the agent answers", async () => {
+  const sealedBy = await Deno.makeTempFile();
+  const named = await Deno.makeTempFile();
+  for (const path of [sealedBy, named]) {
+    await Deno.writeTextFile(path, encodeBase64(crypto.getRandomValues(new Uint8Array(32))));
+    await Deno.chmod(path, 0o600);
+  }
+  const { root, dir } = await orgDir({ ana: {} }, { deployment: { vaultKey: named } });
+  const sealed = await storeAt(databaseOf(dir, "sqlite", "filesystem", "filesystem", sealedBy))
+    .vault();
+  await sealed.put({ key: "slack:T1:org", value: { token: "xoxb-1" } });
+  await sealed.close();
+  const { transport } = scripted([reply("hola")]);
+  const main = await start({ dir, root, debounceMs: 0 }, { transport });
+  try {
+    await main.log.publish(principalMsg("mind@ana", "hola ana"));
+    await waitFor(async () =>
+      (await main.log.read({ types: ["message"] })).some((e) => e.agent?.id === "ana")
+    );
+  } finally {
+    await main.stop();
+    await Deno.remove(root, { recursive: true });
+    for (const path of [sealedBy, named]) await Deno.remove(path);
   }
 });
 
