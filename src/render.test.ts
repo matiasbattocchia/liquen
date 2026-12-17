@@ -8,6 +8,7 @@ import {
   anchorDue,
   anchorText,
   type BeforePool,
+  callLine,
   CANCELLED,
   capRun,
   estTokens,
@@ -1249,6 +1250,32 @@ Deno.test("a send taken back reads withdrawn on a search page, even when a post 
   );
   const { messages } = render({ events: [taken], docs: [], session: SESSION, zone: "UTC", now: t });
   assert(!JSON.stringify(messages).includes("withdrawn"));
+});
+
+Deno.test("a line or a call past the org's retention reads expired on a search page — who and when, never a line that said nothing or a call that did", () => {
+  const t = "2026-08-07T11:00:00Z";
+  const gone = worldMsg("e4", t, { address: "wa:ana", kind: "direct" }, {
+    address: "wa:ana",
+    name: "Ana",
+  }, "");
+  gone.parts = [];
+  gone.payload = { action: "edit", ref_external_id: "wa:x" };
+  gone.status = { expired_at: "2026-09-07T00:00:00Z" };
+  assertStringIncludes(
+    renderHits([gone], SESSION, ROSTER, "UTC"),
+    '<msg id="e4" external="Ana" address="wa:ana" at="7 Aug 2026 11:00" re="?" action="edit" expired/>',
+  );
+  const use = {
+    id: "e5",
+    ts: t,
+    type: "tool_use",
+    agent: SELF,
+    envelope: gone.envelope,
+    payload: { turn_id: "t-e5" },
+    parts: [{ type: "data", kind: "tool_use", data: {} }],
+    status: { expired_at: "2026-09-07T00:00:00Z" },
+  } as unknown as ToolUseEvent;
+  assertEquals(callLine(use, undefined, "UTC"), '<call id="e5" at="7 Aug 2026 11:00" expired/>');
 });
 
 Deno.test("ambient env lines join the trailing anchor block after now:", () => {

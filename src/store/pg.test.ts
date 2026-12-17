@@ -30,6 +30,7 @@ import { logSuite } from "./suite/log.ts";
 import { rosterSuite } from "./suite/roster.ts";
 import { rulesSuite } from "./suite/rules.ts";
 import { sweepSuite } from "./suite/sweep.ts";
+import { retentionSuite } from "./suite/retention.ts";
 import { cast, postgres, postgresDocs } from "./suite/mod.ts";
 
 const url = Deno.env.get("LIQUEN_TEST_PG");
@@ -49,6 +50,7 @@ if (url === undefined) {
   rulesSuite(pg);
   gatesSuite(pg);
   sweepSuite(pg);
+  retentionSuite(pg);
   rosterSuite(pg);
   credentialsSuite(pg);
 

@@ -35,6 +35,7 @@
 import {
   type AgentConfig,
   answerCall,
+  builtFrom,
   type Decision,
   OWN_TOOLS,
   relevant,
@@ -55,6 +56,7 @@ import {
 import type { Log, UsageRow } from "./store/log.ts";
 import { databaseOf, storeAt } from "./store/mod.ts";
 import { type Clock, tick } from "./tick.ts";
+import { retain, retainedLine, RETENTION_EVERY_MS } from "./retention.ts";
 import { reportSends, resumeUnended, shellUpdate, updateDraft } from "./late.ts";
 import { enroll, route } from "./route.ts";
 import type { ConnectionRow } from "./store/connections.ts";
@@ -94,7 +96,7 @@ import { type DoorAgent, installDoors, type Status, type Tune } from "./door.ts"
 import { readTurns, turnLine } from "./turns.ts";
 import { loadMediaBlock, memoizedLoader } from "./store/media.ts";
 import { collect } from "./store/storage.ts";
-import type { Cause, Delta, Event, PresenceLevel } from "./types.ts";
+import type { Cause, Delta, Event, EventId, PresenceLevel } from "./types.ts";
 import { checkToolDocs } from "./tooldoc.ts";
 import { type BashInput, bashShape } from "./exec/bash.ts";
 import { partialToolHomes } from "./exec/bubble.ts";
@@ -1194,6 +1196,21 @@ export async function start(
     },
   };
   let beating: Promise<unknown> | undefined;
+  // the log's retention (retention.ts): at the first beat and daily after, on the org as it
+  // stands then, holding every row a running session's prompt is built from. A stop ends a
+  // pass between two of its batches
+  const held = async (): Promise<EventId[]> => {
+    const ids: EventId[] = [];
+    for (const r of [...minds.values(), ...named.values()]) {
+      const { agentId, sessionId, since } = r.config;
+      const session = { id: sessionId, agentId, conversation: sessionAddress(agentId, sessionId) };
+      ids.push(...await builtFrom(r.log, session, since));
+    }
+    return ids;
+  };
+  const forgetting = new AbortController();
+  let retainAt = 0;
+  let retaining: Promise<unknown> | undefined;
   const ticker = setInterval(() => {
     machine.look(); // a wake is stamped within a tick even when no turn reads it (awake.ts)
     beating ??= refresh()
@@ -1205,6 +1222,17 @@ export async function start(
         (err) => console.error("the tick failed:", err),
       )
       .finally(() => beating = undefined);
+    if (!retaining && Date.now() >= retainAt) {
+      retainAt = Date.now() + RETENTION_EVERY_MS;
+      retaining = refresh()
+        .then(async () => {
+          const days = catalog()?.system.retentionDays ?? null;
+          const done = await retain(log, days, held, { signal: forgetting.signal });
+          if (days !== null && done) console.error(retainedLine(days, done));
+        })
+        .catch((err) => console.error("[retention] the pass failed:", err))
+        .finally(() => retaining = undefined);
+    }
     for (const a of minds.values()) invoke(a)();
   }, TICK_MS);
   // references keep an object (§8): the store is swept of what no event references, at a
@@ -1225,6 +1253,7 @@ export async function start(
     async stop({ jobs = "end" } = {}) {
       stopped = true;
       clearInterval(ticker);
+      forgetting.abort();
       clearInterval(collector);
       clearInterval(artifactSweeper);
       for (const t of settling.values()) clearTimeout(t); // a burst still settling: drop it
@@ -1248,6 +1277,8 @@ export async function start(
       );
       await sandbox.close({ jobs }); // every shell's jobs ended or left, the proxy stopped
       await Promise.all([...updating]); // …and each one ended told so, before the log goes
+      // a retention pass ends at its next batch, and its lease is let go before the log goes
+      if (retaining) await withTimeout(retaining, config.stopTimeoutMs ?? STOP_TIMEOUT_MS);
       await docs.close();
       await creds.close();
       await log.close();

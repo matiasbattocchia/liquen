@@ -83,6 +83,7 @@ import {
 } from "./connections.ts";
 import { createGates, type Gates, GATES_DDL } from "./gates.ts";
 import { createSweeper, type Sweeper } from "./sweep.ts";
+import { createRetention, type Retention } from "./retention.ts";
 import { bindRoster, ROSTER_VIEWS } from "./roster.ts";
 import { routedSession } from "../session.ts";
 import { foldName } from "./names.ts";
@@ -406,6 +407,7 @@ export type Log =
   & Connections
   & Gates
   & Sweeper
+  & Retention
   & {
     /** Record one model call's spend. Fire-and-forget telemetry — never read on the hot path. */
     meter(row: UsageRow): Promise<void>;
@@ -607,17 +609,24 @@ export async function openLog(
        -- row it meets was written live, and live is the richer view (a history file part
        -- carries no uri; the live one names the bytes on disk), and its marks stay off a
        -- row that was never history. Anything else with parts is a re-statement of the
-       -- body — a retry, an echo — and lands as said.
-       parts      = CASE WHEN json_extract(excluded.extra, '$.backfill') = 1
+       -- body — a retry, an echo — and lands as said. An EXPIRED row (retention.ts) keeps
+       -- its body cleared: what the log no longer holds, a redelivery does not bring back
+       parts      = CASE WHEN json_extract(events.status, '$.expired_at') IS NOT NULL
+                         THEN events.parts
+                         WHEN json_extract(excluded.extra, '$.backfill') = 1
                          THEN coalesce(events.parts, excluded.parts)
                          ELSE coalesce(excluded.parts, events.parts) END,
        payload    = json_patch(events.payload, excluded.payload),
        extra      = CASE WHEN excluded.extra IS NULL THEN events.extra
+                         WHEN json_extract(events.status, '$.expired_at') IS NOT NULL
+                         THEN events.extra
                          WHEN json_extract(excluded.extra, '$.backfill') = 1 THEN events.extra
                          ELSE json_patch(coalesce(events.extra, '{}'), excluded.extra) END,
        status     = CASE WHEN excluded.status IS NULL THEN events.status
                          ELSE json_patch(coalesce(events.status, '{}'), excluded.status) END,
-       text       = CASE WHEN json_extract(excluded.extra, '$.backfill') = 1
+       text       = CASE WHEN json_extract(events.status, '$.expired_at') IS NOT NULL
+                         THEN events.text
+                         WHEN json_extract(excluded.extra, '$.backfill') = 1
                          THEN coalesce(events.text, excluded.text)
                          ELSE coalesce(excluded.text, events.text) END,
        -- identity FILLS, never overwrites (§3): write-once facts — the first NON-EMPTY
@@ -1006,6 +1015,7 @@ export async function openLog(
     ...registry, // the agent registry (§9): folders declare, this table mirrors
     ...createGates(db, eventOf as (row: unknown) => Event), // open asks (§9): standing state, off the whole log
     ...createSweeper(db), // the harness-led retry (§5): a failed send re-offered as a state move
+    ...createRetention(db), // what was said, forgotten past `system.retentionDays` (§9)
     ...createStanding(db), // remembered policies (§9): standing verdicts land here
     ...connections, // connections + memberships (§4, §6): what policy reads, live
     // the mind's surfaces (§4): the store's own bindings (self-talk, recorded self-DMs)

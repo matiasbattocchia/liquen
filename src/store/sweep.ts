@@ -83,12 +83,12 @@ export const ABANDONED = "the connection was removed";
  *  Presence is excluded by the one thing that makes it presence: `extra.delta` says the row
  *  is only true while the turn runs, and a `[thinking...]` re-offered an hour later would
  *  be a lie the ladder told. Ephemera fails once, quietly — that is its correct ending. */
-const OURS =
+export const OURS =
   "type = 'message' AND agent_id IS NOT NULL AND external_id IS NULL AND json_extract(extra, '$.delta') IS NOT 1";
 
 /** The class the ladder offers again: no class (the request never reached the service),
  *  429, or 5xx. */
-const TRANSIENT = `(json_extract(status, '$.error_code') IS NULL
+export const TRANSIENT = `(json_extract(status, '$.error_code') IS NULL
   OR (json_type(status, '$.error_code') IN ('integer', 'real')
       AND (json_extract(status, '$.error_code') = 429
            OR json_extract(status, '$.error_code') >= 500)))`;

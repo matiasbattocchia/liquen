@@ -38,6 +38,8 @@ you now, `seen="checkpoint"` is behind your checkpoint, which is all you have of
 another of your sessions holds. With `calls`, the page is your own calls instead, from any
 of your sessions, each a `<call>` line with its answer cut at {{call_clip}} characters; the
 calls a script made are there too. With `id`, the page is that one line or call, whole.
+A line older than your org keeps words for wears `expired`: who wrote it, where and when
+stand, its words are gone, and no `text` finds it.
 
 - in: one conversation: its address, or a name (a group's, or the person a direct chat is
   with; any part of it, case doesn't matter; or a doc's keyword)

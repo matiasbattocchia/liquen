@@ -7942,6 +7942,26 @@ left is a doc for none. On `always` or `lazy`, `agents` is ignored and said. The
 `entryOf`'s, so the files, SQLite and Postgres adapters list alike; a read by handle is
 unchanged.
 
+### The log forgets what was said past `system.retentionDays` (2026-12-17) — LANDED
+
+The log held every message and transcript in plaintext for as long as the org ran. An org
+now says how many days it keeps them (`system.retentionDays`, null by default), and main
+runs a pass at its first beat and daily after, under a `retention` lease, saying each pass
+in the run log in counts. A row past the retention by its event time and its landing keeps
+its skeleton and loses its words (`store/retention.ts`), is stamped `status.expired_at`,
+reads `expired` in a search page, and drops its references, so the hourly sweep lets go of
+the bytes only it named; the upsert merges a redelivery into it and brings nothing back.
+The egress proxy's old requests are deleted; spend is never touched. What windows are built
+from is held — each session's room after its newest checkpoint, and every row a running
+session's window and `<before>` read (`builtFrom`) — and so is what is in play: sends still
+going out, open asks, owed rulings, running calls, each with its call, and calendar events
+still to come, which the agenda folds the day from.
+
+Open: a session room keeps every row after its newest checkpoint, so a session that never
+checkpoints again keeps its own room's words past the retention. A series whose `rrule`
+ended (`UNTIL`) is held as a series still to come. A paused agent's `<before>` lines and
+`re` referents are not held, and read `expired` when it comes back.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

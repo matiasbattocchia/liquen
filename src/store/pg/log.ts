@@ -63,6 +63,7 @@ import {
   pgGates,
   pgLeases,
   pgRegistry,
+  pgRetention,
   pgStanding,
   pgSweeper,
   RELEASE,
@@ -83,6 +84,9 @@ const PG: Dialect = {
 const POLL_MS = 300; // the backstop: a notification can be missed across a reconnect
 const CURSOR_ROWS = 64; // a filtered read's batch: the walk stops within one of the cap
 
+/** The SQLite adapter's upsert: a backfill fills, a re-statement lands as said, and an
+ *  EXPIRED row (retention.ts) keeps its body cleared — what the log no longer holds, a
+ *  redelivery does not bring back. */
 const UPSERT = `
 INSERT INTO events (id, external_id, type, service, connection_address,
   conversation_address, conversation_name, conversation_kind, session_id,
@@ -92,16 +96,19 @@ VALUES ($1::text, $2::text, $3::text, $4::text, $5::text, $6::text, $7::text, $8
   $9::text, $10::text, $11::text, $12::text, $13::text, $14::text, $14::text,
   $15::text, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb)
 ON CONFLICT (external_id) WHERE external_id IS NOT NULL DO UPDATE SET
-  parts      = CASE WHEN flag(excluded.extra, 'backfill')
+  parts      = CASE WHEN events.status ->> 'expired_at' IS NOT NULL THEN events.parts
+                    WHEN flag(excluded.extra, 'backfill')
                     THEN coalesce(events.parts, excluded.parts)
                     ELSE coalesce(excluded.parts, events.parts) END,
   payload    = json_patch(events.payload, excluded.payload),
   extra      = CASE WHEN excluded.extra IS NULL THEN events.extra
+                    WHEN events.status ->> 'expired_at' IS NOT NULL THEN events.extra
                     WHEN flag(excluded.extra, 'backfill') THEN events.extra
                     ELSE json_patch(coalesce(events.extra, '{}'), excluded.extra) END,
   status     = CASE WHEN excluded.status IS NULL THEN events.status
                     ELSE json_patch(coalesce(events.status, '{}'), excluded.status) END,
-  text       = CASE WHEN flag(excluded.extra, 'backfill')
+  text       = CASE WHEN events.status ->> 'expired_at' IS NOT NULL THEN events.text
+                    WHEN flag(excluded.extra, 'backfill')
                     THEN coalesce(events.text, excluded.text)
                     ELSE coalesce(excluded.text, events.text) END,
   sender_address = CASE WHEN coalesce(events.sender_address, '') = ''
@@ -455,6 +462,7 @@ export async function openPgLog(
     ...pgRegistry(sql),
     ...pgGates(sql, eventOf as (row: unknown) => Event),
     ...pgSweeper(serial),
+    ...pgRetention(sql, serial),
     ...pgStanding(sql),
     ...pgConnections(sql),
     async principalsOf(agentId) {

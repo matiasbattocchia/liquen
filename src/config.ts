@@ -145,6 +145,10 @@ export const STOP_TIMEOUT_MS = 5_000;
 export const GATE_HOURS = 24;
 export const DEFAULT_BASH_WAIT_MS = 120_000; // how long a bash call holds the turn before going to the background
 export const DEFAULT_DEBOUNCE_MS = 5_000; // a world trigger waits this long for its burst (§2)
+// How many days the log keeps what was said (`retention.ts`): null keeps it forever. What a
+// log no longer holds cannot leak, and how long an org must or may keep its people's words
+// is the org's to say, so no number is the default.
+export const DEFAULT_RETENTION_DAYS: number | null = null;
 export const DEFAULT_SANDBOX_SLEEP_MINUTES = 10; // the Sandbox SDK's own sleepAfter
 // The tick is not a knob. It is the RESOLUTION of the attention rules, not one of them:
 // `digestMinutes` says when the agent looks, and the tick only decides how late that look
@@ -240,6 +244,7 @@ export interface OrgConfig {
     bashWaitMs: number;
     debounceMs: number;
     prices: Price[]; // the org's own price rows, over the package's list (`prices.ts`)
+    retentionDays: number | null; // past it, a row's content is cleared (`retention.ts`); null ⇒ never
   };
   deployment: {
     database: string; // "sqlite" ⇒ SQLite in data/log; a Postgres URL ⇒ that database
@@ -361,6 +366,16 @@ const SYSTEM: Entry[] = [
       "(YYYY-MM-DD), input, output, cache_read?, cache_write?, tiers? }, in USD per million " +
       "tokens; a row in effect wins over the package's, and `liquen log spend` prices each " +
       "call at the rate of its day",
+  },
+  {
+    key: "retentionDays",
+    value: DEFAULT_RETENTION_DAYS,
+    doc: "how many days the log keeps what was said: once a day, a row both stamped and " +
+      "written longer ago than that loses its words, files and transcript and keeps who, " +
+      "where and when, and the egress proxy's requests as old are deleted; an agent's " +
+      "window, a send still going out, an ask still open and a calendar event still to " +
+      "come are kept whatever their age, and spend is never cleared; null ⇒ the log keeps " +
+      "everything",
   },
 ];
 
@@ -1249,6 +1264,13 @@ function machineLocale(): string | null {
 export function validateOrg(cfg: OrgConfig, path: string): void {
   const prices = checkPrices(cfg.system.prices);
   if (prices) throw new Error(`${path}: system.prices ${prices}`);
+  const days = cfg.system.retentionDays;
+  if (days !== null && !(Number.isInteger(days) && days > 0)) {
+    throw new Error(
+      `${path}: system.retentionDays must be a whole number of days, 1 or more, or null ` +
+        `(got ${JSON.stringify(days)})`,
+    );
+  }
   for (const [name, entry] of Object.entries(cfg.agents)) {
     const { identity: _identity, principals, ...over } = entry;
     validateAgent(over, `${path}: agents.${name}`);

@@ -2259,6 +2259,13 @@ function msgLine(
   const head = `id="${shortId(e.id)}"${author} at="${hhmm(e.ts, zone, dated)}"${flag}`;
 
   const action = e.payload?.action;
+  // a line past the org's retention (`system.retentionDays`): who, where and when stand, and
+  // the line says its words are gone rather than read as one that said nothing
+  if (e.status?.expired_at) {
+    const act = action && action !== "reply" && action !== "add" ? ` action="${action}"` : "";
+    const id = isLeaf(e) ? "" : ` id="${shortId(e.id)}"`;
+    return `<msg${id}${author} at="${hhmm(e.ts, zone, dated)}"${flag}${re}${act} expired/>`;
+  }
   // the hoisting rule: a message that IS one data part wears the envelope on its own element
   // (reactions keep `<reaction>` via the add/remove branch below)
   const solo = e.parts?.length === 1 && e.parts[0].type === "data" &&
@@ -2590,14 +2597,20 @@ export function callLine(
   zone?: string,
   { mark, clip = 0, session }: { mark?: string; clip?: number; session?: string } = {},
 ): string {
+  const where = session ? ` session="${escAttr(session)}"` : "";
+  const flag = mark ? ` ${mark}` : "";
+  // a call past the org's retention: when and where stand, what it did and said are gone
+  if (use.status?.expired_at) {
+    return `<call id="${shortId(use.id)}" at="${
+      hhmm(use.ts, zone, true)
+    }"${where}${flag} expired/>`;
+  }
   const call = describeCall(use.parts[0].data, { full: true });
   const output = answer?.parts[0].data.output;
   const text = typeof output === "string" ? output : JSON.stringify(output) ?? "";
   const said = answer === undefined
     ? "— no answer yet"
     : `${answer.parts[0].data.is_error ? "—" : "→"} ${clip > 0 ? clipped(text, clip) : text}`;
-  const where = session ? ` session="${escAttr(session)}"` : "";
-  const flag = mark ? ` ${mark}` : "";
   return `<call id="${shortId(use.id)}" at="${hhmm(use.ts, zone, true)}"${where}${flag}>${
     escText(`${call} ${said}`)
   }</call>`;

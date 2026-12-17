@@ -1390,6 +1390,20 @@ export async function beforePool(
   return { rows, refs, between, home };
 }
 
+/** What a session's prompt is built from (§5): its window — the checkpoint it opens on and
+ *  every row after what it covers — and what `<before>` and `re` draw from beyond it. The
+ *  log's retention holds these rows whatever their age (`retention.ts`), so no prompt an
+ *  agent reads changes under it. */
+export async function builtFrom(
+  log: Pick<Reader, "read">,
+  session: Session,
+  since?: string,
+): Promise<EventId[]> {
+  const window = await windowOf(log, since);
+  const pool = await beforePool(log, window, session);
+  return [...window, ...pool.rows, ...pool.refs, ...pool.home].map((e) => e.id);
+}
+
 /** One xi invocation: poke → owed → (think/act: acquire-or-exit → work) → return what it
  *  decided — `"held"` when the lease was taken (someone is on it: busy by definition),
  *  `"lost"` when this turn was declared dead mid-work and its writes refused,

@@ -739,3 +739,22 @@ Deno.test("system.prices: the org's own rows, none unless said, checked at boot"
     }
   });
 });
+
+Deno.test("system.retentionDays: whole days or null — 0, a negative or a fraction is a boot error, not a pass that clears the whole log", async () => {
+  await withDir(async (root) => {
+    const write = (retentionDays: unknown) =>
+      Deno.writeTextFile(`${root}/config.yaml`, JSON.stringify({ system: { retentionDays } }));
+    await Deno.writeTextFile(`${root}/config.yaml`, "{}");
+    assertEquals((await readConfig(root)).system.retentionDays, null);
+    await write(30);
+    assertEquals((await readConfig(root)).system.retentionDays, 30);
+    for (const bad of [0, -7, 1.5, "30"]) {
+      await write(bad);
+      await assertRejects(
+        () => readConfig(root),
+        Error,
+        "system.retentionDays must be a whole number of days, 1 or more, or null",
+      );
+    }
+  });
+});

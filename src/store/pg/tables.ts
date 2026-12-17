@@ -36,6 +36,14 @@ import {
 import { routedSession } from "../../session.ts";
 import { type Gates, owedOf, type RulingRow } from "../gates.ts";
 import { ABANDONED, RETRY_BACKOFF_MS, STALLED_AFTER_MS, type Sweeper } from "../sweep.ts";
+import {
+  CONTENT_EXTRA,
+  edgeOf,
+  type Expired,
+  pause,
+  type Retention,
+  RETENTION_BATCH,
+} from "../retention.ts";
 import type { Event, PermissionRequestEvent, ToolUseEvent } from "../../types.ts";
 import { count, type Db, rows, type Sql } from "./sql.ts";
 
@@ -533,6 +541,16 @@ export function pgGates(db: Db, eventOf: (row: unknown) => Event): Gates {
   };
 }
 
+/** The dispatcher's own rows (sweep.ts `OURS`). */
+const OURS = `type = 'message' AND agent_id IS NOT NULL AND external_id IS NULL
+  AND NOT flag(extra, 'delta')`;
+
+/** The class the ladder offers again (sweep.ts `TRANSIENT`). */
+const TRANSIENT = `CASE jsonb_typeof(status -> 'error_code')
+  WHEN 'number' THEN (status ->> 'error_code')::numeric = 429
+                  OR (status ->> 'error_code')::numeric >= 500
+  ELSE coalesce(jsonb_typeof(status -> 'error_code'), 'null') = 'null' END`;
+
 /** The sweep (§5), inside the writer's serial section: its stamp is the update stream's
  *  cursor, so it takes its place in line like any other move. */
 export function pgSweeper(
@@ -552,14 +570,10 @@ export function pgSweeper(
                'queued_at', $1::text,
                'attempts', coalesce((status ->> 'attempts')::integer, 0) + 1)),
              updated_at = $1::text
-           WHERE type = 'message' AND agent_id IS NOT NULL AND external_id IS NULL
-             AND NOT flag(extra, 'delta')
+           WHERE ${OURS}
              AND status ->> 'state' = 'failed'
              AND status ->> 'withdrawn_at' IS NULL
-             AND CASE jsonb_typeof(status -> 'error_code')
-                   WHEN 'number' THEN (status ->> 'error_code')::numeric = 429
-                                   OR (status ->> 'error_code')::numeric >= 500
-                   ELSE coalesce(jsonb_typeof(status -> 'error_code'), 'null') = 'null' END
+             AND ${TRANSIENT}
              AND status ->> 'failed_at' <=
                  CASE coalesce((status ->> 'attempts')::integer, 0) ${rung} END`,
           [now, ...cutoffs],
@@ -662,6 +676,132 @@ export function pgSweeper(
           [now, service, connection, ABANDONED],
         )
       );
+    },
+  };
+}
+
+/** The rows still in play past the edge (`$1`), in Postgres's words (store/retention.ts). */
+const IN_PLAY = `
+WITH
+  sending AS (
+    SELECT id, payload ->> 'ref_id' AS ref FROM events
+     WHERE status ->> 'state' IN ('queued', 'failed')
+       AND (status ->> 'state' = 'queued'
+            OR (${OURS} AND status ->> 'withdrawn_at' IS NULL AND ${TRANSIENT}
+                AND coalesce((status ->> 'attempts')::integer, 0) < ${RETRY_BACKOFF_MS.length}))),
+  asking AS (
+    SELECT r.id, r.payload ->> 'ref_id' AS ref FROM events r
+     WHERE r.type = 'permission_request'
+       AND NOT EXISTS (SELECT 1 FROM events a WHERE a.type = 'permission_response'
+             AND a.payload ->> 'ref_id' = r.payload ->> 'ref_id')),
+  owing AS (
+    SELECT a.id, a.payload ->> 'ref_id' AS ref FROM events a
+     WHERE a.type = 'permission_response' AND a.payload ->> 'turn_id' IS NULL
+       AND a.parts -> 0 -> 'data' ->> 'behavior' = 'allow'
+       AND NOT EXISTS (SELECT 1 FROM events t WHERE t.type = 'tool_result'
+             AND t.payload ->> 'ref_id' = a.payload ->> 'ref_id' AND flag(t.payload, 'gated'))),
+  running AS (
+    SELECT t.payload ->> 'ref_id' AS ref FROM events t
+     WHERE t.type = 'tool_result' AND flag(t.payload, 'async')
+       AND NOT EXISTS (SELECT 1 FROM events f WHERE f.type = 'tool_result'
+             AND f.payload ->> 'ref_id' = t.payload ->> 'ref_id' AND flag(f.payload, 'final'))),
+  rooms AS (
+    SELECT DISTINCT m.conversation_address AS room,
+           (SELECT s.payload -> 'covers' ->> 1 FROM events s
+             WHERE s.type = 'summary' AND s.conversation_address = m.conversation_address
+             ORDER BY s.id DESC LIMIT 1) AS floor
+      FROM memberships m
+     WHERE m.service = 'local' AND m.conversation_address = m.session_id || '@' || m.agent_id)
+SELECT id FROM sending UNION SELECT ref FROM sending
+UNION SELECT id FROM asking UNION SELECT ref FROM asking
+UNION SELECT id FROM owing UNION SELECT ref FROM owing
+UNION SELECT ref FROM running
+UNION SELECT max(id) FROM events WHERE type = 'summary' GROUP BY conversation_address
+UNION SELECT e.id FROM events e JOIN rooms ON e.conversation_address = rooms.room
+       WHERE e.service = 'local' AND e.timestamp < $1::text
+         AND (rooms.floor IS NULL OR e.id > rooms.floor)
+UNION SELECT id FROM events
+       WHERE type = 'message' AND conversation_kind = 'broadcast' AND timestamp < $1::text
+         AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(events.parts)
+               = 'array' THEN events.parts ELSE '[]'::jsonb END) p
+               WHERE p ->> 'kind' = 'calendar'
+                 AND (p -> 'data' ->> 'rrule' IS NOT NULL
+                      OR p -> 'data' ->> 'start' >= $1::text
+                      OR p -> 'data' ->> 'end' >= $1::text
+                      OR p -> 'data' ->> 'was' >= $1::text))`;
+
+/** The retention pass (store/retention.ts): each batch inside the writer's serial section,
+ *  so it waits its turn like any other write and holds the line one batch long. */
+export function pgRetention(
+  db: Db,
+  serial: <T>(fn: (tx: Db) => Promise<T>) => Promise<T>,
+): Retention {
+  return {
+    async expire(at, days, held, signal) {
+      const edge = edgeOf(at, days);
+      const keep = new Set(held);
+      for (const { id } of await rows<{ id: string | null }>(db, IN_PLAY, [edge])) {
+        if (id) keep.add(id);
+      }
+      const done: Expired = { cleared: 0, kept: 0, egress: 0 };
+      let cursor = "";
+      while (!signal?.aborted) {
+        const ids = (await rows<{ id: string }>(
+          db,
+          `SELECT id FROM events
+            WHERE id > $1::text AND timestamp < $2::text AND created_at < $2::text
+              AND status ->> 'expired_at' IS NULL
+            ORDER BY id LIMIT $3::integer`,
+          [cursor, edge, RETENTION_BATCH],
+        )).map((r) => r.id);
+        if (ids.length === 0) break;
+        cursor = ids.at(-1)!;
+        const gone = ids.filter((id) => !keep.has(id));
+        const cleared = gone.length === 0 ? 0 : await serial(async (tx) => {
+          // no `updated_at`: forgetting is no lifecycle move, and the update stream carries none
+          const out = (await rows<{ id: string }>(
+            tx,
+            `UPDATE events SET
+               text   = NULL,
+               parts  = CASE WHEN type <> 'message' AND parts -> 0 ->> 'type' = 'data'
+                             THEN jsonb_build_array(jsonb_build_object('type', 'data',
+                                    'kind', parts -> 0 -> 'kind', 'data', '{}'::jsonb))
+                             ELSE '[]'::jsonb END,
+               extra  = nullif(extra - $3::text[], '{}'::jsonb),
+               status = json_patch(coalesce(status, '{}'::jsonb),
+                                   jsonb_build_object('expired_at', $1::text))
+             WHERE id IN (SELECT jsonb_array_elements_text($2::jsonb))
+               AND status ->> 'expired_at' IS NULL
+               AND (status ->> 'state') IS DISTINCT FROM 'queued'
+             RETURNING id`,
+            [at, JSON.stringify(gone), [...CONTENT_EXTRA]],
+          )).map((r) => r.id);
+          if (out.length > 0) {
+            await count(
+              tx,
+              "DELETE FROM refs WHERE event_id IN (SELECT jsonb_array_elements_text($1::jsonb))",
+              [JSON.stringify(out)],
+            );
+          }
+          return out.length;
+        });
+        done.cleared += cleared;
+        done.kept += ids.length - cleared;
+        if (ids.length < RETENTION_BATCH) break;
+        await pause();
+      }
+      while (!signal?.aborted) {
+        const n = await count(
+          db,
+          `DELETE FROM egress WHERE ctid IN
+             (SELECT ctid FROM egress WHERE created_at < $1::text LIMIT $2::integer)`,
+          [edge, RETENTION_BATCH],
+        );
+        done.egress += n;
+        if (n < RETENTION_BATCH) break;
+        await pause();
+      }
+      return done;
     },
   };
 }

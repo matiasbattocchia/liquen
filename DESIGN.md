@@ -748,6 +748,7 @@ one peripheral for both.
                     // and gone when they stop (WhatsApp's chat states)
     deleted_at?     // a revoke stamps, never removes — content stays auditable
     attempts? · error? · error_code?   // the re-offer count; the last failure's text and class
+    expired_at?     // the log's retention cleared the row's content (§9): who, where and when stand
   }
 }
 ```
@@ -1890,7 +1891,8 @@ the database's: `object_readable(uri)` is the agent's history law over `refs`, a
 the database keeps Supabase's bucket index, the policy on `storage.objects` asks it.
 References keep an object: main sweeps the store hourly (`collect`) and lets go of what no
 event references once it is a day old, the wait an upload is given for the message it
-rides in to land.
+rides in to land. A row the log's retention expires (§9) drops its references, so the
+bytes only expired rows named go at the next sweep.
 
 A `FilePart` renders as its kind's element — `<image name path/>`, `<audio/>`, `<document/>` — the durable
 handle (kept: its `storage://` uri; local: the plain path, re-viewable via `aread`/bash;
@@ -3387,6 +3389,7 @@ resolution of anything that reads the log, and **what the agent sees is ordered 
 | retry / echo / edits (ONE mechanism) | the `external_id` upsert-merge above: a retried delivery, an edit, and our own dispatched artifact looping back all MERGE into the row | same, engine-native |
 | delivery bookkeeping | `setDelivery(id, {external_id?, status})` — an UPDATE; backfills the echo key after dispatch; reaches the update stream, wakes no mind | same + `AFTER INSERT`-only trigger for minds |
 | the dispatch sweeper (§5) | one UPDATE on the tick (`store/sweep.ts`): transiently `failed` → `queued`, the backoff ladder in the WHERE, an expression index on `state` | the same statement under pg_cron |
+| retention (`system.retentionDays`) | main's daily pass (`store/retention.ts`): the content of rows past it cleared in batches, under `secure_delete`, the WAL truncated after | the same UPDATEs; the old tuples are dead and left to vacuum |
 | privacy (`scoped(log, policy)`, §6) | the policy bakes into the port: reads filter BEFORE the window limit, writes are checked before landing (`WITH CHECK`), each agent's subscription delivers only its view | RLS (`USING`/`WITH CHECK`) + the agent's own credential — the wrapper vanishes |
 | Stream | in-process EventEmitter → SSE | Supabase Realtime |
 | the turn lease (§2) | a `locks` row **in the same DB** — `INSERT … ON CONFLICT DO NOTHING` to take, one atomic `UPDATE … WHERE seen <= cutoff` to steal a dead holder's, `DELETE` to release | the same row; a turn's last publish reads it `FOR UPDATE`, so a steal waits for the release |
@@ -3415,6 +3418,33 @@ resolution of anything that reads the log, and **what the agent sees is ordered 
   permissions (below), no dedicated write tool and no port mediation.
 - Producers and dispatchers are **separate processes sharing `log.db`**; concurrent publishes
   serialize on SQLite's WAL lock — no central writer, no funnel.
+- **The log forgets what was said, when the org says so** (`system.retentionDays`, null
+  by default: it keeps everything). What a log does not hold cannot leak, so past the
+  retention a row keeps its skeleton — id, `external_id`, type, service, addresses, names,
+  sender, stamps, `payload`, `status` — and loses its content: `text`, `parts` (a message's
+  `[]`, any other row's first part a frame with nothing in it, so a reader of the row's type
+  still finds the part it indexes) and the `extra` keys that are words (`sender_about`,
+  `reminder`, `paths`, `unreadable`, `raw`). The row is stamped `status.expired_at`, so a
+  line reads `expired` in a search page rather than as one that said nothing, and a
+  redelivery of it merges into the row (the `external_id` dedups it, nobody wakes) and
+  brings back none of its words. Expiry needs both the event time and the landing past the
+  retention, so an import of old history stays whole as long as anything just received.
+  Its `refs` go with it, so a kept object only expired rows name is let go by the hourly
+  sweep (§8), and one a live row names stays. Never cleared, however old: what a window is
+  built from — in each session's own room the newest checkpoint and every row after what it
+  covers, and every row a running session's window and `<before>` read (`builtFrom`,
+  read by main) — and what is still in play: a send still offered or that the ladder
+  offers again, and its call; an open ask and its call; an allowed call still owed its
+  outcome, and its ruling; a call answered async with no final word; a calendar event
+  still to come. `usage`, the vault, the docs and the configuration are not the log's
+  words and are never touched; the egress proxy's requests as old are deleted. main runs
+  the pass at its clock's first beat and daily after, reading the knob at each pass (a
+  reload applies from the next one), under a `retention` lease so two processes never
+  pass at once, and says each pass in the run log in counts. It goes in batches of a few
+  hundred rows, a transaction each, so no writer waits on it long. On SQLite it runs with
+  `secure_delete` on, so the freed bytes are zeroed in the file, and ends with a
+  truncating WAL checkpoint; on Postgres the same UPDATEs leave dead tuples, and their
+  bytes are gone once vacuum reclaims them.
 - **One opener** (`src/store/mod.ts`): every process of an org — main, the scheduler, each
   connector, the doors — reaches the log, the vault and the docs through `openStore(root)`,
   which reads the catalog's `deployment.database` and `deployment.docs` and answers the store they
@@ -3987,7 +4017,8 @@ What the system learns at runtime — grants, discovered handles, verdicts — i
 store too. Every other knob is funneled to the deepest function that needs it (main → xi →
 nu → mu). The catalog's sections are split by AUDIENCE — `system`
 (machinery tuning, every deployment works on the defaults: bashWaitMs · debounceMs ·
-prices), `deployment` (where the org's parts live: database —
+prices · retentionDays, how long the log keeps what was said, null for ever),
+`deployment` (where the org's parts live: database —
 sqlite is SQLite in `data/log`, a Postgres URL is a schema of that database, its password in
 `PGPASSWORD` · docs — filesystem, or database, the table of that database, either engine ·
 sandbox — this machine bare or in bubbles,
