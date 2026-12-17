@@ -77,6 +77,7 @@ import { RUNNING, SHIPPED } from "./connect/shipped.ts";
 import { helpFlag } from "./connect/help.ts";
 import { serveSocket } from "./connect/serve.ts";
 import { openRunLog, RUN_LOG, type RunLog, sayConsole } from "./runlog.ts";
+import { runDir } from "./run.ts";
 import { running } from "./package.ts";
 
 export const USAGE = `usage: liquen start [-D | --detach] [--dir <org>]
@@ -146,8 +147,7 @@ export function failing(line: string, under: boolean): boolean {
  *  instant would refuse. */
 export async function detach(root: string): Promise<void> {
   const log = `${root}/data/${RUN_LOG}`;
-  const pidFile = `${root}/data/run/${SUPERVISOR}.pid`;
-  await Deno.mkdir(`${root}/data/run`, { recursive: true });
+  const pidFile = `${runDir(`${root}/data`)}/${SUPERVISOR}.pid`;
   const from = await Deno.stat(log).then((s) => s.size, () => 0);
   const child = new Deno.Command(Deno.execPath(), {
     args: ["run", "-A", import.meta.url],

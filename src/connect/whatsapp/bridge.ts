@@ -23,6 +23,7 @@ import { findRoot, orgFlag } from "../../config.ts";
 import { API_TIMEOUT_MS, said, timedFetch, withTimeout } from "../http.ts";
 import { whatsappConfig } from "./config.ts";
 import { BRIDGE_RELEASE, bridgeBinary } from "./release.ts";
+import { runDir } from "../../run.ts";
 
 /** The socket the bridge liquen runs answers on, under the org's `data/run/`. The dots
  *  keep it out of the edge's grammar: the edge forwards nothing here. */
@@ -147,7 +148,7 @@ export async function runBridge(): Promise<() => Promise<void>> {
   const binary = await bridgeBinary();
   const dir = `${root}/data`;
   await Deno.mkdir(`${dir}/whatsapp`, { recursive: true });
-  await Deno.mkdir(`${dir}/run`, { recursive: true });
+  runDir(dir);
 
   const path = bridgeSocket(dir);
   const child = new Deno.Command(binary, {

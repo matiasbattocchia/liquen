@@ -4172,6 +4172,13 @@ loudly, the same law as an unknown config key.
   file is bounded as a job's output is (`halve`, src/hole.ts): past `RUN_LOG_CAP` on disk,
   a hole is punched up to the newer half's first line, so the offsets stay and a `tail -f`
   reads on.
+- **`data/run/` is the harness's own.** The roles' locks, the sockets the org's processes
+  speak on, the owed replays and the run log, which carries every agent's proxied request
+  paths and the dispatch lines, sit in a folder of mode 0700, the run log 0600 (src/run.ts):
+  whichever process makes the folder first makes it so, and the first to open an older
+  org's narrows what it finds. No agent needs it: a door lives in the agent's own folder
+  and the egress proxy is a TCP port. The consequence is the operator's: whoever runs a
+  `liquen` command on an org is the user the org runs as, root where root runs it.
 - **One port, and the connectors listen where they live.** The org binds one port,
   `edge.port`, and nothing else: every connector serves its ingest on a Unix socket under
   the org's own folder, `data/run/ingest/<service>.sock`, and main serves a sign-in door on

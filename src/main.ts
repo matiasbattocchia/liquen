@@ -89,6 +89,7 @@ import { createGrantBroker } from "./proxy/grants.ts";
 import { entry } from "./entry.ts";
 import { claim, MAIN } from "./stop.ts";
 import { openRunLog, sayConsole } from "./runlog.ts";
+import { runDir } from "./run.ts";
 import { createMirror } from "./connect/mirror.ts";
 import { createPresence } from "./connect/presence.ts";
 import { createTranscriber } from "./processors.ts";
@@ -200,6 +201,7 @@ export async function start(
   // workspace, doc pull paths) must survive a cwd change — the data root is a relative path
   await Deno.mkdir(config.dir, { recursive: true });
   const dir = await Deno.realPath(config.dir);
+  runDir(dir); // its sockets, its owed replays: the harness's alone (run.ts)
   // the store is where the file's `deployment` says (§9); a process with no root (tests)
   // runs on the local engine under its data root
   const declared = config.root ? await readFile(config.root) : parseDeclared("", dir);

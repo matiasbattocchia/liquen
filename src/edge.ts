@@ -50,6 +50,7 @@ import { findRoot, type OrgConfig, orgFlag, SERVICE_NAME } from "./config.ts";
 import { readConfig } from "./org.ts";
 import { entry } from "./entry.ts";
 import { connectorsOf } from "./connect/shipped.ts";
+import { runDir } from "./run.ts";
 
 /** This machine's edge, as a dialer on this host reaches it. */
 export function localBase(port: number): string {
@@ -210,6 +211,7 @@ const REFUSED_KEPT = 256;
 export async function keepLegs(root: string, say: Say = toLog): Promise<() => void> {
   // each folder by its real path, the one the watch's events are spelled in
   const dirs: string[] = [];
+  runDir(`${root}/data`);
   for (const leg of LEGS) {
     await Deno.mkdir(legDir(root, leg), { recursive: true });
     dirs.push(await Deno.realPath(legDir(root, leg)));

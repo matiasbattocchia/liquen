@@ -31,6 +31,7 @@ import type { ContactPort, RoomsPort } from "../../xi.ts";
 import { DispatchError } from "../errors.ts";
 import { API_TIMEOUT_MS } from "../http.ts";
 import { serveSocket } from "../serve.ts";
+import { runDir } from "../../run.ts";
 import { type Down, noSession } from "./accounts.ts";
 import { kindOf } from "./ingest.ts";
 import type { TgPeer, TgWire } from "./wire.ts";
@@ -178,6 +179,7 @@ export async function servePort(
   end?: (account: string) => Promise<boolean>,
   downOf?: (connection: string) => Promise<Down | undefined>,
 ): Promise<() => Promise<void>> {
+  runDir(dir);
   const path = portSocket(dir);
   const server = await serveSocket(path, createPortHandler(wireOf, end, downOf));
   await Deno.chmod(path, 0o600);

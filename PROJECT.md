@@ -7962,6 +7962,15 @@ checkpoints again keeps its own room's words past the retention. A series whose 
 ended (`UNTIL`) is held as a series still to come. A paused agent's `<before>` lines and
 `re` referents are not held, and read `expired` when it comes back.
 
+### Every agent's user could read the run log (2026-12-17) — FIXED
+
+On the production pods liquen runs as root and each agent's shell as its own user, and
+`data/run/liquen.log` was 644 in a 755 folder: any agent could read every agent's proxied
+request paths and the dispatch lines. `data/run/` is now 0700 and the run log 0600
+(`run.ts`), whichever process makes the folder first, and the first open narrows what an
+older org has. Nothing an agent runs needs the folder. An operator runs `liquen` commands
+as the org's user.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

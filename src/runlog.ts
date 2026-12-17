@@ -15,9 +15,10 @@
 
 import { halve } from "./hole.ts";
 import { SUPERVISOR } from "./stop.ts";
+import { narrow, RUN, RUN_LOG_MODE, runDir } from "./run.ts";
 
-/** The run log, under the data root. */
-export const RUN_LOG = "run/liquen.log";
+/** The run log, under the data root: its owner's alone (`run.ts`). */
+export const RUN_LOG = `${RUN}/liquen.log`;
 
 /** What the run log may hold on disk before its older half is given back. */
 export const RUN_LOG_CAP = 16 * 1024 * 1024;
@@ -52,8 +53,9 @@ export interface RunLog {
  *  there too. */
 export function openRunLog(dir: string, terminal: boolean): RunLog {
   const path = `${dir}/${RUN_LOG}`;
-  Deno.mkdirSync(`${dir}/run`, { recursive: true });
-  const file = Deno.openSync(path, { append: true, create: true });
+  runDir(dir);
+  const file = Deno.openSync(path, { append: true, create: true, mode: RUN_LOG_MODE });
+  narrow(path, RUN_LOG_MODE);
   const painted = {
     out: terminal && !Deno.noColor && Deno.stdout.isTerminal(),
     err: terminal && !Deno.noColor && Deno.stderr.isTerminal(),

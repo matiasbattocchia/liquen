@@ -30,7 +30,7 @@ import { updateDraft } from "../late.ts";
 import { disabled } from "../config.ts";
 import { socketOf } from "../edge.ts";
 import { MIND } from "../session.ts";
-import { serveSocket } from "./serve.ts";
+import { serveLeg } from "./serve.ts";
 import { selfRefused } from "./self.ts";
 import { type TokenArgs, tokenKey } from "./token/grant.ts";
 
@@ -279,7 +279,7 @@ export function createSignIns(
     let door = doors.get(service);
     if (!door) {
       const flow = flows[service];
-      door = serveSocket(socketOf(ctx.root, service, "oauth"), flow.link!.handler(ctx, gate));
+      door = serveLeg(ctx.root, service, "oauth", flow.link!.handler(ctx, gate));
       doors.set(service, door);
       door.catch(() => doors.delete(service));
     }

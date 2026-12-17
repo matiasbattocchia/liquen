@@ -11,6 +11,7 @@
  */
 
 import { type Leg, socketOf } from "../edge.ts";
+import { runDir } from "../run.ts";
 
 /** Whether something answers on the socket. */
 export async function socketUp(path: string): Promise<boolean> {
@@ -62,13 +63,14 @@ export async function serveSocket(
   return Deno.serve({ path, onListen: () => {} }, handler);
 }
 
-/** Serve a service's leg at its socket. */
+/** Serve a service's leg at its socket, in the org's `run/`, the harness's own. */
 export function serveLeg(
   root: string,
   service: string,
   leg: Leg,
   handler: (req: Request) => Response | Promise<Response>,
 ): Promise<Deno.HttpServer<Deno.UnixAddr>> {
+  runDir(`${root}/data`);
   return serveSocket(socketOf(root, service, leg), handler);
 }
 

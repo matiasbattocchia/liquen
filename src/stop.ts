@@ -37,9 +37,9 @@
 import { findRoot, orgFlag, STOP_TIMEOUT_MS } from "./config.ts";
 import { entry } from "./entry.ts";
 import { helpFlag } from "./connect/help.ts";
+import { RUN, runDir } from "./run.ts";
 
-/** Where the locks live, under the org's data root, and what names one. */
-const RUN = "run";
+/** What names a lock, in the org's `run/`. */
 const SUFFIX = ".pid";
 
 /** The supervisor: `liquen start` itself, the only role with children. */
@@ -68,7 +68,7 @@ function named(file: Deno.FsFile): number | null {
  *  is deliberately never closed: the lock ends when the process does, and that is precisely
  *  the fact a stop reads. */
 export function claim(dir: string, role: string): { held: Deno.FsFile } | { taken: number | null } {
-  Deno.mkdirSync(`${dir}/${RUN}`, { recursive: true });
+  runDir(dir);
   const file = Deno.openSync(`${dir}/${RUN}/${role}${SUFFIX}`, {
     read: true,
     write: true,
