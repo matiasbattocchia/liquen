@@ -20,12 +20,12 @@
  * the origin.
  *
  * The proxy terminates the tunnel's TLS with a leaf it mints for the dialed host (ca.ts),
- * reads the plaintext request, and — wherever a header value carries `sentinel-<VAR>` —
- * substitutes the real access token of the grant that agent is fronted under that
- * variable (`grantFor`), which the broker fetches from the vault (grants.ts). Then it
- * re-originates to the true host over real TLS and streams the answer back. User space never
- * holds a valid credential; the credential meets the request only here, at the last hop
- * before the origin.
+ * reads the plaintext request, and — wherever a header value carries `sentinel-<VAR>`, an
+ * `Authorization: Basic` value read decoded, as git sends a credential — substitutes the
+ * real access token of the grant that agent is fronted under that variable (`grantFor`),
+ * which the broker fetches from the vault (grants.ts). Then it re-originates to the true
+ * host over real TLS and streams the answer back. User space never holds a valid
+ * credential; the credential meets the request only here, at the last hop before the origin.
  *
  * A tunnel is decrypted where it arrives: the proxy answers the CONNECT, runs TLS
  * server-side on the tunnel's own socket with the dialed host's leaf, and hands the
@@ -92,9 +92,28 @@ export const sentinelOf = (name: string): string => `${SENTINEL}${name}`;
 // the placeholder itself is the marker, wherever it rides: `Bearer sentinel-GH_TOKEN`, gh's
 // `token sentinel-GH_TOKEN`, an `x-api-key: sentinel-API_KEY` — the swap is a SUBSTITUTION
 // over every header value, preserving whatever surrounds it, so a new tool needs no proxy
-// change. (A placeholder a tool base64s or signs over can't be substituted — such schemes
-// belong broker-side.)
+// change. `Authorization: Basic` is an encoding, not a signature: its `user:password` is
+// read decoded (`basicOf`), so git's `x-access-token:sentinel-GH_TOKEN` swaps in either
+// half and is encoded again. A placeholder a tool signs over (SigV4) can't be substituted —
+// such schemes belong broker-side.
 const SENTINEL_RE = /sentinel-([A-Za-z_][A-Za-z0-9_]*)/g;
+
+/** The `user:password` an `Authorization: Basic` value carries, as the bytes it decodes to
+ *  (one char per byte); null for any other header, any other scheme, or base64 that does not
+ *  decode — such a value rides as it came. */
+function basicOf(key: string, value: string): string | null {
+  if (key.toLowerCase() !== "authorization") return null;
+  const m = value.match(/^\s*Basic\s+([A-Za-z0-9+/]+=*)\s*$/i);
+  if (!m) return null;
+  try {
+    return atob(m[1]);
+  } catch {
+    return null;
+  }
+}
+
+/** `text`, its UTF-8 bytes one char each: what `btoa` encodes. */
+const bytesOf = (text: string): string => String.fromCharCode(...new TextEncoder().encode(text));
 
 /** The challenge a connection without the agent's credentials is answered with, and why. */
 const CHALLENGE = 'Basic realm="liquen"';
@@ -164,9 +183,11 @@ export async function proxyRequest(
 
   let swapped = false;
   // every placeholder in the request, resolved once — a token per variable, refused as a
-  // whole if any can't be honored for this agent toward THIS host
+  // whole if any can't be honored for this agent toward THIS host. A Basic credential is
+  // read decoded; base64 never spells the placeholder
   const real = new Map<string, string>();
-  const carried = [...headers].some(([, v]) => v.search(SENTINEL_RE) !== -1);
+  const read = [...headers].map(([k, v]) => basicOf(k, v) ?? v);
+  const carried = read.some((v) => v.search(SENTINEL_RE) !== -1);
   if (carried && url.protocol === "http:" && !(deps.plain?.(host) ?? false)) {
     audit({ method: req.method, host, path: url.pathname, status: 403, agentId, swapped: false });
     return new Response(
@@ -175,7 +196,7 @@ export async function proxyRequest(
       { status: 403 },
     );
   }
-  for (const [, v] of headers) {
+  for (const v of read) {
     for (const { 0: placeholder, 1: name } of v.matchAll(SENTINEL_RE)) {
       if (real.has(placeholder)) continue;
       const grant = await deps.grantFor(agentId, name);
@@ -204,7 +225,13 @@ export async function proxyRequest(
   }
   if (real.size) {
     for (const [k, v] of [...headers]) {
-      headers.set(k, v.replace(SENTINEL_RE, (p) => real.get(p) ?? p));
+      const basic = basicOf(k, v);
+      if (basic === null) headers.set(k, v.replace(SENTINEL_RE, (p) => real.get(p) ?? p));
+      else if (basic.search(SENTINEL_RE) !== -1) {
+        // the decoded credential holds bytes, so the token goes in as its UTF-8 bytes
+        const swappedIn = basic.replace(SENTINEL_RE, (p) => bytesOf(real.get(p) ?? p));
+        headers.set(k, `Basic ${btoa(swappedIn)}`);
+      }
     }
     swapped = true;
   }

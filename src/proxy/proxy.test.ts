@@ -829,3 +829,131 @@ Deno.test("proxyRequest: two grants on one host stay apart by the variable the a
   await send("ORG_MAIL");
   assertEquals(sent, ["Bearer ya29.ANA", "Bearer ya29.ORG"]);
 });
+
+/** A git request toward `host` carrying `user:password` as Basic, through the proxy's core;
+ *  what the origin received, decoded, and what the client was answered. */
+async function basic(
+  host: string,
+  userPass: string,
+  over: Partial<ProxyDeps> = {},
+): Promise<{ status: number; body: string; sent: string | null; dialed: number }> {
+  let sent: string | null = null;
+  let dialed = 0;
+  const res = await ask(
+    host,
+    new Request(`https://${host}/o/private.git/info/refs?service=git-upload-pack`, {
+      headers: { authorization: `Basic ${btoa(userPass)}`, "proxy-authorization": AUTH },
+    }),
+    {
+      ca: null as never,
+      caller,
+      grantFor,
+      broker: fakeBroker(),
+      audit: () => {},
+      originFetch: (input, init) => {
+        dialed++;
+        const h = headersOf(input, init);
+        assertEquals(h.get("proxy-authorization"), null); // the nonce is the proxy's alone
+        sent = h.get("authorization");
+        return Promise.resolve(new Response("refs"));
+      },
+      ...over,
+    },
+  );
+  return { status: res.status, body: await res.text(), sent, dialed };
+}
+
+Deno.test("proxyRequest: a Basic credential is read decoded — git's placeholder swaps and is encoded again", async () => {
+  const seen: EgressAudit[] = [];
+  const got = await basic("github.com", "x-access-token:sentinel-X", {
+    audit: (a) => seen.push(a),
+  });
+  assertEquals(got.status, 200);
+  assertEquals(got.sent, `Basic ${btoa("x-access-token:ya29.REAL")}`);
+  assertEquals(seen.map((a) => [a.host, a.swapped]), [["github.com", true]]);
+});
+
+Deno.test("proxyRequest: a placeholder in either half of a Basic credential swaps, each its own grant's", async () => {
+  const tokens: Record<string, string> = { "k:user": "USER-TOKEN", "k:pass": "PASS-TOKEN" };
+  const got = await basic("github.com", "sentinel-U:sentinel-X", {
+    grantFor: (_agentId, name) =>
+      Promise.resolve(
+        name === "U"
+          ? { credentialKey: "k:user" }
+          : name === "X"
+          ? { credentialKey: "k:pass" }
+          : null,
+      ),
+    broker: {
+      issue: (key) => `h:${key}`,
+      accessTokenFor: (h) => Promise.resolve(tokens[h.slice(2)] ?? null),
+    },
+  });
+  assertEquals(got.sent, `Basic ${btoa("USER-TOKEN:PASS-TOKEN")}`);
+});
+
+Deno.test("proxyRequest: a Basic placeholder the agent is not fronted answers 401 and never leaves", async () => {
+  const got = await basic("github.com", "x-access-token:sentinel-GH_TOKEN");
+  assertEquals([got.status, got.body], [401, "liquen proxy: GH_TOKEN is no grant of ana's\n"]);
+  assertEquals(got.dialed, 0);
+});
+
+Deno.test("proxyRequest: a Basic placeholder aimed outside its grant's hosts answers 401 and never leaves", async () => {
+  const asked: (string | undefined)[] = [];
+  const got = await basic("echo.example", "x-access-token:sentinel-X", {
+    broker: fakeBroker({
+      accessTokenFor: (_h, host) => {
+        asked.push(host);
+        return Promise.resolve(host === "github.com" ? "ya29.REAL" : null);
+      },
+    }),
+  });
+  assertEquals(got.status, 401);
+  assertEquals(asked, ["echo.example"]);
+  assertEquals(got.dialed, 0);
+});
+
+Deno.test("proxyRequest: a Basic value that does not decode, or holds no placeholder, rides as it came", async () => {
+  for (const value of ["Basic a", "Basic %%%", "Basic   ", `Basic ${btoa("ana:secret")}`]) {
+    let sent: string | null = null;
+    let swapped: boolean | undefined;
+    const res = await ask(
+      "github.com",
+      new Request("https://github.com/o/r.git/info/refs", { headers: { authorization: value } }),
+      {
+        ca: null as never,
+        caller,
+        grantFor,
+        broker: fakeBroker(),
+        audit: (a) => swapped = a.swapped,
+        originFetch: (input, init) => {
+          sent = headersOf(input, init).get("authorization");
+          return Promise.resolve(new Response("ok"));
+        },
+      },
+    );
+    assertEquals([res.status, sent, swapped], [200, value.trim(), false], value);
+  }
+});
+
+Deno.test("proxyRequest: a Basic placeholder is held to the plain-HTTP rule like any other", async () => {
+  let dialed = 0;
+  const res = await ask(
+    "github.com",
+    new Request("http://github.com/o/r.git/info/refs", {
+      headers: { authorization: `Basic ${btoa("x-access-token:sentinel-X")}` },
+    }),
+    {
+      ca: null as never,
+      caller,
+      grantFor,
+      broker: fakeBroker(),
+      audit: () => {},
+      originFetch: () => {
+        dialed++;
+        return Promise.resolve(new Response("ok"));
+      },
+    },
+  );
+  assertEquals([res.status, dialed], [403, 0]);
+});

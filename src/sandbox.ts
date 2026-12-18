@@ -148,11 +148,10 @@ export async function openLocalSandbox(
           return v === undefined ? [] : [[name, v]];
         }),
       );
-    const userEnv = async () => ({
-      ...exported(),
-      ...(await proxy.env(agentId)),
-      ...orgEnv(locale?.(), timezone?.()),
-    });
+    const userEnv = async () => {
+      const { vars, git } = await proxy.env(agentId);
+      return withGitConfig({ ...exported(), ...vars, ...orgEnv(locale?.(), timezone?.()) }, git);
+    };
     const bubbled = bubble ? () => openBubble({ dir, agentId, mounts }) : undefined;
     grounds.set(agentId, await installExecGround(dir, agentId, userEnv, bashWaitMs, bubbled));
   };
@@ -353,12 +352,47 @@ export function openCloudflareSandbox(
  *  `frontedFor` — the agent's own, else the org's, never a peer's. The proxy URL names the
  *  agent by a nonce of its own, so the agent and the variable pick exactly one grant, and
  *  every audit line's agent is the caller. Node's `fetch` reads the proxy settings only
- *  under `NODE_USE_ENV_PROXY`, so the shells carry it. */
+ *  under `NODE_USE_ENV_PROXY`, so the shells carry it. git asks for a credential only once
+ *  challenged, and asks a helper, never the environment: an agent fronted a grant for a
+ *  git host (`GIT_HOSTS`) is issued a helper for that host in git's own config list, and
+ *  the helper answers with the placeholder, which the proxy reads out of git's Basic
+ *  header like any other. */
 interface ProxyHandle {
-  env: (agentId: string) => Promise<Record<string, string>>;
+  /** What an agent's shells are issued: the variables, and the entries of git's config
+   *  list (`withGitConfig`). */
+  env: (agentId: string) => Promise<{ vars: Record<string, string>; git: [string, string][] }>;
   /** An agent's nonce, gone: nothing it left running reaches the proxy as it. */
   forget(agentId: string): Promise<void>;
   close(): Promise<void>;
+}
+
+/** The git hosts a grant can answer for, each by the variable a grant for it is fronted
+ *  under and the user the host takes a token as. */
+const GIT_HOSTS = [{ host: "github.com", env: "GH_TOKEN", username: "x-access-token" }];
+
+/** A git credential helper: it answers `get` with `username` and whatever `$<name>` holds
+ *  as git runs it (the placeholder), and stores and erases nothing. */
+const gitHelper = (username: string, name: string): string =>
+  `!f() { if [ "$1" = get ]; then printf 'username=${username}\\npassword=%s\\n' "$${name}"; fi; }; f`;
+
+/** `env` with `entries` added to git's config list — `GIT_CONFIG_COUNT` pairs of
+ *  `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`, which git reads after every config file
+ *  — after the ones `env` already carries (an agent's `export` may hand it some), so a list
+ *  of its own keeps its entries, and an empty `credential.helper` in any file, which clears
+ *  the helpers read before it, comes before these. A count git would refuse is left as it
+ *  is, for git to say. */
+export function withGitConfig(
+  env: Record<string, string>,
+  entries: [string, string][],
+): Record<string, string> {
+  const n = Number(env.GIT_CONFIG_COUNT ?? 0);
+  if (!entries.length || !Number.isInteger(n) || n < 0) return env;
+  const out: Record<string, string> = { ...env, GIT_CONFIG_COUNT: String(n + entries.length) };
+  entries.forEach(([key, value], i) => {
+    out[`GIT_CONFIG_KEY_${n + i}`] = key;
+    out[`GIT_CONFIG_VALUE_${n + i}`] = value;
+  });
+  return out;
 }
 
 // where a Linux system keeps its CA bundle, by distribution; the first that exists is it
@@ -490,7 +524,9 @@ async function installProxy(dir: string, store: Store): Promise<ProxyHandle> {
   const bundle = await writeTrustBundle(dir, proxy.caPath);
   const base: Record<string, string> = {
     NODE_USE_ENV_PROXY: "1", // node's own fetch and http read the proxy settings
-    SSL_CERT_FILE: bundle, // OpenSSL-based tools: curl, git, wget, Go
+    SSL_CERT_FILE: bundle, // OpenSSL-based tools: curl, wget, Go
+    // git: its libcurl is built with a CA path of its own and never reads SSL_CERT_FILE
+    GIT_SSL_CAINFO: bundle,
     REQUESTS_CA_BUNDLE: bundle, // python requests, and pip through it
     PIP_CERT: bundle,
     NODE_EXTRA_CA_CERTS: proxy.caPath, // node adds to its own roots — the CA alone suffices
@@ -517,12 +553,20 @@ async function installProxy(dir: string, store: Store): Promise<ProxyHandle> {
       };
       const mine = frontedFor(fronted, agentId);
       for (const r of mine) env[r.extra!.env as string] = sentinelOf(r.extra!.env as string);
+      // a helper only where the agent's grant can be spent: a placeholder under the host's
+      // variable, its hosts admitting that host. Elsewhere git asks no helper of ours, and
+      // a repo it may read unasked (a public one) is read the same either way
+      const git = GIT_HOSTS.flatMap(({ host, env: name, username }): [string, string][] =>
+        mine.some((r) => r.extra!.env === name && hostAllowed(r.extra!.hosts, host))
+          ? [[`credential.https://${host}.helper`, gitHelper(username, name)]]
+          : []
+      );
       const keys = mine.map((r) => r.key).join(", ");
       if (keys !== (said.get(agentId) ?? "")) {
         console.error(`[proxy] ${agentId} fronted: ${keys || "nothing"}`);
       }
       said.set(agentId, keys);
-      return env;
+      return { vars: env, git };
     },
     async forget(agentId) {
       said.delete(agentId);

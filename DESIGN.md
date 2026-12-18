@@ -3657,8 +3657,9 @@ true for exec (kernel handles it), false for control (only harness/human authori
      under `data/system/`: nothing trusts it but the children we hand it to, so
      it is plumbing that makes a tool accept our proxy, not a credential. The file is
      handed under every name the common clients read a bundle by (`SSL_CERT_FILE`,
-     `REQUESTS_CA_BUNDLE`, `PIP_CERT`; `NODE_EXTRA_CA_CERTS` and `DENO_CERT` get the CA
-     alone, each runtime adding it to its own roots) + a placeholder naming its
+     `GIT_SSL_CAINFO` — git's libcurl is built with a CA path of its own and never reads
+     `SSL_CERT_FILE` — `REQUESTS_CA_BUNDLE`, `PIP_CERT`; `NODE_EXTRA_CA_CERTS` and
+     `DENO_CERT` get the CA alone, each runtime adding it to its own roots) + a placeholder naming its
      variable (`GH_TOKEN=sentinel-GH_TOKEN`). **The proxy knows the agent from the
      connection**: each agent's shells are handed `http://<agent>:<nonce>@127.0.0.1:<port>`,
      which the common clients send as `Proxy-Authorization` on a CONNECT and on each plain
@@ -3692,9 +3693,11 @@ true for exec (kernel handles it), false for control (only harness/human authori
      tunnel terminates. A grant may also declare paths (`extra.paths`): the token is then
      spent only on requests under them, by whole segments, so one key that opens every
      tenant of an API can be held to one tenant's `/organization/<id>/`; a path the origin
-     could read as another (a dot segment, an escaped separator) is refused, not read. The sandbox never holds token material, binary-agnostic (git included): the
+     could read as another (a dot segment, an escaped separator) is refused, not read. The sandbox never holds token material, binary-agnostic: the
      swap is a substitution over header values (the placeholder is the marker, not any
-     particular header), so a new tool costs no proxy change — its connect door declares
+     particular header; an `Authorization: Basic` value is read decoded and encoded again,
+     since Basic is an encoding — a scheme that signs over the token, SigV4, stays
+     broker-side), so a new tool costs no proxy change — its connect door declares
      the placeholder's env var and the grant's hosts on the vault row (`extra.env`,
      `extra.hosts`; for a service with no connector, the shipped `token` door writes the
      row from a paste — the tool column of the §4 grid, one row and nothing else), main
@@ -3703,7 +3706,20 @@ true for exec (kernel handles it), false for control (only harness/human authori
      the org's, never a peer's (`frontedFor`), and the audit's agent is the connection's
      — and the swap refuses any dial outside the declaration (so a placeholder can't be
      aimed at an echo endpoint to read the token back). A host in the declaration may carry a port, which then binds that port alone,
-     so a grant can name a local service (`localhost:8080`). The proxy fronts credentials
+     so a grant can name a local service (`localhost:8080`). **git over HTTPS** needs each
+     piece in git's own terms: it trusts the bundle by `GIT_SSL_CAINFO`; it sends a
+     credential only once challenged, takes it only from a credential helper, never from
+     the environment, and sends it as Basic (`x-access-token:<token>`, the one form
+     GitHub's smart HTTP reads); and it speaks to the repo's host, not the API's. So a grant
+     for a git host names that host (the GitHub connector's rows name `github.com` beside
+     the API's), and an agent fronted such a grant is issued a helper for that host in
+     git's config list, after any list its `export` hands it (`GIT_CONFIG_COUNT`, read
+     after every config file, so an empty `credential.helper` in one clears nothing of
+     it), which answers `get` with the placeholder; the proxy reads it out of the Basic
+     header like any other (`GIT_HOSTS`, `sandbox.ts`). The proxy terminates an authority
+     for every agent once any fronted grant names it, so an agent fronted no GitHub grant
+     meets the liquen leaf on `github.com` too, and clones a public repo through the same
+     bundle. The proxy fronts credentials
      and fences nothing: it dials what it is asked, this machine's loopback included, and
      what an agent reaches is its sandbox's to say (bare: everything; a bubble: below; a
      container: its network's policy). A dial that fails says why, as its status line's

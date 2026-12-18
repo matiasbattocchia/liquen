@@ -70,7 +70,7 @@ import {
   createRegistry,
   type Registry,
 } from "./agents.ts";
-import { CREDENTIALS_DDL } from "./credentials.ts";
+import { CREDENTIALS_DDL, GITHUB_RAISE } from "./credentials.ts";
 import { createStanding, RULES_DDL, type Standing } from "./rules.ts";
 import {
   type Connections,
@@ -1164,10 +1164,11 @@ function migrate(db: DatabaseSync) {
   if (v < 16) migrateV16(db);
   if (v < 17) migrateV17(db);
   if (v < 18) migrateV18(db);
+  if (v < 19) migrateV19(db);
 }
 
 /** The version the DDL creates. */
-const VERSION = 18;
+const VERSION = 19;
 
 /** The schema's version: the manifest's word, or the engine's own counter on a store made
  *  before the manifest held it. */
@@ -1240,6 +1241,23 @@ function migrateV18(db: DatabaseSync) {
   } finally {
     db.exec("PRAGMA foreign_keys=ON");
   }
+}
+
+/** v19 — a GitHub grant spends on github.com too, where git's smart HTTP is (§9): its rows
+ *  are raised to the hosts `GITHUB_RAISE` names. A store whose vault was never opened has
+ *  no rows to raise. */
+function migrateV19(db: DatabaseSync) {
+  writing(db, () => {
+    if (columnsOf(db, "credentials").size > 0) {
+      db.prepare(
+        `UPDATE credentials SET extra = json_set(extra, '$.hosts', json(?))
+          WHERE key LIKE 'github:%' AND key NOT LIKE 'github:app:%'
+            AND json_extract(extra, '$.env') = 'GH_TOKEN'
+            AND json_extract(extra, '$.hosts') = ?`,
+      ).run(JSON.stringify(GITHUB_RAISE.to), JSON.stringify(GITHUB_RAISE.from));
+    }
+    setVersion(db, 19);
+  });
 }
 
 /** Whether the `events` table has a column: a store the current DDL created lacks the ones

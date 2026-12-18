@@ -7987,6 +7987,47 @@ which keeps the store's field-by-field merge. An ADC file of type `external_acco
 service account's file are read. A connector started on its own, outside `liquen start`,
 is not seen by `unseal`'s check that the org is stopped.
 
+### git over HTTPS never worked through the proxy (2026-12-18) — FIXED
+
+DESIGN §9 said the sandbox held no token "binary-agnostic (git included)", and `gh` did
+work, but `git clone` of a private GitHub repo from an agent's shell failed three ways at
+once. git's libcurl is built with a CA path of its own and never reads `SSL_CERT_FILE`, so
+on any host the proxy terminated git failed TLS (`unable to get local issuer
+certificate`) where curl and gh accepted the same leaf. The GitHub grant named
+`api.github.com` and `uploads.github.com` only, so `github.com`, where git's smart HTTP
+is, was bridged blind and GitHub got the placeholder. And git sends a credential as Basic
+(`x-access-token:sentinel-GH_TOKEN`, base64'd), the only form GitHub's smart HTTP reads,
+where the swap looked for `sentinel-` in raw header values and base64 never spells it;
+git also takes a credential from a helper alone, and pods have git and no gh to be one.
+
+Now the shells are issued `GIT_SSL_CAINFO`, the same bundle; the GitHub connector's rows
+name `github.com` first, and the store raises the rows it wrote before (`github:` less its
+apps, under `GH_TOKEN`, naming the two API hosts exactly) at the next open, SQLite v19 and
+Postgres v10, leaving a row whose hosts were written any other way (a `token` door's) as it
+was; the proxy reads an `Authorization: Basic` value decoded, swaps either half under the
+same grant rules, and encodes it again; and an agent fronted `GH_TOKEN` with `github.com`
+in its hosts is issued a helper for `https://github.com` in git's config list
+(`GIT_CONFIG_COUNT`, after any list the agent exports), answering `get` with
+`x-access-token` and `$GH_TOKEN`. The CA and the hosts land together: the proxy terminates
+`github.com` for every agent once any row names it, and git without the bundle would fail
+there, public repos included. An end-to-end test in `sandbox.test.ts` runs real git and gh
+in an agent's shell against `git http-backend` behind the real proxy: clone, push,
+submodules, `gh repo clone`, a chunked push, a public clone by an agent with no grant, and a
+host no grant names. It passes too in the turtle-agents pod image, whose Debian git runs on
+libcurl-gnutls (no gh there, so that case is skipped), when the container has an init.
+
+Open: without one it does not. The pods `exec` `liquen start` as PID 1, which reaps no
+orphan, and a `git clone` over HTTP(S) that fails (refused, unauthenticated, unreachable)
+exits leaving a child `git` unreaped: it stays a zombie in the job's group, so the bash
+tool answers "left running" for an end that never comes. An init in the image
+(`tini`) or `shareProcessNamespace` reaps it. Git LFS is untried (its batch API is on `github.com` and asks the same helper; its
+objects come from hosts no grant names, bridged blind). A tool that reads neither bundle
+variable, nor the system roots through OpenSSL (a binary with roots compiled in), now meets
+the liquen leaf on `github.com` as it already did on the API hosts. A store raised to v19 or
+v10 is refused by an older liquen, as every raise is. A `token` row an operator declared
+for GitHub names the hosts given at `liquen connect token`, and needs `github.com` added
+there for git.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones
