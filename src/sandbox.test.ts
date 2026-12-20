@@ -9,6 +9,7 @@ import { storeAt } from "./store/mod.ts";
 import { membersAt } from "./testing.ts";
 import { GRANT_HOSTS } from "./connect/github/connect.ts";
 import { openCA } from "./proxy/ca.ts";
+import { signerAt } from "./exec/bash.ts";
 
 Deno.test("a session's shell is its own and kept: where one stands, its sibling does not", async () => {
   const dir = await Deno.makeTempDir();
@@ -192,6 +193,58 @@ Deno.test("git's config list in the environment is extended, never replaced", ()
   assertEquals(withGitConfig({ PATH: "/bin" }, []), { PATH: "/bin" });
   // a count git would refuse stays as it is, for git to say
   assertEquals(withGitConfig({ GIT_CONFIG_COUNT: "x" }, [["a.b", "c"]]), { GIT_CONFIG_COUNT: "x" });
+});
+
+Deno.test("an agent that signs is issued git's signing list after its own; one whose key cannot be read, none", async () => {
+  const dir = await Deno.makeTempDir();
+  const keys: Record<string, () => Promise<string | null>> = {
+    a1: () => Promise.resolve("ssh-ed25519 AAAAKEY a1@liquen"),
+    a2: () => Promise.resolve(null), // signing off
+    a3: () => Promise.reject(new Error("the vault is closed")),
+  };
+  Deno.env.set("GIT_CONFIG_COUNT", "1");
+  Deno.env.set("GIT_CONFIG_KEY_0", "user.name");
+  Deno.env.set("GIT_CONFIG_VALUE_0", "A One");
+  const sandbox = await openLocalSandbox(dir, {
+    store: storeAt({ engine: "sqlite", dir, docs: "filesystem" }),
+    agents: ["a1", "a2", "a3"],
+    exports: () => ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"],
+    signingKey: (agentId) => keys[agentId](),
+  });
+  try {
+    const list = async (agentId: string) => {
+      const out = await sandbox.forAgent(agentId).session("mind").exec.bash.execute(
+        {
+          command:
+            'for i in $(seq 0 $((GIT_CONFIG_COUNT - 1))); do eval "echo \\$GIT_CONFIG_KEY_$i=\\$GIT_CONFIG_VALUE_$i"; done',
+        },
+        new AbortController().signal,
+      );
+      return (typeof out === "string" ? out : (out as { output: string }).output).trim();
+    };
+    assertEquals(
+      await list("a1"),
+      [
+        "user.name=A One",
+        "gpg.format=ssh",
+        "user.signingkey=key::ssh-ed25519 AAAAKEY a1@liquen",
+        `gpg.ssh.program=${signerAt(dir)}`,
+        "commit.gpgsign=true",
+        "tag.gpgsign=true",
+      ].join("\n"),
+    );
+    assertEquals(await list("a2"), "user.name=A One");
+    assertEquals(await list("a3"), "user.name=A One");
+    // the signer is laid where git is pointed, and off the shells' PATH
+    assert((await Deno.stat(signerAt(dir))).mode! & 0o111);
+    assertEquals(await Deno.stat(`${dir}/system/bin/liquen-sign`).catch(() => null), null);
+  } finally {
+    for (const k of ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"]) {
+      Deno.env.delete(k);
+    }
+    await sandbox.close();
+    await Deno.remove(dir, { recursive: true });
+  }
 });
 
 /* ── git over HTTPS through the proxy, end to end ───────────────────────────────────────

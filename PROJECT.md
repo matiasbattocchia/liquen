@@ -8028,6 +8028,54 @@ v10 is refused by an older liquen, as every raise is. A `token` row an operator 
 for GitHub names the hosts given at `liquen connect token`, and needs `github.com` added
 there for git.
 
+### An agent signs its commits, and the key stays in the vault (2026-12-20) — LANDED
+
+Agents push to GitHub through the proxy, and some repositories take signed commits alone, so
+an agent's commits were rejected there at push. The key has to stay out of the agent's
+shell the way the token does. The root side was already a secrets service in all but name
+(the vault holds the secrets, the proxy spends tokens for the agent); it now answers named
+operations through the door's `secret` op (`secrets.ts`), and its first is `sign`.
+
+Each agent whose `sign` is on (a `shared.agents` key, off by default) has an Ed25519 key
+of its own, the vault row `sign:<agent>`: the private key a secret field, sealed like the
+rest, and the public key in `extra`, which `liquen status` prints. main makes it when
+signing turns on, at boot or at the reload's reconcile, so its public half can be
+registered before the agent's first commit. The agent's shells are issued, in git's config
+list, `gpg.format=ssh`, `user.signingkey=key::<its key>`, `commit.gpgsign` and
+`tag.gpgsign`, and `gpg.ssh.program` pointing at `liquen-sign`, a shim under
+`system/libexec` (off PATH) running `bin/sign.ts`. git hands it what it hands ssh-keygen,
+`-Y sign -n git -f <key file> -U <buffer>` (checked on git 2.47, the pods', and 2.55); it
+sends the buffer itself to the agent's door, and main signs: PROTOCOL.sshsig, sha512, byte
+for byte what `ssh-keygen -Y sign` makes with the same key, so the pods need no OpenSSH.
+The root side signs only for an agent whose `sign` is on, only in namespace `git`, only a
+commit, a tag or a push certificate of at most 1 MiB, and only with the agent's own key,
+and says every signature and refusal in the run log with the object's headers and subject.
+The checking verbs are refused at once. Who may ask is the door's identity: as root a peer's
+uid cannot connect to another agent's door, a bubble shows its agent no peer's door, and a
+bare shell reaches every door, as it reaches every proxy nonce.
+
+Tests: the signature against ssh-keygen's own for the same key and message; the
+guardrails; a sealed vault; and an end-to-end run of a running org in which real git
+commits, amends and tags in an agent's shell, `git verify-commit` and `ssh-keygen -Y verify`
+accept the signatures, `git log --show-signature` is refused without a wait, and an agent
+with signing off is refused by its own door. It runs bare, in a bubble, and in the
+turtle-agents pod image (`29bf6cc7d`, git 2.47, no ssh-keygen) as root, each agent its own
+user, where a peer's shell cannot reach the door and the signature is checked by a reading
+of the format made apart from the writer; a commit and a tag signed in that image verify
+with ssh-keygen on the host. No schema change: to roll back to 0.1.85, take `sign` out of
+`config.yaml`, which that release refuses as an unknown key; the store's `sign` rows and
+the `sign:` vault rows are inert to it.
+
+Open: registering the public half on the member's GitHub account is the Sonar GitHub
+gateway's work, and until it is done a signed commit shows Unverified. With `tag.gpgsign`
+on, `git tag <name>` makes a signed annotated tag and asks for `-m`; `--no-sign` makes a
+lightweight one. A key has no rotation but its row's removal by hand (`connect --remove`
+takes connector rows alone), after which main makes a new one. The run log, bounded, is the
+signatures' only record. A gateway sandbox's shells get no signer. In a bubble the proxy's
+per-agent boundary is weaker than the door's: `system/` is in the view, and
+`system/proxy.json` holds every agent's nonce, readable by the harness's own uid, which a
+bubble runs as.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

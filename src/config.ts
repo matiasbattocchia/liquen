@@ -203,6 +203,7 @@ export interface AgentDefaults {
   warmHours: number; // the mind's cache (§5): kept warm this long after its last call
   presence: PresenceLevel; // what a surface hears of the mind at work (§9)
   mind: boolean; // false ⇒ no session runs (§4): a member with no agent, or an agent paused
+  sign: boolean; // its git commits and tags signed by a key of its own the vault holds (§9)
 }
 
 /** The decision model (§2), the `decision` section. */
@@ -651,6 +652,15 @@ const AGENT: Entry[] = [
     doc: "whether a session runs for the agent; false PAUSES it — its rows still land in " +
       "the log and are owed when it comes back. Here, false pauses every agent that does " +
       "not say otherwise: the org's doors stay up, its minds do not",
+  },
+  {
+    key: "sign",
+    value: false,
+    doc: "the git commits and tags the agent makes in its shells are signed (ssh) with a key " +
+      "of its own, made when this turns on and kept in the vault, which its shell never " +
+      "holds. `liquen status` prints its public half: register it as a signing key on the " +
+      "account the agent pushes as, since until then a host marks the commits Unverified, " +
+      "which is why this is off by default. Shells on this machine only",
   },
 ];
 
@@ -1581,6 +1591,9 @@ function validateAgent(a: Partial<AgentDefaults>, path: string): void {
   }
   if (a.mind !== undefined && typeof a.mind !== "boolean") {
     throw new Error(`${path}: mind must be true or false`);
+  }
+  if (a.sign !== undefined && typeof a.sign !== "boolean") {
+    throw new Error(`${path}: sign must be true or false`);
   }
   if (a.tools != null) {
     const ok = Array.isArray(a.tools) &&

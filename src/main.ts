@@ -146,6 +146,7 @@ import { artifactsSocket } from "./edge.ts";
 import { bridgeSend } from "./connect/whatsapp/dispatch.ts";
 import { serveSocket } from "./connect/serve.ts";
 import { classifyFloors, ensureUser, requireTools, sealSystem } from "./users.ts";
+import { createSecrets } from "./secrets.ts";
 
 /** How many rows of a session's room the turn's line reads back at a time: a turn is a
  *  few rows per step, and the walk pages further when one runs longer. */
@@ -371,6 +372,22 @@ export async function start(
   const transportOf = transports({ anthropic: config.apiKey, keyOf: vaultKeys(creds) });
   const transportFor = (agentId: string): ModelTransport =>
     overrides.transport ?? transportOf(providerOf(providerFor(agentId)), agentId);
+  // the secrets service (§9, secrets.ts): what the root side does with a secret the vault
+  // holds for an agent, asked for by name through the agent's door. It signs, for an agent
+  // whose `sign` is on, with a key of its own, made when signing turns on so its public half
+  // can be registered before the agent's first commit. A key that cannot be made now (a
+  // closed vault) is said, and made at the next ask
+  const secrets = createSecrets({
+    creds,
+    signs: (agentId) => !inCode.has(agentId) && settingsOf(org, agentId).sign,
+  });
+  const signingKey = (agentId: string) =>
+    secrets.signingKey(agentId).catch((err) => {
+      console.error(
+        `[sign] ${agentId}: no signing key yet: ${err instanceof Error ? err.message : err}`,
+      );
+      return null;
+    });
   // the exec plane (§9): one provider owns the proxy, the grounds and the shells; main
   // holds only the provider, and every session's exec, ambient and files come from it —
   // this machine's, bare or in bubbles, or the sandbox gateway's the catalog names
@@ -406,6 +423,8 @@ export async function start(
       mounts: catalog()?.deployment.mounts,
       // read at each call, so a change of `export` reaches the next command
       exports: (agentId) => inCode.has(agentId) ? [] : settingsOf(org, agentId).export,
+      // …and so does `sign`: the key git is issued, when the agent signs
+      signingKey: (agentId) => secrets.signingKey(agentId),
       ...planeOptions,
     });
   // an agent's ground: the writes that converge, each safe to make again. The provider
@@ -425,6 +444,7 @@ export async function start(
     await seedAgent(docs.bed, agentId);
     await ensureUser(dir, agentId);
     await sandbox.add(agentId);
+    await signingKey(agentId);
   };
   for (const row of running()) await ground(row);
   // everything boot lays in `system/` is laid: the harness's docs are read-only to all
@@ -840,6 +860,7 @@ export async function start(
         tune: (session, settings) => tune(agentId, session, settings),
         spend: (turns) => log.spend({ agentId, turns }),
         storage,
+        secret: (name, input) => secrets.operate(agentId, name, input),
       };
     }
     // a PAUSED agent (`mind: false`, §4): the door still opens on its rooms — a tail reads
@@ -851,6 +872,7 @@ export async function start(
       port: (sessionId: string) => Promise.resolve(scoped(log, policyOf(agentId, sessionId))),
       spend: (turns) => log.spend({ agentId, turns }),
       storage,
+      secret: (name, input) => secrets.operate(agentId, name, input),
     };
   };
   // presence (§9): the same two facts the doors serve, written as a `delta` event in the
@@ -972,6 +994,7 @@ export async function start(
         return `${agentId} up`;
       }
       retune(row);
+      await signingKey(agentId);
       return `${agentId} changed`;
     });
     reconciling = turn.catch(() => {});

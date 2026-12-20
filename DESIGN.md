@@ -3184,8 +3184,13 @@ the agent's **scoped** port (§6), so even the boundary writes under visibility.
 in; the door stamps `agent` from the path it serves. Under the container split each
 `agents/<name>/` is owned by that agent's unix user, so *connecting* proves you may —
 filesystem permissions are the authenticator, no peer-credential syscall needed. Locally
-one user owns everything and the door is convention, like the rest of the exec plane.
-Under Postgres the door gives way to RLS — the script client is unchanged.
+one user owns everything: a bubble's view holds the agent's own folder and no peer's, so a
+bubbled shell reaches its own door alone, and a bare shell reaches every door, where the
+door is convention, like the rest of the exec plane. Under Postgres the door gives way to
+RLS — the script client is unchanged. The same identity is the whole of the door's one
+call on the root side, the `secret` op: an operation of the secrets service (below, "The
+secrets service"), done for the socket's agent with a secret its shell never holds, and
+naming no session.
 
 **The door is also the attach seam.** An interface — the REPL, a one-turn CLI, whatever
 else — never holds a log handle: it speaks to its agent through the same socket, which
@@ -3776,6 +3781,70 @@ true for exec (kernel handles it), false for control (only harness/human authori
   today; `--allow-net=<apis> --deny-read=<secrets>` bounds a harness compromise) — orthogonal to
   sandboxing the agent, which is the container/UID/egress layer.
 
+### The secrets service (the root side does the work, the agent never holds the secret)
+
+The root side is a secrets service: the vault holds the secrets, sealed at rest when
+`deployment.vaultKey` names a key, and main does work WITH one on an agent's behalf,
+answering with what the work made and never with the secret. The egress proxy is the
+first shape of it, the secret spent on a request the agent sends: the token is swapped in
+on the way out, and the shell holds a placeholder. The second shape is a **named
+operation**, the secret spent on bytes the agent hands over: the door's `secret` op,
+`{op: "secret", name, input}` → `{ok, output}`, answered by `secrets.ts` from its table of
+operations. The proxy stays the proxy; a new operation is a row of that table and a client
+that asks for it.
+
+- **Whose it is: the socket's.** The agent an operation is done for is the one whose door
+  was asked; nothing in the request names an agent. That is exactly as strong as the door
+  is where the shell runs. As root (the container), `agents/<name>/` is the agent's user's,
+  0700, and `door.sock` its own, 0600: a peer's uid cannot connect at all. In a bubble the
+  view holds the agent's own folder and no peer's, so a bubbled shell reaches its own door
+  alone. A bare shell (one user owns everything) reaches every agent's door, and there the
+  boundary is convention, as it is for the proxy, whose nonces a bare shell can read in a
+  peer's `/proc/<pid>/environ` or in `system/proxy.json`. A gateway's sandbox reaches no
+  door: its shells are offered no operation.
+- **The first operation signs.** Some repositories take signed commits alone, so an agent
+  that commits there needs a key, and the key must stay out of its shell the way a token
+  does. Each agent signs with an **Ed25519 key of its own**, a vault row (`sign:<agent>`)
+  owned by the agent, so its removal takes it: the private key (PKCS #8) a secret field,
+  sealed like every other, the public key in the row's `extra`, which is never sealed and
+  which `liquen status` prints (`signing` in `--json`). That public half is what gets
+  registered as a signing key on the account the agent pushes as.
+- **git signs through the door.** An agent that signs is issued, in git's config list after
+  the credential helper's and any its `export` hands it, `gpg.format=ssh`,
+  `user.signingkey=key::<its public key>`, `gpg.ssh.program=<data>/system/libexec/liquen-sign`,
+  `commit.gpgsign=true` and `tag.gpgsign=true`. With a `key::` literal git runs
+  `<program> -Y sign -n git -f <a temp file holding the key> -U <buffer file>` and reads the
+  armored signature from `<buffer file>.sig` (git 2.47, the pods', and 2.55 do exactly
+  this). `liquen-sign` is a shim laid at every boot beside `system/bin` and off PATH, since
+  git alone runs it; it runs `bin/sign.ts` on the harness's module cache, as `aread` does,
+  and finds the agent's door the way `aread` does. It sends the buffer ITSELF, the
+  namespace and the key to the door, and writes back what main answers: the signature
+  OpenSSH's PROTOCOL.sshsig defines, sha512, byte for byte the one `ssh-keygen -Y sign`
+  makes with the same key, which nothing in the image has to provide (the pods have git
+  and no OpenSSH). The verbs that check a signature (`verify`, `find-principals`,
+  `check-novalidate`, which git runs only once `gpg.ssh.allowedSignersFile` is set) are
+  refused at once, naming ssh-keygen as what checks one. With `tag.gpgsign` on, `git tag
+  <name>` makes a signed annotated tag, which needs a message (`-m`); `--no-sign` makes a
+  lightweight one.
+- **The root side holds the guardrails**, never the client: the agent's `sign` is on; the
+  namespace is `git`; the payload is at most `SIGN_MOST_BYTES` (1 MiB) and is a commit, a
+  tag or a push certificate; a key the request names is the agent's. Every signature and
+  every refusal is a line in the run log with the agent and what was signed — the object's
+  kind, the headers that say what it is (a commit's tree, parents, author and committer; a
+  tag's object, type, name and tagger) and its subject line:
+  `[sign] a1 signed a commit · tree … · parent … · author … · committer … · "the subject"`.
+  That is why the client sends the object and not its hash.
+- **Who signs is the org's choice, per agent, off by default** (`sign`, a `shared.agents`
+  key an `agents.<name>` entry sets): a host marks a commit signed by a key it does not know
+  Unverified, which reads worse than an unsigned one, so an agent signs only once the org
+  says so. The key is made when signing turns on for the agent — at its ground on boot, and
+  at the reconcile after the reload that turned it on — so its public half can be read and
+  registered before the agent's first commit, and the literal git is issued has a key to
+  name. Turning signing off keeps the key, so turning it on again needs no new
+  registration. A vault that is closed signs nothing, as it fronts nothing: the shell is
+  issued no signing config and commits unsigned, and the key is made at the next ask after
+  it opens.
+
 ### Deployment tiers & DX (two knobs, graceful degradation)
 
 Every deployment is a point in two orthogonal knobs — **sandbox provider** (isolation) × **store
@@ -4067,8 +4136,9 @@ or a gateway, which needs the docs in the database · mounts · sandboxSleepMinu
 (what every agent shares: timezone · locale ·
 backlogHours — the clock is the ORG's alone, one deployment one wall time — plus
 `shared.agents`, the defaults every agent inherits: model · effort · maxTokens · the
-window, compactAt · keepRecent · provider · tools · rules · the attention knobs · presence,
-and `shared.connections`, the defaults every connection inherits: crowd · busy, the crowd
+window, compactAt · keepRecent · provider · tools · rules · the attention knobs · presence
+· sign, whether its git commits and tags are signed by a key of its own (the secrets
+service), and `shared.connections`, the defaults every connection inherits: crowd · busy, the crowd
 rule of §2's silencing marks, each overridden by a `connections.<name>` subsection, which
 also lists the rooms it always reads, `follow`), `processors` (media→text commands, §5), `agents`
 (the roster: each entry sets `shared.agents` keys sparsely, plus `identity` —

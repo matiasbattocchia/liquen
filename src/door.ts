@@ -9,14 +9,20 @@
  * would have read: search's hits, a send's receipt, `pending_approval` for an ask. One
  * path, so a policy on ANY tool rules scripts and model alike. The use lands with its
  * answer in one write, so no turn finds it unanswered. What is said of the call after that
- * (a ruling, the run it allows, a send's fate) is the mind's, and wakes it. The door's
- * whole authority is the agent's scoped port, so it never acts as root.
+ * (a ruling, the run it allows, a send's fate) is the mind's, and wakes it. Over the log the
+ * door's whole authority is the agent's scoped port, so it never acts as root there. The
+ * one thing it asks of the root side is a `secret` operation (secrets.ts): work done with a
+ * secret the vault holds for this agent, answered with what the work made and never with the
+ * secret.
  *
  * IDENTITY IS THE SOCKET'S. The path fixes the agent — the door stamps `agent`, and the
  * protocol has no field that could claim another agent's session. The filesystem enforces
  * it where enforcement exists: under the container split each `agents/<name>/` is owned by
- * that agent's unix user, so connecting proves you may. Locally one user owns everything
- * and the door is convention, like the rest of the exec plane. One principal per agent
+ * that agent's unix user, so connecting proves you may. Locally one user owns everything:
+ * a bubble's view holds the agent's own folder and no peer's, so the one door a bubbled
+ * shell reaches is its own; a bare shell reaches every door, and there the door is
+ * convention, like the rest of the exec plane. The same proof is the whole of a `secret`
+ * operation's: the agent it is done for is the socket's. One principal per agent
  * makes the same proof cover the principal verbs: whoever may open this socket may speak
  * as this agent's principal, and `sender` is how they sign that speech — a display name,
  * inside an envelope the door already pinned to this agent's mind.
@@ -46,6 +52,12 @@
  *                                                          references it → {ok, mime, data}
  *                                                          (base64): what `aread` reads a
  *                                                          `storage://` uri through
+ *   secret               {op, name, input}               → an operation of the secrets
+ *                                                          service (secrets.ts) for this
+ *                                                          socket's agent → {ok, output}:
+ *                                                          what `liquen-sign` asks a
+ *                                                          signature of. No session: it
+ *                                                          writes nothing to the log
  *   tail          {op, from?, session?, cwd?, recall?,
  *                  model?, effort?, provider?,
  *                  observe?}                     → {ok, recalled?, spend?} — then the
@@ -136,6 +148,9 @@ export interface DoorAgent {
   /** The object store (§8): what an `object` request reads, once the session's port says
    *  an event it can read references the object. Absent: the door keeps none. */
   storage?: Storage;
+  /** The secrets service (secrets.ts): a `secret` request's operation, done for this
+   *  agent. Absent: the door offers none. */
+  secret?(name: string, input: unknown): Promise<Json>;
 }
 
 /** A session's model settings as an attachment names them — each one optional, the
@@ -451,6 +466,15 @@ async function handle(
   stand: (session: string, path: string) => Promise<void>,
   tune: (session: string, settings: Tune) => Promise<void>,
 ): Promise<Record<string, unknown>> {
+  // an operation with a secret the agent never holds, for the agent the socket names: it
+  // speaks to no session, and a paused agent's jobs may still ask it
+  if (req.op === "secret") {
+    if (typeof req.name !== "string" || req.name === "") {
+      throw new Error("secret needs an operation's name");
+    }
+    if (!agent.secret) throw new Error(`${agent.agentId}'s door offers no secrets service`);
+    return { ok: true, output: await agent.secret(req.name, req.input ?? {}) };
+  }
   // every verb the door speaks lands in a session's own room (§4): the socket decided
   // WHOSE, the request's `session` decides which — absent, the mind. A malformed name
   // dies in sessionAddress before anything is written.

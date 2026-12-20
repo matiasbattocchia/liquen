@@ -2,8 +2,9 @@
  * sandbox.ts — the exec plane as one provider (DESIGN §9).
  *
  * Everything an agent's shell needs to exist is exec: the egress proxy that fronts its
- * credentials, the trust bundle its tools verify against, the ground it stands on (its
- * folder, the PATH cascade, its uid), and the shell each session opens there. One provider
+ * credentials, the trust bundle its tools verify against, the git config that signs its
+ * commits through its door when it signs (secrets.ts), the ground it stands on (its folder,
+ * the PATH cascade, its uid), and the shell each session opens there. One provider
  * owns all of it, and main holds only the provider: `sandbox.forAgent(id).session(sid)` is
  * where a session's `exec`, `ambient`, `stand`, `reap` and `files` come from, and `close`
  * ends or leaves every shell's jobs and stops the proxy. The proxy travels with bash because
@@ -17,6 +18,7 @@ import {
   type GroundCommand,
   installExecGround,
   shippedAt,
+  signerAt,
 } from "./exec/bash.ts";
 import type { ShellUpdate } from "./exec/jobs.ts";
 import { type Files, localFiles } from "./store/media.ts";
@@ -110,6 +112,10 @@ export interface LocalSandboxOptions {
   bubble?: boolean;
   /** The `deployment.mounts` knob: more of the machine a bubble shows. */
   mounts?: string[];
+  /** An agent's public signing key when its commits are signed (the `sign` setting,
+   *  secrets.ts), else null: asked at each call, so signing turned on reaches the next
+   *  command. */
+  signingKey?: (agentId: string) => Promise<string | null>;
 }
 
 /** The local provider: subprocesses on this machine, ONE GROUND PER AGENT, ONE SHELL PER
@@ -132,6 +138,7 @@ export async function openLocalSandbox(
     tell,
     bubble,
     mounts = [],
+    signingKey,
   }: LocalSandboxOptions,
 ): Promise<Sandbox> {
   // the egress proxy (§9): front every credential row that declares an env var — user
@@ -148,9 +155,17 @@ export async function openLocalSandbox(
           return v === undefined ? [] : [[name, v]];
         }),
       );
+    // a closed vault signs nothing, as it fronts nothing: the shell commits unsigned
+    const signing = async () => {
+      const key = await signingKey?.(agentId).catch(() => null);
+      return key ? signingConfig(key, signerAt(dir)) : [];
+    };
     const userEnv = async () => {
       const { vars, git } = await proxy.env(agentId);
-      return withGitConfig({ ...exported(), ...vars, ...orgEnv(locale?.(), timezone?.()) }, git);
+      return withGitConfig(
+        { ...exported(), ...vars, ...orgEnv(locale?.(), timezone?.()) },
+        [...git, ...await signing()],
+      );
     };
     const bubbled = bubble ? () => openBubble({ dir, agentId, mounts }) : undefined;
     grounds.set(agentId, await installExecGround(dir, agentId, userEnv, bashWaitMs, bubbled));
@@ -393,6 +408,20 @@ export function withGitConfig(
     out[`GIT_CONFIG_VALUE_${n + i}`] = value;
   });
   return out;
+}
+
+/** git's config list for an agent whose commits are signed: ssh signatures by the key
+ *  `publicKey` names, a literal (`key::`), which git hands `program` as a file, and every
+ *  commit and tag signed. `program` signs through the agent's door (bin/sign.ts), so the
+ *  private key stays in the vault. */
+export function signingConfig(publicKey: string, program: string): [string, string][] {
+  return [
+    ["gpg.format", "ssh"],
+    ["user.signingkey", `key::${publicKey}`],
+    ["gpg.ssh.program", program],
+    ["commit.gpgsign", "true"],
+    ["tag.gpgsign", "true"],
+  ];
 }
 
 // where a Linux system keeps its CA bundle, by distribution; the first that exists is it

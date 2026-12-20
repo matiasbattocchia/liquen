@@ -1298,3 +1298,65 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name:
+    "door: a secret op is done for the socket's agent and names no session; a door with none refuses",
+  sanitizeResources: false,
+  async fn() {
+    const dir = await Deno.makeTempDir({ prefix: "mu-door-" });
+    const asked: unknown[] = [];
+    const ports: string[] = [];
+    const port = (session: string) => {
+      ports.push(session);
+      return Promise.reject(new Error("no session is asked for"));
+    };
+    const doors = await installDoors(dir, [
+      {
+        agentId: "ana",
+        sessionId: "mind",
+        port,
+        paused: true, // a paused agent's jobs still ask it
+        secret: (name, input) => {
+          asked.push([name, input]);
+          return Promise.resolve({ done: name });
+        },
+      },
+      { agentId: "bo", sessionId: "mind", port },
+    ]);
+    const request = async (agent: string, req: Record<string, unknown>) => {
+      const conn = await Deno.connect({
+        transport: "unix",
+        path: `${dir}/agents/${agent}/door.sock`,
+      });
+      await conn.write(new TextEncoder().encode(JSON.stringify(req) + "\n"));
+      const buf = new Uint8Array(4096);
+      const n = await conn.read(buf);
+      conn.close();
+      return JSON.parse(new TextDecoder().decode(buf.subarray(0, n!)));
+    };
+    try {
+      assertEquals(
+        await request("ana", { op: "secret", name: "sign", input: { a: 1 }, session: "build" }),
+        { ok: true, output: { done: "sign" } },
+      );
+      assertEquals(await request("ana", { op: "secret", name: "x" }), {
+        ok: true,
+        output: { done: "x" },
+      });
+      assertEquals(asked, [["sign", { a: 1 }], ["x", {}]]);
+      assertEquals(await request("ana", { op: "secret" }), {
+        ok: false,
+        error: "secret needs an operation's name",
+      });
+      assertEquals(await request("bo", { op: "secret", name: "sign" }), {
+        ok: false,
+        error: "bo's door offers no secrets service",
+      });
+      assertEquals(ports, []);
+    } finally {
+      await doors.close();
+      await Deno.remove(dir, { recursive: true });
+    }
+  },
+});

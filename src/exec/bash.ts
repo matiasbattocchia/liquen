@@ -928,13 +928,15 @@ export function denoDir(): Promise<string> {
 
 /** The harness's own tools, on disk where a shell can exec them: `aread`/`awrite`/`aedit`
  *  under `<dir>/system/bin`, each a shim running `bin/afs.ts` by the URL this package
- *  resolves it at, and `fetch` running `bin/fetch.ts` the same way. Laid on every boot —
- *  the shims are the package's, not the org's, and a package upgrade must reach them.
+ *  resolves it at, and `fetch` running `bin/fetch.ts` the same way; and `liquen-sign` under
+ *  `<dir>/system/libexec`, running `bin/sign.ts`, which git runs to sign a commit and
+ *  nothing puts on PATH. Laid on every boot — the shims are the package's, not the org's,
+ *  and a package upgrade must reach them.
  *
- *  `aread` reads a `storage://` uri through the agent's door: `$HOME/door.sock` in a
- *  bubble or a container, whose HOME is the agent's folder; else beside the agent's own
- *  `bin/` on its PATH, wherever the shell stands. The shim names that one socket to Deno
- *  and no other (`DOOR_FINDER`).
+ *  `aread` reads a `storage://` uri through the agent's door, and `liquen-sign` asks it for
+ *  a signature: `$HOME/door.sock` in a bubble or a container, whose HOME is the agent's
+ *  folder; else beside the agent's own `bin/` on its PATH, wherever the shell stands. The
+ *  shim names that one socket to Deno and no other (`DOOR_FINDER`).
  *
  *  A shim runs as the agent's uid, which has no module cache of its own and no way to fill
  *  one (the egress proxy does not front the registry, §9), so it reads THIS process's cache
@@ -961,11 +963,17 @@ if [ -z "$door" ]; then
   IFS=$ifs; set +f
 fi`;
 
+/** The program git signs with in an agent's shell (`gpg.ssh.program`, sandbox.ts): a shim
+ *  laid beside `system/bin`, not on PATH, since git alone runs it. */
+export const signerAt = (dir: string): string => `${dir}/system/libexec/liquen-sign`;
+
 async function layShims(dir: string): Promise<string> {
   const bin = `${dir}/system/bin`;
   await Deno.mkdir(bin, { recursive: true });
+  await Deno.mkdir(`${dir}/system/libexec`, { recursive: true });
   const afs = import.meta.resolve("../bin/afs.ts");
   const http = import.meta.resolve("../bin/fetch.ts");
+  const signer = import.meta.resolve("../bin/sign.ts");
   const warmed = (url: string) =>
     new Deno.Command("deno", { args: ["cache", url], stdout: "null", stderr: "piped" }).output()
       .then((o) => {
@@ -975,9 +983,8 @@ async function layShims(dir: string): Promise<string> {
           );
         }
       });
-  const [cache] = await Promise.all([denoDir(), warmed(afs), warmed(http)]);
-  const shim = async (name: string, line: string) => {
-    const path = `${bin}/${name}`;
+  const [cache] = await Promise.all([denoDir(), warmed(afs), warmed(http), warmed(signer)]);
+  const shim = async (name: string, line: string, path = `${bin}/${name}`) => {
     await Deno.writeTextFile(path, `#!/bin/sh\n${line}\n`);
     await Deno.chmod(path, 0o755);
   };
@@ -996,6 +1003,15 @@ async function layShims(dir: string): Promise<string> {
   await shim(
     "fetch",
     `exec env DENO_DIR='${cache}' deno run --cached-only --allow-net --allow-env --allow-read --allow-write '${http}' "$@"`,
+  );
+  await shim(
+    "liquen-sign",
+    `${DOOR_FINDER}\n` +
+      `if [ -n "$door" ]; then\n` +
+      `  exec ${run} --allow-net="unix:$door" '${signer}' --door "$door" "$@"\n` +
+      `fi\n` +
+      `exec ${run} '${signer}' "$@"`,
+    signerAt(dir),
   );
   return bin;
 }

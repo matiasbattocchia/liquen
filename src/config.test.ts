@@ -8,6 +8,7 @@ import {
   orgFlag,
   orgOf,
   readFile,
+  settingsOf,
   starterConfig,
 } from "./config.ts";
 import { applyFile, connectorConfig as knobs } from "./org.ts";
@@ -543,6 +544,27 @@ Deno.test("shared.agents.presence: waiting by default, an entry's override, and 
       JSON.stringify({ agents: { ana: { presence: "all" } } }),
     );
     await assertRejects(() => readConfig(root), Error, 'unknown presence "all"');
+  });
+});
+
+Deno.test("shared.agents.sign: off by default, on for the agent whose entry says so, and a boolean", async () => {
+  await withDir(async (root) => {
+    await Deno.writeTextFile(`${root}/config.yaml`, materialize(starterConfig()));
+    assertEquals((await readConfig(root)).shared.agents.sign, false);
+
+    await Deno.writeTextFile(
+      `${root}/config.yaml`,
+      JSON.stringify({ agents: { ana: { sign: true }, sol: {} } }),
+    );
+    const cfg = await readConfig(root);
+    assertEquals(settingsOf(cfg, "ana").sign, true);
+    assertEquals(settingsOf(cfg, "sol").sign, false);
+
+    await Deno.writeTextFile(
+      `${root}/config.yaml`,
+      JSON.stringify({ agents: { ana: { sign: "yes" } } }),
+    );
+    await assertRejects(() => readConfig(root), Error, "sign must be true or false");
   });
 });
 
