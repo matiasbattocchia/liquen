@@ -1263,7 +1263,7 @@ contract beyond `cwd: root`. What remains: spawn main + one child per `connectio
 (`Deno.execPath() run -A <run.ts>`, env untouched), respawn on exit with doubling backoff
 (1s → 60s, forgiven after a healthy minute), SIGTERM fan-out with `system.stopTimeoutMs`
 then SIGKILL. Death is loud on stderr and nowhere else; the outer layer (docker restart,
-`--init` for reaping, the terminal) supervises `liquen start` itself.
+the image's tini as process 1 for reaping, the terminal) supervises `liquen start` itself.
 
 Two decisions shaped it beyond the loop:
 
@@ -8079,6 +8079,18 @@ after which main makes a new one. A gateway sandbox's shells get no signer. In a
 per-agent boundary is weaker than the door's: `system/` is in the view, and
 `system/proxy.json` holds every agent's nonce, readable by the harness's own uid, which a
 bubble runs as.
+
+### The scaffold's image had no init (2026-12-20) — FIXED
+
+The scaffold's Dockerfile ran the entrypoint as process 1, and with it `deno task start`.
+Linux hands every orphan to process 1, and neither `deno task` nor `liquen start` waits for
+any process but its own children, so an orphan an agent's command left (the child `git` of
+a failed clone, above) stayed a zombie, kept its process group alive, and the bash tool
+answered "left running". The image now runs `/tini -- ./entrypoint.sh`: tini, which every
+Deno base image ships at `/tini` (their own entrypoint runs it), is process 1 and reaps
+them. `docker stop` still reaches `liquen start`, which stops its processes as before. An
+org's Dockerfile is its own from `liquen init` on, so an org scaffolded earlier takes the
+line by hand.
 
 ### What is open (2026-10-20)
 

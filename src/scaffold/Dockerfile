@@ -28,4 +28,8 @@ RUN deno install && chmod -R a+rX /deno-dir
 RUN deno run -A @liquen/liquen/whatsapp-bridge
 
 VOLUME /data
-ENTRYPOINT ["./entrypoint.sh"]
+# tini, at /tini in the base image, is process 1 and collects every orphan: Linux hands
+# process 1 what an agent's command leaves behind, and `deno task` and liquen start each
+# wait for their own children alone — an orphan left to them stays a zombie, which keeps
+# its process group alive, and the bash tool reads the command as still running
+ENTRYPOINT ["/tini", "--", "./entrypoint.sh"]

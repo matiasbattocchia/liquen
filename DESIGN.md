@@ -3972,7 +3972,8 @@ anything is laid on them and makes `system/` read-only once everything is; the s
 recursive, so a boot also mends ownership that drifted. The image holds the tools it runs
 (`groupadd`, `useradd`, `userdel`, `chown`, `chmod`, `setfacl`), and boot refuses, naming
 the tool, when one is missing. Off root — a laptop, bare or in bubbles — there is no user
-to make and none of it runs. The entrypoint links `/app/data` to the volume, does what is
+to make and none of it runs. The entrypoint runs under tini, process 1, which reaps the
+orphans an agent's commands leave; it links `/app/data` to the volume, does what is
 the org's own, and execs `liquen start`; bash spawns drop to the agent's own uid
 (exec/bash.ts), so the kernel enforces the classification above. So does the git line of
 the ambient block: a repo's config names commands git runs, and the agent writes the
@@ -4265,9 +4266,11 @@ loudly, the same law as an unknown config key.
   (cwd walks up to `config.yaml`) and env rides through untouched (secrets only).
 - **Death is loud in the run log and nowhere else.** Exits restart with doubling backoff (1s
   → 60s cap, forgiven after a healthy minute); the supervisor never opens the event log. The outer layer
-  supervises `liquen start` itself: docker restart policy in the container (run with `--init` so
-  reparented grandchildren are reaped), the terminal locally. SIGTERM fans out to the
-  children, waits `system.stopTimeoutMs`, then SIGKILLs.
+  supervises `liquen start` itself: docker restart policy in the container, the terminal
+  locally. The supervisor waits only for the children it spawned, so the scaffold's image
+  runs tini as process 1, which reaps every grandchild reparented to it: none lingers as a
+  zombie holding its group alive. SIGTERM fans out to the children, waits
+  `system.stopTimeoutMs`, then SIGKILLs.
 - **Every child line arrives stamped** — `HH:MM:SS [name] …`, stdout/stderr split preserved
   (stdout is data, stderr is diagnostics) — so attribution is the harness's property, not a
   convention each service must remember: panics and stack traces land tagged too. The run
