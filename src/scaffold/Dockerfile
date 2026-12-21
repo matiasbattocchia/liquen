@@ -9,9 +9,14 @@
 FROM denoland/deno:latest
 
 # openssl mints the egress proxy's CA and its leaves; tzdata lets `date` in a shell honor
-# the org's TZ
+# the org's TZ. python3, ripgrep and fd are what an agent reaches for in its shell, as on a
+# laptop: python3 to read a file or a JSON answer, rg and fd to search files in output that
+# costs few tokens (rg cuts a long line at --max-columns, fd finds by name). Debian names
+# fd `fdfind`
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ca-certificates git curl jq acl openssl tzdata && \
+    apt-get install -y --no-install-recommends ca-certificates git curl jq acl openssl tzdata \
+      python3 ripgrep fd-find && \
+    ln -s /usr/bin/fdfind /usr/local/bin/fd && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

@@ -8105,6 +8105,14 @@ the entrypoint is down to `exec deno task start`, and an agent's home is
 `/home/<name> → /app/data/agents/<name>`. turtle-agents mounted at `/app/data` already. An
 org scaffolded earlier moves its mount and drops the two lines of its entrypoint by hand.
 
+### The scaffold's image has python3, rg and fd (2026-12-21) — LANDED
+
+An agent reaches for python3 to read a file or a JSON answer, and DESIGN.md's exec plane
+already said the image ships `rg` and `fd`, which the bash tool's description points at;
+the scaffold's image had none of them. It now installs `python3`, `ripgrep` and `fd-find`,
+with `/usr/local/bin/fd` linked to Debian's `fdfind`, as turtle-agents' image does. Its apt
+layer grows from 105 MB to 156 MB. Each runs in an agent's shell as the agent's own user.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones
