@@ -11,8 +11,11 @@
  *   agents/<id>             the agent's own folder, writable — its HOME
  *   shared/                 the shared floor, writable
  *   system/                 read-only
- *   everything else         absent: log/, storage/, the peers' folders, the org's .env,
+ *   everything else         absent: log/ (the substrate: the vault, the egress proxy's CA
+ *                           key and nonces), storage/, the peers' folders, the org's .env,
  *                           the user's home
+ * A key file that a folder the view shows holds — the vault's (`deployment.vaultKey`), the
+ * package checkout's .env — is laid over with an unreadable file.
  * The org's kept files are read through the agent's door (`aread storage://…`), which
  * answers only for an object an event the agent can read references: no bubble mounts them.
  * A session that stands outside the agent's ground (the directory `liquen cli` attached
@@ -52,6 +55,9 @@ export interface BubbleOptions {
   /** The `deployment.mounts` knob: more of the machine the bubble shows, each read-only unless
    *  it ends in `:rw`. */
   mounts?: string[];
+  /** Key files no view shows, though a folder it shows may hold them: the vault's. Each is
+   *  laid over when it is there as the bubble opens. */
+  hidden?: string[];
 }
 
 /** The folders tools installed in the user's home run on, beside their PATH folders. */
@@ -63,6 +69,8 @@ const READY_MS = 10_000;
 const SSH_DROP_INS = "/etc/ssh/ssh_config.d";
 /** The system dirs a distribution keeps either as directories or as links into /usr. */
 const ROOT_DIRS = ["/bin", "/sbin", "/lib", "/lib32", "/lib64"];
+/** The flags that show a source at a place in the view, each followed by the two. */
+const BINDS = new Set(["--bind", "--bind-try", "--ro-bind", "--ro-bind-try"]);
 
 /** One bubble, as its record keeps it. */
 interface Kept {
@@ -130,18 +138,39 @@ function systemBinds(): string[] {
   return args;
 }
 
+/** The package's folder when it runs from a checkout, else null. */
+function checkout(): string | null {
+  const pkg = new URL("../../", import.meta.url);
+  return pkg.protocol === "file:" ? pkg.pathname.replace(/\/$/, "") : null;
+}
+
 /** What the shims and the agent's own tools run on, read-only: the runtime, the module
  *  cache the shims read, the package when it is a checkout, and every PATH directory the
  *  system dirs do not already hold. */
 function toolBinds(cache: string): string[] {
   const dirs = new Set<string>([Deno.execPath().replace(/\/[^/]+$/, ""), cache]);
-  const pkg = new URL("../../", import.meta.url);
-  if (pkg.protocol === "file:") dirs.add(pkg.pathname.replace(/\/$/, ""));
+  const pkg = checkout();
+  if (pkg) dirs.add(pkg);
   for (const d of (Deno.env.get("PATH") ?? "").split(":")) {
     if (!d.startsWith("/") || ["/usr", ...ROOT_DIRS].some((r) => under(d, r))) continue;
     dirs.add(d);
   }
   return [...dirs].flatMap((d) => ["--ro-bind-try", d, d]);
+}
+
+/** Each of `files` that a bind of `view` shows, laid over with an unreadable file. One not
+ *  there as the view opens is left alone: bwrap would make it where it lays it. */
+function hideIn(view: string[], files: string[]): string[] {
+  const shown = view.flatMap((a, i) => BINDS.has(a) ? [view[i + 2]] : []);
+  return files.flatMap((f) => {
+    if (!shown.some((s) => under(f, s))) return [];
+    try {
+      if (!Deno.statSync(f).isFile) return [];
+    } catch {
+      return [];
+    }
+    return ["--ro-bind", "/dev/null", f];
+  });
 }
 
 async function sha256(text: string): Promise<string> {
@@ -190,10 +219,12 @@ async function end(h: Holder): Promise<void> {
 }
 
 export async function openBubble(
-  { dir, agentId, mounts = [] }: BubbleOptions,
+  { dir, agentId, mounts = [], hidden = [] }: BubbleOptions,
 ): Promise<Bubble> {
   const root = dir.replace(/\/[^/]+$/, "");
   const shown = mounts.map(mountOf);
+  const pkg = checkout();
+  const keys = [...hidden, ...(pkg ? [`${pkg}/.env`] : [])];
   for (const { path: m } of shown) {
     if (under(root, m) || under(m, root)) {
       throw new Error(
@@ -227,7 +258,7 @@ export async function openBubble(
     if (wide && under(`${root}/.env`, wide)) {
       args.push("--ro-bind-try", "/dev/null", `${root}/.env`);
     }
-    return args;
+    return [...args, ...hideIn(args, keys)];
   };
 
   // the bubbles the last harness left: one is adopted when the view it holds is the one

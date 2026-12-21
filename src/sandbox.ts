@@ -26,7 +26,7 @@ import type { Store } from "./store/mod.ts";
 import { VaultClosed } from "./store/sealed.ts";
 import type { Storage } from "./store/storage.ts";
 import { createGrantBroker, frontedFor, hostAllowed } from "./proxy/grants.ts";
-import { openCA } from "./proxy/ca.ts";
+import { keptOutOfView, openCA } from "./proxy/ca.ts";
 import { defaultAudit, type Proxy, type ProxyDeps, sentinelOf, startProxy } from "./proxy/proxy.ts";
 import { timingSafeEqual } from "node:crypto";
 import { sessionAddress } from "./session.ts";
@@ -112,6 +112,8 @@ export interface LocalSandboxOptions {
   bubble?: boolean;
   /** The `deployment.mounts` knob: more of the machine a bubble shows. */
   mounts?: string[];
+  /** Key files no bubble shows, though a folder it shows may hold them: the vault's. */
+  hidden?: string[];
   /** An agent's public signing key when its commits are signed (the `sign` setting,
    *  secrets.ts), else null: asked at each call, so signing turned on reaches the next
    *  command. */
@@ -138,6 +140,7 @@ export async function openLocalSandbox(
     tell,
     bubble,
     mounts = [],
+    hidden = [],
     signingKey,
   }: LocalSandboxOptions,
 ): Promise<Sandbox> {
@@ -167,7 +170,7 @@ export async function openLocalSandbox(
         [...git, ...await signing()],
       );
     };
-    const bubbled = bubble ? () => openBubble({ dir, agentId, mounts }) : undefined;
+    const bubbled = bubble ? () => openBubble({ dir, agentId, mounts, hidden }) : undefined;
     grounds.set(agentId, await installExecGround(dir, agentId, userEnv, bashWaitMs, bubbled));
   };
   for (const agentId of agents) await add(agentId);
@@ -456,19 +459,20 @@ async function writeTrustBundle(dir: string, caPath: string): Promise<string> {
   return out;
 }
 
-/** What the proxy keeps across restarts, beside the CA: the port it listens on and each
- *  agent's nonce, so a job that outlives the harness reaches the next one at the address
- *  it was handed. Readable by the harness alone: a nonce is what lets a connection in. */
+/** What the proxy keeps across restarts, beside the CA's key: the port it listens on and
+ *  each agent's nonce, so a job that outlives the harness reaches the next one at the
+ *  address it was handed. Out of every shell's view and readable by the harness alone
+ *  (`keptOutOfView`): a nonce is what lets a connection in, as its agent. */
 interface ProxyState {
   port?: number;
   nonces: Record<string, string>;
 }
 
-const PROXY_STATE = "system/proxy.json";
+const PROXY_STATE = "proxy.json";
 
-async function readProxyState(dir: string): Promise<ProxyState> {
+async function readProxyState(path: string): Promise<ProxyState> {
   try {
-    const s = JSON.parse(await Deno.readTextFile(`${dir}/${PROXY_STATE}`));
+    const s = JSON.parse(await Deno.readTextFile(path));
     return {
       ...(typeof s.port === "number" ? { port: s.port } : {}),
       nonces: s.nonces && typeof s.nonces === "object" ? s.nonces : {},
@@ -478,10 +482,10 @@ async function readProxyState(dir: string): Promise<ProxyState> {
   }
 }
 
-async function writeProxyState(dir: string, state: ProxyState): Promise<void> {
-  const tmp = `${dir}/${PROXY_STATE}.tmp`;
+async function writeProxyState(path: string, state: ProxyState): Promise<void> {
+  const tmp = `${path}.tmp`;
   await Deno.writeTextFile(tmp, JSON.stringify(state), { mode: 0o600 });
-  await Deno.rename(tmp, `${dir}/${PROXY_STATE}`);
+  await Deno.rename(tmp, path);
 }
 
 /** Whether two nonces are the same, in time that tells nothing of where they differ. */
@@ -507,9 +511,10 @@ async function installProxy(dir: string, store: Store): Promise<ProxyHandle> {
     }
   };
   let fronted = await read();
-  const state = await readProxyState(dir);
+  const kept = await keptOutOfView(dir, PROXY_STATE);
+  const state = await readProxyState(kept);
   let saving = Promise.resolve();
-  const save = () => saving = saving.then(() => writeProxyState(dir, state));
+  const save = () => saving = saving.then(() => writeProxyState(kept, state));
   const deps: ProxyDeps = {
     ca,
     broker,

@@ -8075,10 +8075,52 @@ Open: registering the public half on the member's GitHub account is the Sonar Gi
 gateway's work, and until it is done a signed commit shows Unverified. Follow-up: key
 rotation has no command, and waits for that gateway, which will register keys; until then a
 key goes only by its row's removal by hand (`connect --remove` takes connector rows alone),
-after which main makes a new one. A gateway sandbox's shells get no signer. In a bubble the proxy's
-per-agent boundary is weaker than the door's: `system/` is in the view, and
-`system/proxy.json` holds every agent's nonce, readable by the harness's own uid, which a
-bubble runs as.
+after which main makes a new one. A gateway sandbox's shells get no signer.
+
+### A bubble read every agent's proxy nonce and the egress CA's key (2026-12-21) — FIXED
+
+Every bubble shows `data/system/`, read-only, and the proxy kept two secrets there:
+`proxy.json`, its port and every agent's nonce, and `ca.key`, the liquen CA's private key.
+A nonce is the password an agent's `Proxy-Authorization` carries, so a shell that read the
+file reached the proxy as any other agent and spent that agent's grants, and one that read
+the key could mint a leaf every agent's shell trusts. Both were 0600, which keeps them from
+the agents' users of a root harness and from no bubble: its shells run as the harness's own
+uid. A root harness let them out another way: a file an agent names to attach is read by
+the harness, as root, anywhere under the agent's folder, `shared/` or `system/`, so a
+`send` could carry either away.
+
+Laying an unreadable file over each in the bubble, as the org's `.env` is laid over in a
+bubble standing in the org's folder, does not hold. bwrap lays nothing over a file that is
+not there under a read-only folder: `--ro-bind-try` forgives a missing source and never a
+missing target, and the bubble fails to open (`Can't create file …: Read-only file
+system`). And the harness writes `proxy.json` by renaming a scratch file over it, which
+detaches a mount another namespace holds on the file it replaces: a bubble read the new
+state, every nonce in it, from the first nonce issued after it opened.
+
+Both secrets, and the scratch files they are written through, now lie in `data/log/` beside
+the vault (`keptOutOfView` in `ca.ts`): no bubble shows it, no attach reaches it, and an
+agent's user of a root harness cannot enter it. The certificate and the trust bundle stay in
+`system/`. The proxy's start moves an org's `system/ca.key` and `system/proxy.json` there,
+the CA and every nonce as they were, so a job that outlived the harness reaches the next
+one as before. A bubble also lays an unreadable file over the key files a folder in its view
+may hold: the vault's (`deployment.vaultKey`), and the `.env` of the package checkout an org
+links to, which the bubble shows whole. It lays one only over a file that is there as the
+bubble opens, since bwrap would make the file where it is not.
+
+Tests: a bubbled shell spends its grant over TLS through the proxy, trusting the liquen leaf
+through the bundle, and nothing under the data root in its view holds a peer's nonce or a
+private key (the same test finds both files on the code before); the move keeps the CA and
+the address a restarted harness answers at; a key file in a mount reads as nothing, and one
+missing from a read-only mount or a writable one opens the bubble and makes no file. By hand,
+a throwaway org in bubbles, first on 0.1.85: an agent's shell read the other's nonce in
+`system/proxy.json` and reached the proxy as it; then on this change, the same org moved
+both files to `log/` with the CA and the nonces unchanged, the shell found neither nonce nor
+key, read nothing of the vault's key file in its mount, and reached a fronted host over TLS
+(the liquen CA's leaf) and an unfronted one through a tunnel.
+
+Open: an unreadable file laid over a key holds while that file is the one there, so a key
+file or `.env` replaced by a rename (an editor's save, `sed -i`) shows through in a bubble
+opened before.
 
 ### The scaffold's image had no init (2026-12-20) — FIXED
 

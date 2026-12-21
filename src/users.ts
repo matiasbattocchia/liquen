@@ -11,12 +11,13 @@
  * The classification, over the org's data root:
  *
  *   agents/<name>/   <name>:agents 0700   the agent's own, invisible to its peers
- *   log/             root:root 0700       the substrate is the system's
+ *   log/             root:root 0700       the substrate is the system's: the vault, the
+ *                                         egress CA's key and the proxy's nonces with it
  *   shared/          root:agents          the shared floor: folders 2775, files g+rw, and
  *                                         a default ACL giving the group rwX, so what one
  *                                         agent lays another may edit
- *   system/          read-only to all     the harness's docs, but `ca.key`: the egress
- *                                         CA's key, root's alone, 0600
+ *   system/          read-only to all     the harness's docs and the egress CA's
+ *                                         certificate
  *
  * The order is boot's to keep: the group, then the users, then the owners; the seeding,
  * then `system/` made read-only. The sweeps are recursive, so a boot also mends ownership
@@ -183,14 +184,8 @@ async function shareTree(path: string): Promise<void> {
   }
 }
 
-/** `system/` made read-only to all, once everything boot lays there is laid; the egress
- *  CA's key stays root's alone. */
+/** `system/` made read-only to all, once everything boot lays there is laid. */
 export async function sealSystem(dir: string): Promise<void> {
   if (!asRoot()) return;
   await run("chmod", ["-R", "a-w,a+rX", `${dir}/system`]);
-  const key = `${dir}/system/ca.key`;
-  if (await Deno.stat(key).then(() => true, () => false)) await run("chmod", ["600", key]);
-  // the harness's own state there is its alone too
-  const state = `${dir}/system/proxy.json`;
-  if (await Deno.stat(state).then(() => true, () => false)) await run("chmod", ["600", state]);
 }

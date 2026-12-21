@@ -55,6 +55,7 @@ import {
 } from "./runner.ts";
 import type { Log, UsageRow } from "./store/log.ts";
 import { databaseOf, storeAt } from "./store/mod.ts";
+import { isKmsKey, keyPath } from "./store/seal.ts";
 import { type Clock, tick } from "./tick.ts";
 import { retain, retainedLine, RETENTION_EVERY_MS } from "./retention.ts";
 import { reportSends, resumeUnended, shellUpdate, updateDraft } from "./late.ts";
@@ -421,6 +422,10 @@ export async function start(
       store,
       bubble,
       mounts: catalog()?.deployment.mounts,
+      // the vault's key file, when the knob names one: no bubble reads it
+      hidden: deployment.vaultKey && !isKmsKey(deployment.vaultKey)
+        ? [keyPath(deployment.vaultKey)]
+        : [],
       // read at each call, so a change of `export` reaches the next command
       exports: (agentId) => inCode.has(agentId) ? [] : settingsOf(org, agentId).export,
       // …and so does `sign`: the key git is issued, when the agent signs

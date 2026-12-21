@@ -3658,8 +3658,9 @@ true for exec (kernel handles it), false for control (only harness/human authori
      live** (`src/proxy/`, mandatory at start): every shell, bare or in its bubble, is
      issued `HTTPS_PROXY` and `HTTP_PROXY` (both cases of the latter, since curl reads
      plain HTTP's only lowercase) with nothing left out of them, and a
-     trust file — the system's roots followed by the liquen CA, minted once per install
-     under `data/system/`: nothing trusts it but the children we hand it to, so
+     trust file — the system's roots followed by the liquen CA, minted once per install,
+     its certificate under `data/system/` and its key under `data/log/`, which no shell
+     sees: nothing trusts it but the children we hand it to, so
      it is plumbing that makes a tool accept our proxy, not a credential. The file is
      handed under every name the common clients read a bundle by (`SSL_CERT_FILE`,
      `GIT_SSL_CAINFO` — git's libcurl is built with a CA path of its own and never reads
@@ -3672,8 +3673,10 @@ true for exec (kernel handles it), false for control (only harness/human authori
      `reqwest`, npm, and Node's `fetch` under `NODE_USE_ENV_PROXY`, which the shells
      carry). A connection without the agent's own nonce is answered `407`, so a process
      outside the agents' shells reaches neither a grant nor a tunnel. The nonce and the
-     port are kept beside the CA (`data/system/proxy.json`), so a job that outlives the
-     harness reaches the next one at the address it was handed. The agent and the
+     port are kept beside the CA's key (`data/log/proxy.json`), so a job that outlives the
+     harness reaches the next one at the address it was handed, and no shell reads a
+     peer's nonce there; a `ca.key` or `proxy.json` an org keeps under `data/system/` is
+     moved there when the proxy starts. The agent and the
      variable pick the grant: `frontedFor` fronts at most one row per variable for an
      agent — its own when it holds exactly one, the org's when it holds none and the org
      exactly one, the order its model keys take (`vaultKeys`): a member who connects a key
@@ -3800,7 +3803,7 @@ that asks for it.
   view holds the agent's own folder and no peer's, so a bubbled shell reaches its own door
   alone. A bare shell (one user owns everything) reaches every agent's door, and there the
   boundary is convention, as it is for the proxy, whose nonces a bare shell can read in a
-  peer's `/proc/<pid>/environ` or in `system/proxy.json`. A gateway's sandbox reaches no
+  peer's `/proc/<pid>/environ` or in `log/proxy.json`. A gateway's sandbox reaches no
   door: its shells are offered no operation.
 - **The first operation signs.** Some repositories take signed commits alone, so an agent
   that commits there needs a key, and the key must stay out of its shell the way a token
@@ -3888,8 +3891,11 @@ the boot says so on Linux, once per run.
 
 - **The view is the data classification**, enforced by mounts: the system read-only, the
   agent's folder writable and its `HOME`, `shared/` writable, `system/` read-only,
-  everything else absent (`log/`, `storage/`, the peers, the org's `.env`, the user's
-  home). No bubble or container mounts the store: `aread storage://…` reads a kept object
+  everything else absent (`log/` with the vault, the egress CA's key and every agent's
+  proxy nonce; `storage/`, the peers, the org's `.env`, the user's home). A key file a
+  folder the view shows holds — the vault's (`deployment.vaultKey`), the package
+  checkout's `.env` — is laid over with an unreadable file when it is there as the bubble
+  opens. No bubble or container mounts the store: `aread storage://…` reads a kept object
   through the agent's door, and `--to` lands it for a program that needs the bytes (ffmpeg,
   a transcriber). A session that stands elsewhere (`liquen cli` attached from a repo)
   gets a bubble whose view adds that directory, writable, with the classification laid
@@ -3952,11 +3958,12 @@ The Docker layout, concretely — one volume, one project, root supervising:
                              entrypoint.sh
 /app/data/                   the single volume, mounted where the project addresses it:
                              the org's living state
-  log/                       root:root 0700 — the substrate; no agent reads it directly
+  log/                       root:root 0700 — the substrate, the vault, the egress CA's
+                             key and the proxy's nonces; no agent reads it directly
   shared/                    root:agents — the shared floor: folders 2775, files g+rw,
                              and a default ACL giving the group rwX
-  system/                    read-only for everyone — the harness's docs; ca.key, the
-                             egress CA's key, root's alone, 0600
+  system/                    read-only for everyone — the harness's docs and the egress
+                             CA's certificate
   agents/<name>/             <name>:agents 0700 — personal, invisible to peers
 /home/<name> → /app/data/agents/<name>    $HOME IS the workspace
 ```

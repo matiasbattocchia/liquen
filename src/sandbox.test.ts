@@ -111,12 +111,19 @@ Deno.test("a shell spends its own grant by the variable's name, and keeps reachi
       "liquen proxy: CRM_TOKEN is no grant of a2's",
     );
     await sandbox.close();
-    // the next harness answers at the same address, to the same nonce
+    // the next harness answers at the same address, to the same nonce, from a state and a
+    // key it finds under system/, where every shell reads, and moves out of it
+    for (const f of ["proxy.json", "ca.key"]) {
+      await Deno.rename(`${dir}/log/${f}`, `${dir}/system/${f}`);
+    }
     sandbox = await openLocalSandbox(dir, { store, agents: ["a1", "a2"] });
     const [again, spentAgain] = (await curl(sandbox, "a1")).split("\n");
     assertEquals(again.split("|")[2], url);
     assertEquals(spentAgain, "Bearer REAL");
-    assertEquals((await Deno.stat(`${dir}/system/proxy.json`)).mode! & 0o777, 0o600);
+    assertEquals((await Deno.stat(`${dir}/log/proxy.json`)).mode! & 0o777, 0o600);
+    for (const f of ["proxy.json", "ca.key"]) {
+      assertEquals(await Deno.stat(`${dir}/system/${f}`).catch(() => null), null);
+    }
     await sandbox.close();
   } finally {
     await origin.shutdown();
@@ -164,7 +171,7 @@ Deno.test("a ground is added and removed while the sandbox stands: one agent's s
     const peer = sandbox.forAgent("a1").session("mind");
     const mine = sandbox.forAgent("a2").session("mind");
     assertEquals((await mine.ambient())[0], `cwd: ${dir}/agents/a2`);
-    const state = () => Deno.readTextFile(`${dir}/system/proxy.json`).then(JSON.parse);
+    const state = () => Deno.readTextFile(`${dir}/log/proxy.json`).then(JSON.parse);
     await mine.exec.bash.execute({ command: "true" }, new AbortController().signal);
     assertEquals(Object.keys((await state()).nonces), ["a2"]);
     await sandbox.remove("a2");
@@ -175,6 +182,86 @@ Deno.test("a ground is added and removed while the sandbox stands: one agent's s
     await sandbox.close();
     await Deno.remove(dir, { recursive: true });
   }
+});
+
+const hasBwrap = (() => {
+  try {
+    return new Deno.Command("bwrap", { args: ["--version"], stdout: "null", stderr: "null" })
+      .outputSync().success;
+  } catch {
+    return false;
+  }
+})();
+
+Deno.test({
+  name:
+    "in a bubble, a shell spends its own grant over TLS through the proxy, and reads neither a peer's nonce nor the CA's key",
+  ignore: !hasBwrap,
+  async fn() {
+    const org = await Deno.realPath(await Deno.makeTempDir());
+    const dir = `${org}/data`;
+    await Deno.mkdir(`${dir}/log`, { recursive: true });
+    // the host a1's grant names, reached by rerouting the runtime fetch the proxy
+    // re-originates with; everything before that last hop is the shipped path
+    const origin = Deno.serve(
+      { hostname: "127.0.0.1", port: 0, onListen: () => {} },
+      (req) => new Response(req.headers.get("authorization") ?? "-"),
+    );
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      return url.host === "crm.example.test"
+        ? realFetch(`http://127.0.0.1:${origin.addr.port}${url.pathname}`, init)
+        : realFetch(input, init);
+    }) as typeof fetch;
+    const store = storeAt({ engine: "sqlite", dir, docs: "filesystem" });
+    await membersAt(dir, "a1", "a2");
+    const vault = await store.vault();
+    await vault.put({
+      key: "token:crm:a1",
+      agentId: "a1",
+      value: { token: "REAL" },
+      extra: { env: "CRM_TOKEN", hosts: ["crm.example.test"] },
+    });
+    await vault.close();
+    const sandbox = await openLocalSandbox(dir, { store, agents: ["a1", "a2"], bubble: true });
+    const run = (agent: string, command: string) =>
+      sandbox.forAgent(agent).session("mind").exec.bash.execute(
+        { command },
+        new AbortController().signal,
+      ).then((out) => (typeof out === "string" ? out : (out as { output: string }).output).trim());
+    try {
+      // a2's nonce, as its own shell is handed it, and kept by the harness on disk
+      const theirs = (await run("a2", 'echo "$HTTPS_PROXY"')).match(/^http:\/\/a2:(\w{32})@/)![1];
+      assert((await Deno.readTextFile(`${dir}/log/proxy.json`)).includes(theirs));
+      // the leaf is the liquen CA's, trusted through the bundle; the nonce names a1
+      assertEquals(
+        await run(
+          "a1",
+          "curl -sS -H 'Authorization: Bearer sentinel-CRM_TOKEN' https://crm.example.test/x",
+        ),
+        "Bearer REAL",
+      );
+      // nothing in a1's view holds a2's nonce or a private key: each is said in two
+      // halves, so the call itself, kept in a1's folder, holds neither
+      const [head, tail] = [theirs.slice(0, 16), theirs.slice(16)];
+      assertEquals(
+        await run(
+          "a1",
+          `grep -rlsF -e "${head}""${tail}" -e "PRIVATE"" KEY" ${dir}; ` +
+            `test -r ${dir}/system/ca.pem && echo certificate; ` +
+            `test -e ${dir}/system/proxy.json || echo no-state; ` +
+            `test -e ${dir}/system/ca.key || echo no-key; test -e ${dir}/log || echo no-log`,
+        ),
+        "certificate\nno-state\nno-key\nno-log",
+      );
+    } finally {
+      await sandbox.close();
+      globalThis.fetch = realFetch;
+      await origin.shutdown();
+      await Deno.remove(org, { recursive: true });
+    }
+  },
 });
 
 Deno.test("git's config list in the environment is extended, never replaced", () => {

@@ -27,7 +27,7 @@ interface Org {
 /** An org's folder, and a1's ground on it, in bubbles. */
 async function withOrg(
   fn: (o: Org) => Promise<void>,
-  opts: Partial<Pick<BubbleOptions, "mounts">> = {},
+  opts: Partial<Pick<BubbleOptions, "mounts" | "hidden">> = {},
 ): Promise<void> {
   const org = await Deno.realPath(await Deno.makeTempDir());
   const dir = `${org}/data`;
@@ -61,7 +61,7 @@ const runOn = (shell: Shell) => async (command: string) => {
 /** One ground and a shell on it, ended with its bubbles. */
 async function withBubble(
   fn: (t: Org & { run: (command: string) => Promise<string>; shell: Shell }) => Promise<void>,
-  opts: Partial<Pick<BubbleOptions, "mounts">> = {},
+  opts: Partial<Pick<BubbleOptions, "mounts" | "hidden">> = {},
 ): Promise<void> {
   await withOrg(async (o) => {
     const ground = await o.ground();
@@ -213,6 +213,40 @@ Deno.test({
     } finally {
       await Deno.remove(tools, { recursive: true });
       await Deno.remove(repo, { recursive: true });
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "bubble: a key file a shown folder holds reads as nothing; one not there opens the bubble all the same",
+  ignore: !hasBwrap,
+  fn: async () => {
+    const tools = await Deno.realPath(await Deno.makeTempDir());
+    const repo = await Deno.realPath(await Deno.makeTempDir());
+    const elsewhere = await Deno.realPath(await Deno.makeTempDir());
+    await Deno.writeTextFile(`${tools}/lib.txt`, "beside the key");
+    await Deno.writeTextFile(`${tools}/vault.key`, "k".repeat(64));
+    await Deno.writeTextFile(`${elsewhere}/vault.key`, "k".repeat(64));
+    try {
+      await withBubble(async ({ run }) => {
+        assertEquals(await run(`cat ${tools}/lib.txt`), "beside the key");
+        assertEquals(await run(`{ cat ${tools}/vault.key 2>/dev/null; } | wc -c`), "0");
+      }, {
+        mounts: [tools, `${repo}:rw`],
+        // one in no shown folder, and one missing from a read-only folder and a writable one
+        hidden: [
+          `${tools}/vault.key`,
+          `${elsewhere}/vault.key`,
+          `${tools}/gone.key`,
+          `${repo}/gone.key`,
+        ],
+      });
+      // laid over where it is, never made where it is not
+      assertEquals(await Deno.readTextFile(`${tools}/vault.key`), "k".repeat(64));
+      assertEquals(await Deno.stat(`${repo}/gone.key`).catch(() => null), null);
+    } finally {
+      for (const d of [tools, repo, elsewhere]) await Deno.remove(d, { recursive: true });
     }
   },
 });

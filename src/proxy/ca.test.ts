@@ -63,7 +63,7 @@ Deno.test("openCA: each install mints a root of its own, its key readable by the
   try {
     const [a, b] = [await openCA(one), await openCA(two)];
     assert(await Deno.readTextFile(a.caPath) !== await Deno.readTextFile(b.caPath));
-    assertEquals((await Deno.stat(`${one}/system/ca.key`)).mode! & 0o777, 0o600);
+    assertEquals((await Deno.stat(`${one}/log/ca.key`)).mode! & 0o777, 0o600);
     const text = await certText(await Deno.readTextFile(a.caPath));
     assert(text.includes("CA:TRUE"), "the root must be a CA");
     // a leaf from one install does not verify against the other's root
@@ -79,14 +79,35 @@ Deno.test("openCA: a pair missing its key is minted anew", async () => {
   try {
     const first = await openCA(dir);
     const caPem = await Deno.readTextFile(first.caPath);
-    await Deno.remove(`${dir}/system/ca.key`);
+    await Deno.remove(`${dir}/log/ca.key`);
     const second = await openCA(dir);
     assert(await Deno.readTextFile(second.caPath) !== caPem);
     assert((await verify(second.caPath, (await second.leafFor("x.io")).cert)).ok);
-    assertEquals([...Deno.readDirSync(`${dir}/system`)].map((e) => e.name).sort(), [
-      "ca.key",
-      "ca.pem",
-    ]);
+    // the certificate where the shells read it, the key apart, no scratch left in either
+    assertEquals([...Deno.readDirSync(`${dir}/system`)].map((e) => e.name), ["ca.pem"]);
+    assertEquals([...Deno.readDirSync(`${dir}/log`)].map((e) => e.name), ["ca.key"]);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("openCA: a key under system/, where every shell reads, moves out to log/ and the root stays", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const first = await openCA(dir);
+    const caPem = await Deno.readTextFile(first.caPath);
+    // the key where every shell reads it, and another one already in log/
+    await Deno.rename(`${dir}/log/ca.key`, `${dir}/system/ca.key`);
+    const other = await Deno.makeTempDir();
+    await openCA(other);
+    await Deno.copyFile(`${other}/log/ca.key`, `${dir}/log/ca.key`);
+    await Deno.remove(other, { recursive: true });
+    const second = await openCA(dir);
+    assertEquals(await Deno.readTextFile(second.caPath), caPem); // not minted anew
+    assertEquals(await Deno.stat(`${dir}/system/ca.key`).catch(() => null), null);
+    assertEquals((await Deno.stat(`${dir}/log/ca.key`)).mode! & 0o777, 0o600);
+    // the key that signs is the certificate's own
+    assert((await verify(second.caPath, (await second.leafFor("x.io")).cert)).ok);
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
