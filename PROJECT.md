@@ -8113,6 +8113,31 @@ the scaffold's image had none of them. It now installs `python3`, `ripgrep` and 
 with `/usr/local/bin/fd` linked to Debian's `fdfind`, as turtle-agents' image does. Its apt
 layer grows from 105 MB to 156 MB. Each runs in an agent's shell as the agent's own user.
 
+### The scaffold's image caches what the org runs by URL, and has `liquen` (2026-12-21) — LANDED
+
+`deno install` caches the graph the org's imports reach, which left out what liquen runs by
+its URL: `liquen start` spawns each connection's `run.ts`, boot warms the shims' modules
+(`bin/afs.ts`, `bin/fetch.ts`, `bin/html.ts`) once an agent's ground is laid, and
+`liquen connect` runs its door's `connect.ts`. Each of them was fetched from jsr.io when
+first run in a container. The image now reads the locked version off `deno.lock`, lists
+off that release's `_meta.json` every export and every `src/main.ts`, `src/edge.ts`,
+`src/connect/<service>/{run,connect,config}.ts` and `src/bin/*.ts`, and caches them, so the
+list follows the release with no names in the template. `/usr/local/bin/liquen` runs
+`@liquen/liquen/liquen` with `/app/deno.jsonc`, so `docker exec <container> liquen status`
+works where the exec lands, as in turtle-agents' image.
+
+Built from the scaffold on denoland/deno:2.9.8 at 0.1.85: with the network cut, 37 of the
+49 listed modules loaded before and all 49 after; making an agent in a running container
+fetched `bin/afs.ts`, `bin/fetch.ts` and `bin/html.ts` before and nothing after. The cache
+layer grows from 64.8 MB to 81.6 MB; with the tools above, the image goes from 373 MB to
+436 MB.
+
+Open: a container still needs jsr.io at boot. main reads the package's seed docs with
+`fetch(new URL(rel, TEMPLATES))` (`store/seed.ts`), which no module cache serves, so with
+the network cut main exits with `fetch failed` in `seedOrg` and the supervisor restarts it
+in a loop. `package.ts` also fetches the release's `_meta.json` for its version, which
+degrades to `liquen ?` rather than failing.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

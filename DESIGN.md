@@ -3991,7 +3991,12 @@ owner and group are read off the folder, since the user may not be made yet, and
 there is never written through. Only the owner is set: a new doc has the default mode and
 a rewritten one keeps its own, since what an agent is to read and never edit is laid in
 `system/`, never in its folder or `shared/`. The image carries no state and no secret: `.dockerignore` keeps `data/` and `.env` out of `COPY`, so nothing of the
-image's lies under the volume mounted at `/app/data`.
+image's lies under the volume mounted at `/app/data`. Its module cache holds, at the
+release the org's lock pins, the modules the org runs by their URL, which no import
+reaches: main and the edge, each connection's `run.ts` and `config.ts`, the connect doors,
+the shims' modules and the exports the tasks name, listed off the release's own manifest.
+`liquen` on its PATH is the org's `deno task`, so `docker exec <container> liquen <task>`
+runs one in the org.
 
 Local (dev, one user — same shape, no enforcement): `<root>/data/{log/, system/,
 shared/, agents/<name>/}` (the vault is a table in `log/log.db`) — `agents/<name>/` plays `/home/<agent>`. **An agent is a row
