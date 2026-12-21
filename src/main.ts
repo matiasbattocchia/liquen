@@ -101,7 +101,7 @@ import { collect } from "./store/storage.ts";
 import type { Cause, Delta, Event, EventId, PresenceLevel } from "./types.ts";
 import { checkToolDocs } from "./tooldoc.ts";
 import { type BashInput, bashShape } from "./exec/bash.ts";
-import { partialToolHomes, shownFolder } from "./exec/bubble.ts";
+import { degradedNetwork, partialToolHomes, shownFolder } from "./exec/bubble.ts";
 import { DOC_TOOLS } from "./exec/docs.ts";
 import {
   DEFAULT_BACKLOG_HOURS,
@@ -425,6 +425,7 @@ export async function start(
       store,
       bubble,
       mounts: catalog()?.deployment.mounts,
+      network: catalog()?.deployment.network,
       // the vault's key file, when the knob names one: no bubble reads it
       hidden: vaultKey ? [vaultKey] : [],
       // read at each call, so a change of `export` reaches the next command
@@ -461,6 +462,10 @@ export async function start(
         "bubble of its own that sees its folder, the shared floor and the system",
     );
   }
+  // a bubble that asked for a network of its own and cannot have one is on this machine's,
+  // which the boot says loudly
+  const shared = bubble ? degradedNetwork(catalog()?.deployment.network) : null;
+  if (shared) console.error(`[exec] DEGRADED: ${shared}`);
   for (const home of bubble ? partialToolHomes(catalog()?.deployment.mounts ?? []) : []) {
     console.error(
       `[exec] a bubble shows ${home} only by its PATH folders: deployment.mounts ` +

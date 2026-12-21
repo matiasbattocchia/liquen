@@ -10,6 +10,7 @@ import { membersAt } from "./testing.ts";
 import { GRANT_HOSTS } from "./connect/github/connect.ts";
 import { openCA } from "./proxy/ca.ts";
 import { signerAt } from "./exec/bash.ts";
+import { findPasta } from "./exec/bubble.ts";
 
 Deno.test("a session's shell is its own and kept: where one stands, its sibling does not", async () => {
   const dir = await Deno.makeTempDir();
@@ -184,6 +185,9 @@ Deno.test("a ground is added and removed while the sandbox stands: one agent's s
   }
 });
 
+/** The loopback a shell on a network of its own reaches without the proxy. */
+const LOCAL = "localhost,127.0.0.1,::1";
+
 const hasBwrap = (() => {
   try {
     return new Deno.Command("bwrap", { args: ["--version"], stdout: "null", stderr: "null" })
@@ -234,6 +238,22 @@ Deno.test({
       // a2's nonce, as its own shell is handed it, and kept by the harness on disk
       const theirs = (await run("a2", 'echo "$HTTPS_PROXY"')).match(/^http:\/\/a2:(\w{32})@/)![1];
       assert((await Deno.readTextFile(`${dir}/log/proxy.json`)).includes(theirs));
+      // on a network of its own, the shell reaches a server of its own on its loopback
+      // without the proxy, which dials this machine's
+      if (findPasta()) {
+        assertEquals(await run("a1", 'echo "$NO_PROXY $no_proxy"'), `${LOCAL} ${LOCAL}`);
+        assertEquals(
+          await run(
+            "a1",
+            'deno eval \'Deno.serve({ hostname: "127.0.0.1", port: 8765, onListen() {} }, ' +
+              '() => new Response("mine"))\' >/dev/null 2>&1 & ' +
+              "for i in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:8765/ && break; " +
+              "sleep 0.1; done; curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/; " +
+              "kill %1",
+          ),
+          "200",
+        );
+      }
       // the leaf is the liquen CA's, trusted through the bundle; the nonce names a1
       assertEquals(
         await run(

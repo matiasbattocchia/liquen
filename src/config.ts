@@ -179,6 +179,8 @@ export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export const PRESENCE_LEVELS: readonly PresenceLevel[] = ["off", "waiting", "tools"];
 /** The model providers a transport exists for (transport/mod.ts); `provider: null` ⇒ the first. */
 export const PROVIDERS = ["anthropic", "google"] as const;
+/** The networks a bubble may be on (`deployment.network`). */
+export const NETWORKS = ["own", "host"] as const;
 export type ProviderName = (typeof PROVIDERS)[number];
 export const ACTIONS: readonly PolicyAction[] = ["allow", "ask", "deny"];
 
@@ -255,6 +257,7 @@ export interface OrgConfig {
     vaultKey: string | null; // null ⇒ the vault in plaintext; a Cloud KMS key's name or a key file ⇒ sealed
     sandbox: string | null; // null ⇒ shells on this machine; "bwrap" ⇒ in bubbles; a URL ⇒ that gateway's
     mounts: string[]; // more of this machine a bubble shows, read-only unless `:rw`
+    network: "own" | "host"; // a bubble's network: its own through pasta, or this machine's
     sandboxSleepMinutes: number; // a gateway sandbox's life after its last bash call
   };
   shared: {
@@ -423,8 +426,8 @@ const DEPLOYMENT: Entry[] = [
     value: null,
     doc: 'where the agents\' shells run: null ⇒ this machine, as you; "bwrap" ⇒ this ' +
       "machine, each agent in a bubble of its own (bubblewrap, the recommended way on " +
-      "Linux) that sees its own folder, the shared floor and the system, and reaches the " +
-      "network as this machine does; the URL of a Cloudflare sandbox gateway " +
+      "Linux) that sees its own folder, the shared floor and the system, on the network " +
+      "deployment.network names; the URL of a Cloudflare sandbox gateway " +
       "(sandbox/cloudflare in the package) ⇒ one sandbox per agent there, its bearer token " +
       "read from SANDBOX_API_KEY; needs docs: database, since the sandbox cannot reach files " +
       "on this machine",
@@ -439,6 +442,17 @@ const DEPLOYMENT: Entry[] = [
       "shim finds its tool from HOME, which in a bubble is the agent's folder, so the tools " +
       "need their own folders on PATH (mise activate does that). Every agent sees what is " +
       "named; none may hold the org's folder or lie in it",
+  },
+  {
+    key: "network",
+    value: "own",
+    doc: 'the network a bubble (sandbox "bwrap") is on: "own" ⇒ one of its own, the ' +
+      "internet through pasta (the passt package) and this machine through the egress " +
+      'proxy alone, which dials nothing of this machine\'s for it; "host" ⇒ this ' +
+      "machine's, so the agents reach its own services (a database, a dev server, another " +
+      "org) as you do. Without pasta a bubble is on this machine's network, and the boot " +
+      "and `liquen status` say so. A harness running as root gives its agents users, not " +
+      "bubbles, and a gateway's sandboxes are its own: neither reads it",
   },
   {
     key: "sandboxSleepMinutes",
@@ -1426,6 +1440,12 @@ function validateDeployment(where: OrgConfig["deployment"], path: string): void 
   }
   const mounts = checkMounts(where.mounts);
   if (mounts) throw new Error(`${path}: deployment.mounts ${mounts}`);
+  const network = checkNetwork(where.network);
+  if (network) {
+    throw new Error(
+      `${path}: deployment.network ${network} (got ${JSON.stringify(where.network)})`,
+    );
+  }
   const vaultKey = checkVaultKey(where.vaultKey);
   if (vaultKey) {
     throw new Error(
@@ -1524,6 +1544,11 @@ export function checkSandbox(v: unknown, docs: unknown): string | null {
   return docs === "database"
     ? null
     : 'needs deployment.docs: "database" — a sandbox cannot reach files here';
+}
+
+/** What `deployment.network` may hold: `own` or `host`. A complaint, or null when fine. */
+export function checkNetwork(v: unknown): string | null {
+  return NETWORKS.includes(v as typeof NETWORKS[number]) ? null : 'must be "own" or "host"';
 }
 
 /** What `deployment.mounts` may hold: absolute paths, or paths under `~/`, each perhaps ending

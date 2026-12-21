@@ -2,7 +2,9 @@ import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/
 import { type ExecGround, installExecGround } from "./bash.ts";
 import {
   type BubbleOptions,
+  degradedNetwork,
   endBubbles,
+  findPasta,
   mountOf,
   openBubble,
   partialToolHomes,
@@ -18,6 +20,8 @@ import type { Draft, MessageEvent } from "../types.ts";
 
 const live = () => new AbortController().signal;
 
+const hasPasta = findPasta() !== null;
+
 const hasBwrap = (() => {
   try {
     return new Deno.Command("bwrap", { args: ["--version"], stdout: "null", stderr: "null" })
@@ -26,6 +30,9 @@ const hasBwrap = (() => {
     return false;
   }
 })();
+
+/** What a test may open its bubbles with. */
+type Opened = "mounts" | "hidden" | "network" | "proxyPort" | "pasta";
 
 interface Org {
   org: string;
@@ -36,7 +43,7 @@ interface Org {
 /** An org's folder, and a1's ground on it, in bubbles. */
 async function withOrg(
   fn: (o: Org) => Promise<void>,
-  opts: Partial<Pick<BubbleOptions, "mounts" | "hidden">> = {},
+  opts: Partial<Pick<BubbleOptions, Opened>> = {},
 ): Promise<void> {
   const org = await Deno.realPath(await Deno.makeTempDir());
   const dir = `${org}/data`;
@@ -70,7 +77,7 @@ const runOn = (shell: Shell) => async (command: string) => {
 /** One ground and a shell on it, ended with its bubbles. */
 async function withBubble(
   fn: (t: Org & { run: (command: string) => Promise<string>; shell: Shell }) => Promise<void>,
-  opts: Partial<Pick<BubbleOptions, "mounts" | "hidden">> = {},
+  opts: Partial<Pick<BubbleOptions, Opened>> = {},
 ): Promise<void> {
   await withOrg(async (o) => {
     const ground = await o.ground();
@@ -160,8 +167,33 @@ Deno.test({
     }),
 });
 
+/** A server on this machine's loopback, or at `hostname`, that says `word` to each
+ *  connection. */
+function says(word: string, hostname = "127.0.0.1") {
+  const listener = Deno.listen({ hostname, port: 0 });
+  const serving = (async () => {
+    for await (const c of listener) {
+      await c.write(new TextEncoder().encode(word)).catch(() => {});
+      c.close();
+    }
+  })();
+  return {
+    port: (listener.addr as Deno.NetAddr).port,
+    close: async () => {
+      listener.close();
+      await serving.catch(() => {});
+    },
+  };
+}
+
+/** What a connection to this machine's loopback at `port` reads, from a shell. */
+const dial = (port: number, address = "127.0.0.1") =>
+  `timeout 5 bash -c 'exec 3<>/dev/tcp/${address}/${port} && head -c 64 <&3' 2>/dev/null ` +
+  "|| echo refused";
+
 Deno.test({
-  name: "bubble: the network is the machine's — its loopback answers, and the bubble's own server",
+  name:
+    "bubble: on this machine's network its loopback answers, and the bubble's own server answers it",
   ignore: !hasBwrap,
   fn: () =>
     withBubble(async ({ run, dir }) => {
@@ -197,7 +229,124 @@ Deno.test({
       await c.read(buf);
       c.close();
       assertEquals(new TextDecoder().decode(buf), "mine");
-    }),
+    }, { network: "host" }),
+});
+
+Deno.test({
+  name:
+    "bubble: a network of its own reaches nothing of this machine but the proxy's port, and the world and its names through pasta",
+  ignore: !hasBwrap || !hasPasta,
+  fn: async () => {
+    const proxy = says("the proxy"), service = says("a local service");
+    try {
+      await withBubble(async ({ run }) => {
+        assertEquals(await run(dial(proxy.port)), "the proxy");
+        assertEquals(await run(dial(service.port)), "refused");
+        // nor at this machine's other addresses, where a service on every address answers
+        const everywhere = says("every address", "0.0.0.0");
+        try {
+          for (const i of Deno.networkInterfaces()) {
+            if (i.family !== "IPv4" || i.address.startsWith("127.")) continue;
+            const reached = await run(dial(everywhere.port, i.address));
+            assertEquals(reached, "refused", `${i.name} ${i.address}`);
+          }
+        } finally {
+          await everywhere.close();
+        }
+        assertEquals(await run("grep nameserver /etc/resolv.conf"), "nameserver 169.254.1.1");
+        // names resolve inside wherever this machine resolves them
+        const outside = await new Deno.Command("getent", { args: ["hosts", "example.com"] })
+          .output();
+        if (outside.success) {
+          assertStringIncludes(await run("getent hosts example.com"), "example.com");
+        }
+      }, { network: "own", proxyPort: proxy.port });
+    } finally {
+      await proxy.close();
+      await service.close();
+    }
+  },
+});
+
+Deno.test({
+  name: "bubble: without pasta, or with one that refuses, the bubble is on this machine's network",
+  ignore: !hasBwrap,
+  fn: async () => {
+    const service = says("a local service");
+    try {
+      for (const pasta of [null, "/bin/false"]) {
+        await withBubble(async ({ run }) => {
+          assertEquals(await run(dial(service.port)), "a local service");
+        }, { network: "own", pasta });
+      }
+    } finally {
+      await service.close();
+    }
+    // the boot's and status's word on it
+    assertStringIncludes(degradedNetwork("own", null)!, "install the passt package");
+    assertStringIncludes(degradedNetwork("own", "/usr/bin/pasta", null)!, "install iproute2");
+    assertEquals(degradedNetwork("own", "/usr/bin/pasta", "/usr/bin/ip"), null);
+    assertEquals(degradedNetwork("host", null), null);
+  },
+});
+
+Deno.test({
+  name:
+    "bubble: pasta lives as its bubble does — adopted with it, ended with it, gone when it is killed",
+  ignore: !hasBwrap || !hasPasta,
+  fn: async () => {
+    const proxy = says("the proxy");
+    const alive = (p: { pid: number; start: string }) => {
+      try {
+        const stat = Deno.readTextFileSync(`/proc/${p.pid}/stat`);
+        const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+        return fields[19] === p.start && fields[0] !== "Z";
+      } catch {
+        return false;
+      }
+    };
+    const gone = async (p: { pid: number; start: string }) => {
+      for (let i = 0; i < 40 && alive(p); i++) await new Promise((r) => setTimeout(r, 100));
+      return !alive(p);
+    };
+    try {
+      await withOrg(async ({ ground, dir }) => {
+        const records = `${dir}/log/bubbles/a1`;
+        const kept = () =>
+          [...Deno.readDirSync(records)].filter((e) => e.name.endsWith(".json"))
+            .map((e) => JSON.parse(Deno.readTextFileSync(`${records}/${e.name}`)));
+        const first = await ground();
+        const [opened] = kept();
+        assert(opened.pasta && alive(opened.pasta));
+        await first.close("leave");
+        // the next harness adopts the bubble, its network and all
+        const next = await ground();
+        assertEquals(kept().map((k) => k.pasta), [opened.pasta]);
+        assertEquals(await runOn(next.shell())(dial(proxy.port)), "the proxy");
+        await next.close("leave");
+        // one whose proxy is at another port is another bubble: the left one, idle, ends
+        const moved = await openBubble({
+          dir,
+          agentId: "a1",
+          network: "own",
+          proxyPort: proxy.port + 1,
+        });
+        assert(await gone(opened.pasta), "pasta outlived its bubble's end");
+        const [other] = kept();
+        await moved.close("end");
+        assert(await gone(other.pasta), "pasta outlived its bubble's end");
+        // killed by anyone else, the bubble takes its pasta with it
+        const third = await ground();
+        const [last] = kept();
+        await third.close("leave");
+        Deno.kill(last.init, "SIGKILL");
+        assert(await gone(last.pasta), "pasta outlived its bubble");
+        await endBubbles(dir);
+      }, { network: "own", proxyPort: proxy.port });
+    } finally {
+      await proxy.close();
+    }
+  },
 });
 
 Deno.test({
@@ -371,10 +520,11 @@ Deno.test({
       await first.close("leave");
       // as another version of the harness would have opened it
       const records = `${dir}/log/bubbles/a1`;
-      for (const e of Deno.readDirSync(records)) {
+      for (const e of [...Deno.readDirSync(records)]) {
         if (!e.name.endsWith(".json")) continue;
         const kept = JSON.parse(Deno.readTextFileSync(`${records}/${e.name}`));
-        Deno.writeTextFileSync(`${records}/${e.name}`, JSON.stringify({ ...kept, view: "old" }));
+        Deno.removeSync(`${records}/${e.name}`);
+        Deno.writeTextFileSync(`${records}/old.json`, JSON.stringify({ ...kept, view: "old" }));
       }
       const next = await ground();
       try {

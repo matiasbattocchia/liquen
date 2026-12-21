@@ -17,7 +17,8 @@
  */
 
 import { openStore } from "../store/mod.ts";
-import { findRoot, orgFlag, orgOf, parseDeclared, settingsOf } from "../config.ts";
+import { findRoot, orgFlag, orgOf, parseDeclared, readFile, settingsOf } from "../config.ts";
+import { bubblesNetwork } from "../exec/bubble.ts";
 import { entry } from "../entry.ts";
 import { helpFlag } from "./help.ts";
 import type { Log } from "../store/log.ts";
@@ -82,6 +83,10 @@ export interface OrgStatus {
    *  public half of its key, once main has made it. */
   signing: { agent: string; on: boolean; key?: string }[];
   turns: AgentTurns[];
+  /** When the agents' shells run in bubbles: the network they ask for (`deployment.network`),
+   *  why they are all on this machine's when pasta is missing, and the agents with a living
+   *  bubble there though their own was asked. */
+  bubbles?: { network: "own" | "host"; degraded: string | null; onHost: string[] };
 }
 
 /** Every fact `status` reports, read through the store's ports. */
@@ -186,10 +191,32 @@ if (import.meta.main) {
     const creds = await store.vaultRows();
     try {
       const s = await statusOf(log, creds);
+      const { deployment } = await readFile(root);
+      if (deployment.sandbox === "bwrap") {
+        s.bubbles = await bubblesNetwork(`${root}/data`, deployment.network);
+      }
       const seal = await creds.seal();
       if (json) {
         console.log(JSON.stringify(s, null, 2));
         return;
+      }
+      if (s.bubbles) {
+        const { network, degraded, onHost } = s.bubbles;
+        console.log('bubbles (deployment.sandbox "bwrap"):');
+        console.log(
+          degraded
+            ? `  network ${network} — DEGRADED: ${degraded}`
+            : network === "own"
+            ? "  network own — each bubble on a network of its own, through pasta"
+            : "  network host — on this machine's network, its own services in reach",
+        );
+        for (const agent of onHost) {
+          console.log(
+            `  ${agent}: a bubble on this machine's network — pasta could not give it its own ` +
+              "(the run log says why); `liquen restart` tries again",
+          );
+        }
+        console.log();
       }
       console.log("agents (the roster, each with the settings it resolves to):");
       for (const a of s.agents) {

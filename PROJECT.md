@@ -8300,6 +8300,101 @@ path in, and none for the data root's state or a checkout's root.
 Open: a record left by a harness before this change names no covers, so its bubble is
 checked only once a harness adopts it.
 
+### A bubble has a network of its own, through pasta (2026-12-21) — LANDED
+
+Decided with the user: a bubble shared this machine's network, so its shells reached every
+service on the machine's loopback (a database, a dev server, another org's edge). Now each
+bubble gets a network of its own by default, with pasta (the passt package) as its way to
+the internet, and `deployment.network: "host"` keeps the shared network for an org whose
+agents should reach local services.
+
+- **The namespace and pasta.** `unshare --user --map-current-user --net` makes the network
+  namespace around bubblewrap, in a user namespace of the harness user's. It cannot be
+  bubblewrap's own: with `--dev`, bubblewrap makes its namespaces in a user namespace that
+  maps root and moves the sandbox into a nested one, so nothing that enters the sandbox's
+  user namespace holds a capability over its network (or its mounts). pasta attaches to
+  bubblewrap's first process from outside (`pasta --config-net … <pid>`), joins that user
+  namespace and the network one, configures the interface from this machine's, and forks
+  into the background with a pid file. Every forward is explicit, since pasta forwards
+  every bound port in both directions unless told: `-t none -u none -U none`, and `-T
+  <proxy port>` alone, which carries the shells' `HTTPS_PROXY` address to the proxy on this
+  machine's loopback. `--no-map-gw` keeps the gateway address from meaning this machine.
+  A call enters the network namespace with the rest (`nsenter -n`).
+- **This machine's other addresses.** pasta dials from this machine whatever the namespace
+  sends, so a service of this machine's that listens on every address answered at each of
+  its other addresses (a Docker bridge's, tailscale's); only the main interface's address
+  is the namespace's own. Each of this machine's addresses is made unreachable inside the
+  namespace (`ip route replace unreachable`, entered through the outer user namespace), and
+  a call that finds an address that came since (a container network brought up, a VPN)
+  fences it too. Checked by hand on this laptop: before, a bubble reached a wildcard
+  listener at every bridge and tailscale address.
+- **The proxy is the one way to this machine**, so for such an org it refuses this machine
+  as the network does (`proxy/machine.ts`): a name is resolved once by the system's
+  resolver, refused (403, the reason as the phrase) when any address is loopback, the
+  unspecified one, or an interface's, and the address checked is the one dialed for a
+  bridged tunnel and an upgrade. A name that resolves to nothing is dialed as named and
+  fails there. A grant naming a local service (`--hosts localhost:8080`) is spent only by
+  an org on `"host"`, and the refusal says so. The bubble's loopback is its own, so its
+  shells are issued `NO_PROXY` (and `no_proxy`) for `localhost`, `127.0.0.1` and `::1`:
+  without it a shell's request to a server it runs itself (the `publish` tool tells it to
+  try one at `127.0.0.1:8000`) went to the proxy, which dials this machine's loopback.
+- **DNS.** The bubble's resolver file names `169.254.1.1`, which pasta answers
+  (`--dns-forward`) from this machine's first nameserver, a loopback one included
+  (systemd-resolved's `127.0.0.53`), following that file's changes. The file is laid over
+  `/etc/resolv.conf`, or where its link leads when that is outside the view. A bubble on
+  this machine's network resolved no name at all on a machine whose `/etc/resolv.conf`
+  links to `/run/systemd/resolve/stub-resolv.conf`, since no bubble shows `/run`; it now
+  gets a copy of the machine's file laid there.
+- **Lifetime.** pasta ends within a second of the process it attached to, whoever ends the
+  bubble, and a bubble's end (`close("end")`, a stop's `endBubbles`, an idle one left for
+  another view) kills it too, by its recorded pid and start. An adopted bubble keeps its
+  pasta. The proxy's port is part of a bubble's identity, since pasta forwards that one:
+  the proxy keeps its port across restarts unless another process took it, and then the
+  bubble is not adopted and ends once no job runs in it. A bubble's record is named by its
+  place and its view now: one left for another view at the same place had the same file,
+  and its end deleted the record of the bubble that replaced it, which no stop could then
+  find.
+- **Degrade, never refuse.** With no pasta, every bubble is on this machine's network, and
+  the boot says `[exec] DEGRADED: …`, naming the package, as `liquen status` does in a
+  `bubbles` section; with no `ip`, the boot and status say this machine's other addresses
+  stay in reach. A bubble pasta cannot attach to (or `unshare` cannot make a namespace
+  for) is opened on this machine's network, says so in the run log, and `liquen status`
+  names its agent.
+- **Scope.** A root harness's per-agent users and a gateway's sandboxes are not bubbles and
+  read no `deployment.network`. The scaffold's image and turtle-agents' run a root harness,
+  so neither needs passt or iproute2.
+
+What changes for an agent on the default: a server it runs on its bubble's loopback is no
+longer reached from this machine, since nothing is forwarded in; `deployment.network:
+"host"` is the way back.
+
+Tests: a config takes `own` (the default) or `host` and refuses anything else; with
+pasta on the machine, a bubble reaches the proxy's port and nothing else of this machine's
+loopback, nor a wildcard listener at any of its other IPv4 addresses (the test fails with
+the fence taken out), its resolver names pasta's address, and it resolves a name this
+machine resolves; a shell the sandbox issues the proxy reaches a server it runs on its own
+loopback; without pasta, or with a pasta that refuses (`/bin/false`), the bubble
+is on this machine's network; pasta is adopted with its bubble, ends with it at another
+proxy port and at an end, and goes within seconds when the bubble's first process is
+killed from outside; the proxy refuses a tunnel, a plain request and an upgrade to this
+machine, audited, and dials a name at the address it resolved to; `ofThisMachine` and
+`offThisMachine` on literals, `localhost`, an interface's address and a name that does not
+resolve. End to end on a throwaway org with a local HTTP server on a random loopback port
+(pasta 2026_12_04, systemd-resolved): by default, a shell in the agent's bubble with the
+proxy settings it is issued got the proxy's refusal for the server, could not connect to
+it directly, fetched `https://example.com` through the proxy (200) and resolved names;
+with `network: host` it reached the server both ways; no pasta or bubble outlived the
+stops.
+
+Open: the proxy checks a name once and pins the address only where it dials itself; a
+request it serves through `fetch` (a terminated tunnel, plain HTTP) is resolved again
+there, so a name whose answer changes between the two reaches what the second answer
+names. An address that appears on this machine is reachable from a bubble until its next
+call fences it. A pasta that dies before its bubble leaves the bubble with no network
+until it ends; nothing attaches a new one. A resolver file laid over a regular
+`/etc/resolv.conf` is dropped by a rename of that file (a network manager's), which then
+shows the machine's own, so DNS stays up only where that names a non-loopback server.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

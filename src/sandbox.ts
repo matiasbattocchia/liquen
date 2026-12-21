@@ -39,7 +39,8 @@ import {
   sandboxIdOf,
 } from "./exec/gateway.ts";
 import { DEFAULT_SANDBOX_SLEEP_MINUTES } from "./config.ts";
-import { openBubble } from "./exec/bubble.ts";
+import { findPasta, openBubble } from "./exec/bubble.ts";
+import { offThisMachine } from "./proxy/machine.ts";
 
 /** One session's place in the sandbox: its shell (where it stands, what it left running),
  *  the agent's folder on this ground, and the files port its references resolve through. */
@@ -114,6 +115,9 @@ export interface LocalSandboxOptions {
   mounts?: string[];
   /** Key files no bubble shows, though a folder it shows may hold them: the vault's. */
   hidden?: string[];
+  /** The `deployment.network` knob: each bubble on a network of its own, which reaches this
+   *  machine at the proxy's port alone, or on this machine's. */
+  network?: "own" | "host";
   /** An agent's public signing key when its commits are signed (the `sign` setting,
    *  secrets.ts), else null: asked at each call, so signing turned on reaches the next
    *  command. */
@@ -141,12 +145,17 @@ export async function openLocalSandbox(
     bubble,
     mounts = [],
     hidden = [],
+    network = "own",
     signingKey,
   }: LocalSandboxOptions,
 ): Promise<Sandbox> {
+  // bubbles on networks of their own, where pasta can give them one: the proxy is then
+  // their one way to this machine, and keeps the rest of it out of their reach
+  const pasta = findPasta();
+  const own = !!bubble && network === "own" && pasta !== null;
   // the egress proxy (§9): front every credential row that declares an env var — user
   // space gets the placeholder + proxy env, never a real credential
-  const proxy = await installProxy(dir, store);
+  const proxy = await installProxy(dir, store, own ? offThisMachine : undefined);
   const storage = store.storage();
   const grounds = new Map<string, ExecGround>();
   const add = async (agentId: string) => {
@@ -170,7 +179,9 @@ export async function openLocalSandbox(
         [...git, ...await signing()],
       );
     };
-    const bubbled = bubble ? () => openBubble({ dir, agentId, mounts, hidden }) : undefined;
+    const bubbled = bubble
+      ? () => openBubble({ dir, agentId, mounts, hidden, network, proxyPort: proxy.port, pasta })
+      : undefined;
     grounds.set(agentId, await installExecGround(dir, agentId, userEnv, bashWaitMs, bubbled));
   };
   for (const agentId of agents) await add(agentId);
@@ -358,7 +369,10 @@ export function openCloudflareSandbox(
  *  at it by HTTPS_PROXY and by HTTP_PROXY in both cases (curl reads plain HTTP's only
  *  lowercase), with nothing left out: the proxy dials loopback as readily as the world, so
  *  a grant naming a local service is spent there too, and a client that reads no proxy
- *  setting goes straight out. The proxy terminates only the authorities a fronted
+ *  setting goes straight out. Bubbles on networks of their own are the exception: the proxy
+ *  is their one way to this machine, so it refuses this machine to them (`route`,
+ *  proxy/machine.ts), as their network does, and their loopback is their own, so a request
+ *  to it skips the proxy (`NO_PROXY`) and reaches the agent's own servers. The proxy terminates only the authorities a fronted
  *  grant binds (where a placeholder can ride and the swap has to see plaintext) and
  *  bridges every other tunnel blind, so the world answers with its own certificates.
  *  The trust file user space is handed is the system
@@ -376,6 +390,8 @@ export function openCloudflareSandbox(
  *  the helper answers with the placeholder, which the proxy reads out of git's Basic
  *  header like any other. */
 interface ProxyHandle {
+  /** The port it listens on, on this machine's loopback. */
+  port: number;
   /** What an agent's shells are issued: the variables, and the entries of git's config
    *  list (`withGitConfig`). */
   env: (agentId: string) => Promise<{ vars: Record<string, string>; git: [string, string][] }>;
@@ -470,6 +486,9 @@ interface ProxyState {
 
 const PROXY_STATE = "proxy.json";
 
+/** The loopback names a shell on a network of its own reaches without the proxy. */
+const LOOPBACK = "localhost,127.0.0.1,::1";
+
 async function readProxyState(path: string): Promise<ProxyState> {
   try {
     const s = JSON.parse(await Deno.readTextFile(path));
@@ -494,7 +513,11 @@ function sameNonce(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-async function installProxy(dir: string, store: Store): Promise<ProxyHandle> {
+async function installProxy(
+  dir: string,
+  store: Store,
+  route?: ProxyDeps["route"],
+): Promise<ProxyHandle> {
   const creds = await store.vault();
   const log = await store.log();
   const broker = createGrantBroker({ creds });
@@ -542,6 +565,7 @@ async function installProxy(dir: string, store: Store): Promise<ProxyHandle> {
           typeof h === "string" && /:\d+$/.test(h) && hostAllowed([h], authority)
         )
       ),
+    ...(route ? { route } : {}),
   };
   // the port it held before, while nothing else does
   let proxy: Proxy;
@@ -565,11 +589,15 @@ async function installProxy(dir: string, store: Store): Promise<ProxyHandle> {
     PIP_CERT: bundle,
     NODE_EXTRA_CA_CERTS: proxy.caPath, // node adds to its own roots — the CA alone suffices
     DENO_CERT: proxy.caPath, // so does deno
+    // on a network of its own the loopback is the bubble's, where the agent's own servers
+    // answer, and the proxy's is this machine's: a loopback request goes straight
+    ...(route ? { NO_PROXY: LOOPBACK, no_proxy: LOOPBACK } : {}),
   };
   // what each agent was last fronted, so the line is said when it changes
   const said = new Map<string, string>();
   console.error(`egress proxy on :${proxy.port}`);
   return {
+    port: proxy.port,
     env: async (agentId) => {
       fronted = await read();
       if (!Object.hasOwn(state.nonces, agentId)) {

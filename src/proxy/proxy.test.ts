@@ -1,6 +1,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { callerOf, type EgressAudit, type ProxyDeps, proxyRequest, startProxy } from "./proxy.ts";
 import { openCA } from "./ca.ts";
+import { Refused } from "./machine.ts";
 import type { GrantBroker } from "./grants.ts";
 
 /** The agent every test's shell speaks as, by its nonce. */
@@ -956,4 +957,71 @@ Deno.test("proxyRequest: a Basic placeholder is held to the plain-HTTP rule like
     },
   );
   assertEquals([res.status, dialed], [403, 0]);
+});
+
+Deno.test("startProxy: this machine out of reach — a tunnel, a plain request and an upgrade to it are refused, and a name is dialed where it resolved", async () => {
+  const dir = await Deno.makeTempDir();
+  const ca = await openCA(dir);
+  const seen: EgressAudit[] = [];
+  // "elsewhere.test" stands for a host of the world, at an origin this test runs
+  const origin = Deno.listen({ hostname: "127.0.0.1", port: 0 });
+  const port = (origin.addr as Deno.NetAddr).port;
+  const answering = (async () => {
+    for await (const c of origin) {
+      await c.write(new TextEncoder().encode("from elsewhere")).catch(() => {});
+      c.close();
+    }
+  })();
+  const proxy = startProxy({
+    ca,
+    caller,
+    grantFor,
+    broker: fakeBroker(),
+    audit: (a) => seen.push(a),
+    terminates: () => false,
+    route: (host) =>
+      host === "elsewhere.test"
+        ? Promise.resolve("127.0.0.1")
+        : Promise.reject(new Refused(`${host} is this machine`)),
+  });
+  const open = () => Deno.connect({ hostname: "127.0.0.1", port: proxy.port });
+  try {
+    let conn = await open();
+    assert((await connect(conn, `127.0.0.1:${port}`)).startsWith("HTTP/1.1 403 127.0.0.1 is"));
+    conn.close();
+    conn = await open();
+    await conn.write(
+      new TextEncoder().encode(
+        `GET http://127.0.0.1:${port}/x HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\n` +
+          `proxy-authorization: ${AUTH}\r\n\r\n`,
+      ),
+    );
+    assert((await readUntil(conn, "this machine")).startsWith("HTTP/1.1 403"));
+    conn.close();
+    conn = await open();
+    await conn.write(
+      new TextEncoder().encode(
+        `GET http://localhost:${port}/hmr HTTP/1.1\r\nhost: localhost:${port}\r\n` +
+          `proxy-authorization: ${AUTH}\r\nconnection: Upgrade\r\nupgrade: websocket\r\n\r\n`,
+      ),
+    );
+    assert((await readUntil(conn, "\r\n\r\n")).startsWith("HTTP/1.1 403 localhost is"));
+    conn.close();
+    // a name routed elsewhere is dialed at the address it resolved to
+    conn = await open();
+    assert((await connect(conn, `elsewhere.test:${port}`)).startsWith("HTTP/1.1 200"));
+    assertEquals(await readUntil(conn, "elsewhere"), "from elsewhere");
+    conn.close();
+    assertEquals(seen.map((a) => [a.method, a.status]), [
+      ["CONNECT", 403],
+      ["GET", 403],
+      ["GET", 403],
+      ["CONNECT", 200],
+    ]);
+  } finally {
+    await proxy.shutdown();
+    origin.close();
+    await answering.catch(() => {});
+    await Deno.remove(dir, { recursive: true });
+  }
 });

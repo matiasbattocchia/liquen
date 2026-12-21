@@ -672,6 +672,21 @@ Deno.test("deployment.sandboxSleepMinutes: whole minutes, 10 unless said", async
   });
 });
 
+Deno.test("deployment.network: a bubble's own unless said, or this machine's", async () => {
+  await withDir(async (root) => {
+    const write = (network: unknown) =>
+      Deno.writeTextFile(`${root}/config.yaml`, JSON.stringify({ deployment: { network } }));
+    await Deno.writeTextFile(`${root}/config.yaml`, "{}");
+    assertEquals((await readConfig(root)).deployment.network, "own");
+    await write("host");
+    assertEquals((await readConfig(root)).deployment.network, "host");
+    for (const bad of ["none", "bridge", null, true]) {
+      await write(bad);
+      await assertRejects(() => readConfig(root), Error, 'deployment.network must be "own"');
+    }
+  });
+});
+
 Deno.test("keepRecent: below compactAt, or a checkpoint has nothing to cover", async () => {
   await withDir(async (root) => {
     const write = (body: Record<string, unknown>) =>
@@ -721,7 +736,7 @@ Deno.test("deployment: where the parts live is its own section, and the machiner
   await withDir(async (root) => {
     const write = (body: unknown) =>
       Deno.writeTextFile(`${root}/config.yaml`, JSON.stringify(body));
-    for (const key of ["database", "docs", "sandbox", "mounts", "sandboxSleepMinutes"]) {
+    for (const key of ["database", "docs", "sandbox", "mounts", "network", "sandboxSleepMinutes"]) {
       await write({ system: { [key]: null } });
       await assertRejects(() => readConfig(root), Error, `unknown key "system.${key}"`);
     }

@@ -34,9 +34,22 @@
  * `:rw`: the folders a tool installed in the user's home runs on beside its PATH folder, a
  * repository a coding agent works in.
  *
- * The network is the machine's: a bubble fences files, processes and the environment, and
- * its shells reach the world, this machine's loopback and the egress proxy as a bare shell
- * does.
+ * The network is the bubble's own (`deployment.network: "own"`, the default): a network
+ * namespace whose way to the internet is pasta, attached to it from outside as it opens, with
+ * nothing of this machine in reach but the egress proxy's port, forwarded to the proxy on
+ * this machine's loopback, so the address the shells' HTTPS_PROXY names answers inside; the
+ * proxy in turn dials nothing of this machine's for them (proxy/machine.ts). pasta dials from
+ * this machine whatever the namespace sends, so each of this machine's own addresses (a
+ * container bridge's, a VPN's) is made unreachable inside it, again at a call that finds a
+ * new one. Its DNS is pasta's too: the bubble's resolver file names one address, which pasta
+ * answers from this machine's resolver, a loopback one included. The namespace is made by
+ * `unshare` around bubblewrap, whose own nested user namespace has no hold on it, and pasta
+ * attaches to bubblewrap's first process, so it ends within a second of the bubble whoever
+ * ends it, and a bubble's end kills it too. Where pasta is missing, or cannot attach, the
+ * bubble is on this machine's network, as with `"host"`, and the boot and `liquen status`
+ * say so. On this machine's network a bubble fences files, processes and the environment,
+ * and its shells reach the world, this machine's loopback and the egress proxy as a bare
+ * shell does.
  *
  * A bubble outlives the harness that opened it, as its jobs do: each is recorded under
  * `log/bubbles/<agent>/`, and the next harness adopts the one whose view it would open
@@ -45,6 +58,7 @@
  * still name once main is down (`endBubbles`), so a main killed before its close leaves none.
  */
 
+import { posix } from "node:path";
 import { denoDir } from "./bash.ts";
 
 export interface Bubble {
@@ -66,7 +80,19 @@ export interface BubbleOptions {
   /** Key files no view shows, though a folder it shows may hold them: the vault's. Each is
    *  laid over when it is there as the bubble opens. */
   hidden?: string[];
+  /** The `deployment.network` knob: a network of the bubble's own, or this machine's. */
+  network?: "own" | "host";
+  /** The egress proxy's port: the one port of this machine a network of its own reaches. */
+  proxyPort?: number;
+  /** The pasta program, found on PATH unless given; null when there is none. */
+  pasta?: string | null;
 }
+
+/** The package pasta comes in. */
+export const PASTA_PACKAGE = "passt";
+/** The address a bubble of its own network asks names of: pasta answers there from this
+ *  machine's resolver. */
+const DNS_FORWARD = "169.254.1.1";
 
 /** The folders tools installed in the user's home run on, beside their PATH folders. */
 const TOOL_HOMES = ["~/.local/share/mise", "~/.nvm", "~/.local/share/uv"];
@@ -96,12 +122,21 @@ interface Kept {
   view: string;
   /** The key files the view covers wherever they are there, each checked at every call. */
   masks?: string[];
+  /** The network it is on: its own, or this machine's. */
+  network?: "own" | "host";
+  /** pasta, giving a network of its own its way out. */
+  pasta?: { pid: number; start: string };
+  /** bubblewrap's first process, in the user namespace `unshare` made for a network of its
+   *  own: the way into that network from outside. */
+  outer?: { pid: number; start: string };
 }
 
 interface Holder extends Kept {
   path: string;
   /** Who it is for, as the run log names it: the agent, and where a stand put it. */
   what?: string;
+  /** This machine's addresses made unreachable in its network so far. */
+  fenced?: string[];
 }
 
 const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
@@ -235,6 +270,149 @@ function uncovered(h: Kept): string | null {
   return null;
 }
 
+/** The pasta program on PATH, or null. */
+export const findPasta = (): string | null => onPath("pasta");
+
+/** A program on PATH, or in the system's own folders for one, or null. */
+function onPath(name: string): string | null {
+  const dirs = [...(Deno.env.get("PATH") ?? "").split(":"), "/usr/sbin", "/sbin"];
+  for (const d of dirs) {
+    if (!d.startsWith("/")) continue;
+    try {
+      const s = Deno.statSync(`${d}/${name}`);
+      if (s.isFile && ((s.mode ?? 0) & 0o111) !== 0) return `${d}/${name}`;
+    } catch { /* not here */ }
+  }
+  return null;
+}
+
+/** What bubbles that asked for a network of their own lack of it, or null when they get it
+ *  whole: the sentence the boot and `liquen status` say. Without pasta they are on this
+ *  machine's network; without `ip` (iproute2), this machine's addresses other than its
+ *  loopback and its main one stay in their reach. */
+export function degradedNetwork(
+  network: "own" | "host" | undefined,
+  pasta: string | null = findPasta(),
+  ip: string | null = onPath("ip"),
+): string | null {
+  if (network === "host") return null;
+  if (!pasta) {
+    return 'deployment.network is "own" and pasta is not on this machine, so every bubble ' +
+      "is on this machine's network, every service on its loopback (a database, a dev " +
+      `server, another org) in reach of the agents' shells: install the ${PASTA_PACKAGE} ` +
+      "package and restart the org";
+  }
+  if (!ip) {
+    return 'deployment.network is "own" and ip (iproute2) is not on this machine, so a ' +
+      "bubble reaches a service listening on every address of this machine at its other " +
+      "addresses (a container bridge's, a VPN's): install iproute2 and restart the org";
+  }
+  return null;
+}
+
+/** This machine's addresses a namespace of its own could dial through pasta: every one but
+ *  loopback and link-local, each with its prefix length. */
+function machineAddresses(): string[] {
+  const out = new Set<string>();
+  for (const i of Deno.networkInterfaces()) {
+    const a = i.address.replace(/%.*$/, "").toLowerCase();
+    if (a.startsWith("127.") || a === "::1" || a.startsWith("169.254.") || /^fe[89ab]/.test(a)) {
+      continue;
+    }
+    out.add(`${a}/${i.family === "IPv4" ? 32 : 128}`);
+  }
+  return [...out];
+}
+
+/** Make each of `addresses` unreachable in the network namespace of `outer`, entered through
+ *  its user namespace (`unshare`'s, whose capabilities this user has): pasta dials from this
+ *  machine whatever the namespace sends, so a service of this machine's listening on every
+ *  address would answer at each. False when `ip` could not do it. */
+async function fence(outer: number, addresses: string[]): Promise<boolean> {
+  if (!addresses.length) return true;
+  const ip = onPath("ip");
+  if (!ip) return false;
+  try {
+    const child = new Deno.Command("nsenter", {
+      args: [
+        "-t",
+        String(outer),
+        "-U",
+        "-n",
+        "--preserve-credentials",
+        "--keep-caps",
+        "--",
+        ip,
+        "-batch",
+        "-",
+      ],
+      clearEnv: true,
+      env: { PATH: Deno.env.get("PATH") ?? "/usr/bin:/bin" },
+      stdin: "piped",
+      stdout: "null",
+      stderr: "piped",
+    }).spawn();
+    const writer = child.stdin.getWriter();
+    await writer.write(
+      new TextEncoder().encode(addresses.map((a) => `route replace unreachable ${a}\n`).join("")),
+    );
+    await writer.close();
+    return (await child.output()).success;
+  } catch {
+    return false;
+  }
+}
+
+/** The org's bubbles as `liquen status` says them: the network they ask for, why they are
+ *  all on this machine's when pasta is missing, and the agents with a living bubble on this
+ *  machine's network though their own was asked (pasta refused it, as the run log says). */
+export async function bubblesNetwork(
+  dir: string,
+  network: "own" | "host",
+): Promise<{ network: "own" | "host"; degraded: string | null; onHost: string[] }> {
+  const onHost: string[] = [];
+  let agents: string[] = [];
+  try {
+    agents = [...Deno.readDirSync(`${dir}/log/bubbles`)].filter((e) => e.isDirectory)
+      .map((e) => e.name).sort();
+  } catch { /* no bubble yet */ }
+  for (const agent of network === "own" ? agents : []) {
+    const kept = await keptIn(`${dir}/log/bubbles/${agent}`);
+    if (kept.some((h) => living(h) && h.network === "host")) onHost.push(agent);
+  }
+  return { network, degraded: degradedNetwork(network), onHost };
+}
+
+/** Where /etc/resolv.conf leads, its links followed: the file a resolver reads, there or
+ *  not; null when there is none. */
+function resolverAt(): string | null {
+  let path = "/etc/resolv.conf";
+  for (let hops = 0; hops < 8; hops++) {
+    let st: Deno.FileInfo;
+    try {
+      st = Deno.lstatSync(path);
+    } catch {
+      return hops ? path : null;
+    }
+    if (!st.isSymlink) return path;
+    const to = Deno.readLinkSync(path);
+    path = posix.normalize(to.startsWith("/") ? to : `${posix.dirname(path)}/${to}`);
+  }
+  return null;
+}
+
+/** A bubble's resolver file: this machine's, and for a network of its own the one
+ *  nameserver pasta answers on, with this machine's search and options lines. */
+function resolverFile(network: "own" | "host"): string {
+  let host = "";
+  try {
+    host = Deno.readTextFileSync("/etc/resolv.conf");
+  } catch { /* none here */ }
+  if (network === "host") return host;
+  const kept = host.split("\n").filter((l) => /^\s*(search|domain|options)\b/.test(l));
+  return [`nameserver ${DNS_FORWARD}`, ...kept].join("\n") + "\n";
+}
+
 /** The folder of `path` a bubble shows by the classification, whatever it stands in, or
  *  null: the system underneath, what the tools run on, the org's mounts, any agent's
  *  folder, the shared floor and the system docs. */
@@ -288,11 +466,13 @@ function holdsJobs(r: Kept): boolean {
   return false;
 }
 
-/** End a bubble: its first process, and its pid namespace with it. */
+/** End a bubble: its first process, and its pid namespace with it, and the pasta that
+ *  gave it its network, which would follow within a second. */
 async function end(h: Holder): Promise<void> {
-  if (living(h)) {
+  for (const [pid, start] of [[h.init, h.start], [h.pasta?.pid, h.pasta?.start]] as const) {
+    if (pid === undefined || startOf(pid) !== start) continue;
     try {
-      Deno.kill(h.init, "SIGKILL");
+      Deno.kill(pid, "SIGKILL");
     } catch { /* already gone */ }
   }
   await Deno.remove(h.path).catch(() => {});
@@ -342,7 +522,8 @@ export async function endBubbles(dir: string): Promise<number> {
 }
 
 export async function openBubble(
-  { dir, agentId, mounts = [], hidden = [] }: BubbleOptions,
+  { dir, agentId, mounts = [], hidden = [], network = "own", proxyPort, pasta = findPasta() }:
+    BubbleOptions,
 ): Promise<Bubble> {
   const root = dir.replace(/\/[^/]+$/, "");
   const shown = mounts.map(mountOf);
@@ -364,10 +545,18 @@ export async function openBubble(
   ];
   const cache = await denoDir();
   await Deno.mkdir(records, { recursive: true });
+  // a network of its own where pasta can give it one, else this machine's
+  const asked: "own" | "host" = network === "own" && pasta ? "own" : "host";
+  // the resolver files, written in place: a bubble that binds one reads what is there now
+  const resolver = resolverAt();
+  const resolvers = { own: `${records}/resolv.own.conf`, host: `${records}/resolv.host.conf` };
+  for (const net of ["own", "host"] as const) {
+    await Deno.writeTextFile(resolvers[net], resolverFile(net));
+  }
 
   /** The view a bubble opens with: its binds, the key files they show, and the binds with
    *  a cover over each of those that is there now. */
-  const viewFor = (wide?: string) => {
+  const viewFor = (wide: string | undefined, net: "own" | "host") => {
     const args = [...systemBinds(), ...toolBinds(cache)];
     for (const { path, mode } of shown) {
       args.push(mode === "rw" ? "--bind-try" : "--ro-bind-try", path, path);
@@ -379,6 +568,23 @@ export async function openBubble(
       args.push(mode === "rw" ? "--bind-try" : "--ro-bind-try", path, path);
     }
     const masks = masksIn(args, [...hidden, ...(wide ? [`${root}/.env`] : [])]);
+    // the resolver file: a network of its own asks pasta's address, laid over this machine's
+    // file or where its link leads out of the view; on this machine's network the view
+    // reads this machine's file, and where its link leads out of the view (a resolver's
+    // folder under /run) a copy is laid there
+    if (resolver) {
+      const shown = shownBy(args).some((s) => under(resolver, s));
+      const there = (() => {
+        try {
+          return Deno.statSync(resolver).isFile;
+        } catch {
+          return false;
+        }
+      })();
+      if (!shown || (net === "own" && there)) {
+        args.push("--ro-bind", resolvers[net], resolver);
+      }
+    }
     return { binds: args, masks, view: [...args, ...cover(masks)] };
   };
 
@@ -390,8 +596,35 @@ export async function openBubble(
     if (living(h)) stale.push(h);
     else await Deno.remove(h.path).catch(() => {});
   }
-  // a bubble is the view it binds: its covers follow what is there, and are checked
-  const viewHash = (binds: string[]) => sha256(JSON.stringify([binds, HOLDER, checkoutFiles()]));
+  // a bubble is the view it binds, and the network it is on: its covers follow what is
+  // there, and are checked, and a network of its own reaches the proxy at one port
+  const viewHash = (binds: string[], net: "own" | "host") =>
+    sha256(
+      JSON.stringify([
+        binds,
+        HOLDER,
+        checkoutFiles(),
+        net === "own" ? { network: net, proxy: proxyPort ?? null } : { network: net },
+      ]),
+    );
+
+  /** This machine's addresses that came since `h` was last fenced, made unreachable in its
+   *  network of its own: a container network or a VPN brought up while it stands. */
+  let unfenced = false;
+  const fences = async (h: Holder): Promise<Holder> => {
+    if (h.network !== "own" || !h.outer || startOf(h.outer.pid) !== h.outer.start) return h;
+    const fresh = machineAddresses().filter((a) => !h.fenced?.includes(a));
+    if (!fresh.length) return h;
+    if (!await fence(h.outer.pid, fresh) && !unfenced) {
+      unfenced = true;
+      console.error(
+        `[exec] DEGRADED: the bubble for ${h.what ?? agentId} reaches this machine at its ` +
+          "addresses other than loopback (ip could not fence them): install iproute2",
+      );
+    }
+    h.fenced = [...h.fenced ?? [], ...fresh];
+    return h;
+  };
 
   /** Whether `h` still covers every key file in its view; one that does not is ended. */
   const holds = async (h: Holder): Promise<boolean> => {
@@ -411,26 +644,43 @@ export async function openBubble(
     const known = holders.get(key);
     if (known) {
       return known.then(async (h) => {
-        if (living(h) && await holds(h)) return h;
+        if (living(h) && await holds(h)) return await fences(h);
         if (holders.get(key) === known) holders.delete(key);
         return hold(wide);
       });
     }
     const opened = (async () => {
-      const { binds, masks, view } = viewFor(wide);
-      const hash = await viewHash(binds);
-      const path = `${records}/${(await sha256(key)).slice(0, 16)}.json`;
+      const place = (await sha256(key)).slice(0, 16);
       const what = `${agentId}${wide ? ` at ${wide}` : ""}`;
-      const left = stale.findIndex((h) => h.view === hash && h.path === path);
-      if (left >= 0) {
-        // the same binds show the same key files
-        const h = { ...stale.splice(left, 1)[0], masks, what };
-        if (await holds(h)) return h;
+      const open = async (net: "own" | "host"): Promise<Holder> => {
+        const { binds, masks, view } = viewFor(wide, net);
+        const hash = await viewHash(binds, net);
+        // a record per place and view: one left for another view at the same place keeps
+        // its own, and its end takes nothing of this one's
+        const path = `${records}/${place}-${hash.slice(0, 16)}.json`;
+        const left = stale.findIndex((h) => h.view === hash && h.path === path);
+        if (left >= 0) {
+          // the same binds show the same key files
+          const h = { ...stale.splice(left, 1)[0], masks, network: net, what };
+          if (await holds(h)) return await fences(h);
+        }
+        const own = net === "own" ? { pasta: pasta!, proxyPort } : {};
+        const record = await startHolder(view, `${path.slice(0, -5)}.log`, what, own);
+        const kept: Kept = { ...record, view: hash, masks, network: net };
+        await Deno.writeTextFile(path, JSON.stringify(kept));
+        return await fences({ ...kept, path, what });
+      };
+      if (asked === "host") return await open("host");
+      try {
+        return await open("own");
+      } catch (err) {
+        if (!(err instanceof NoNetwork)) throw err;
+        console.error(
+          `[exec] the bubble for ${what} is on this machine's network, every service on its ` +
+            `loopback in reach: ${err.message}`,
+        );
+        return await open("host");
       }
-      const record = await startHolder(view, `${path.slice(0, -5)}.log`, what);
-      const kept: Kept = { ...record, view: hash, masks };
-      await Deno.writeTextFile(path, JSON.stringify(kept));
-      return { ...kept, path, what };
     })();
     holders.set(key, opened);
     opened.catch(() => {
@@ -486,7 +736,7 @@ export async function openBubble(
       // the whole tree, bound, carries the machine's own /proc and every mount under it
       if (cwd === "/") throw new Error("a bubble cannot hold the root of the filesystem");
       const covered = ground.some(([path]) => under(cwd, path));
-      const { target } = await hold(covered ? undefined : cwd);
+      const { target, network } = await hold(covered ? undefined : cwd);
       return [
         "nsenter",
         "-t",
@@ -496,6 +746,7 @@ export async function openBubble(
         "-p",
         "-i",
         "-u",
+        ...(network === "own" ? ["-n"] : []),
         "--preserve-credentials",
         `--wdns=${cwd}`,
         "--",
@@ -522,7 +773,15 @@ export async function openBubble(
  *  process, in a session of its own so it outlives the harness, bubblewrap's errors into
  *  the bubble's log ($0). The holder's environment is a PATH alone — a shell in the
  *  bubble can read what the processes beside it were started with. */
-async function startHolder(view: string[], log: string, what: string): Promise<Omit<Kept, "view">> {
+async function startHolder(
+  view: string[],
+  log: string,
+  what: string,
+  own: { pasta?: string; proxyPort?: number },
+): Promise<Omit<Kept, "view">> {
+  // a network of its own is made around bubblewrap, in a user namespace of this user's that
+  // pasta can enter: bubblewrap's own, nested, holds no capability over it
+  const net = own.pasta ? ["unshare", "--user", "--map-current-user", "--net", "--"] : [];
   let child: Deno.ChildProcess;
   try {
     child = new Deno.Command("setsid", {
@@ -531,6 +790,7 @@ async function startHolder(view: string[], log: string, what: string): Promise<O
         "-c",
         'exec "$@" 2>>"$0"',
         log,
+        ...net,
         "bwrap",
         ...view,
         "--unshare-user",
@@ -580,6 +840,10 @@ async function startHolder(view: string[], log: string, what: string): Promise<O
     } catch { /* already gone */ }
     const said = [await before, await Deno.readTextFile(log).catch(() => "")]
       .join("\n").trim().split("\n").slice(-5).join("\n");
+    // a namespace `unshare` could not make is the network's to lose, not the bubble's
+    if (net.length && /^unshare:/m.test(said)) {
+      throw new NoNetwork(said.split("\n").filter((l) => l.startsWith("unshare:")).at(-1)!);
+    }
     throw new Error(
       `bubble for ${what} did not open: ${said || "no word from it"} — ` +
         `deployment.sandbox "bwrap" needs bubblewrap and util-linux`,
@@ -596,7 +860,92 @@ async function startHolder(view: string[], log: string, what: string): Promise<O
     } catch { /* already gone */ }
     throw new Error(`bubble for ${what}: its holder could not be found`);
   }
-  return { init, start, target };
+  if (!own.pasta) return { init, start, target };
+  try {
+    const outer = { pid: child.pid, start: startOf(child.pid) ?? "" };
+    return {
+      init,
+      start,
+      target,
+      outer,
+      pasta: await attachPasta(own.pasta, child.pid, own.proxyPort),
+    };
+  } catch (err) {
+    try {
+      Deno.kill(init, "SIGKILL");
+    } catch { /* already gone */ }
+    throw err;
+  }
+}
+
+/** A network of its own could not be had: the bubble is opened on this machine's. */
+class NoNetwork extends Error {}
+
+/** pasta, attached to the network namespace `pid` stands in (bubblewrap's first process,
+ *  in the user namespace `unshare` made): the namespace configured from this machine's
+ *  interface, its loopback up, no port forwarded either way but the proxy's, out to this
+ *  machine's loopback, no address of the namespace mapped to this machine, and DNS answered
+ *  at `DNS_FORWARD`. It forks into the background once the namespace is ready, in a session
+ *  of its own, and ends once `pid` does. */
+async function attachPasta(
+  pasta: string,
+  pid: number,
+  proxyPort: number | undefined,
+): Promise<{ pid: number; start: string }> {
+  const file = await Deno.makeTempFile({ prefix: "liquen-pasta-" });
+  try {
+    let out: Deno.CommandOutput | null;
+    try {
+      const child = new Deno.Command(pasta, {
+        args: [
+          "--config-net",
+          "--quiet",
+          "--no-map-gw",
+          "-t",
+          "none",
+          "-u",
+          "none",
+          "-T",
+          proxyPort ? String(proxyPort) : "none",
+          "-U",
+          "none",
+          "--dns-forward",
+          DNS_FORWARD,
+          "--pid",
+          file,
+          String(pid),
+        ],
+        clearEnv: true,
+        env: { PATH: Deno.env.get("PATH") ?? "/usr/bin:/bin" },
+        stdin: "null",
+        stdout: "piped",
+        stderr: "piped",
+      }).spawn();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      out = await Promise.race([
+        child.output(),
+        new Promise<null>((resolve) => timer = setTimeout(() => resolve(null), READY_MS)),
+      ]);
+      clearTimeout(timer);
+      if (out === null) {
+        try {
+          child.kill("SIGKILL");
+        } catch { /* already gone */ }
+        throw new NoNetwork(`pasta gave no word in ${READY_MS / 1000}s`);
+      }
+    } catch (err) {
+      if (err instanceof NoNetwork) throw err;
+      throw new NoNetwork(`pasta could not run (${err instanceof Error ? err.message : err})`);
+    }
+    const said = new TextDecoder().decode(out.stderr).trim().split("\n").slice(-3).join("; ");
+    if (!out.success) throw new NoNetwork(`pasta refused: ${said || `exit ${out.code}`}`);
+    const daemon = Number((await Deno.readTextFile(file)).trim());
+    const start = Number.isInteger(daemon) && daemon > 0 ? startOf(daemon) : null;
+    if (start === null) throw new NoNetwork("pasta said it was ready, and is gone");
+    return { pid: daemon, start };
+  } finally {
+    await Deno.remove(file).catch(() => {});
+  }
 }
 
 function childrenOf(pid: number): number[] {

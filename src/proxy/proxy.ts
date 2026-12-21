@@ -32,10 +32,13 @@
  * decrypted stream to an HTTP server that listens on nothing. The dialed authority is
  * `host`, or `host:port` off 443, and the port rides through to the origin.
  *
- * The proxy fronts credentials and fences nothing: it dials what it is asked, this machine's
- * loopback included, so a token naming a local service (`localhost:8080`) is swapped like
- * any other. A dial that fails is answered with its reason, as the status line's phrase
- * and the body, and audited like any other request.
+ * The proxy fronts credentials and fences nothing of the world: it dials what it is asked,
+ * and this machine's loopback too, so a token naming a local service (`localhost:8080`) is
+ * swapped like any other. The one fence is this machine for an org whose shells are on a
+ * network of their own (`route`, machine.ts): the proxy is their one way to it, so it
+ * refuses this machine to them as their network does. A dial that fails or is refused is
+ * answered with its reason, as the status line's phrase and the body, and audited like any
+ * other request.
  *
  * Plain HTTP arrives as requests in absolute form (`GET http://host:port/path`), each
  * served on its own — a client reuses one proxy connection across hosts — through the same
@@ -69,6 +72,7 @@ import type { Grant, GrantBroker } from "./grants.ts";
 import type { CA, Leaf } from "./ca.ts";
 import { findRoot, orgFlag } from "../config.ts";
 import { entry } from "../entry.ts";
+import { Refused } from "./machine.ts";
 
 // dropped when re-originating: hop-by-hop headers (RFC 7230 §6.1) + the tunnel's host
 const HOP_BY_HOP = new Set([
@@ -143,6 +147,27 @@ export interface ProxyDeps {
    *  with their port (`localhost:8080`), so a grant declared for `api.crm.io` never sends
    *  its token in the clear. Absent ⇒ none. */
   plain?: (authority: string) => boolean;
+  /** Where a dial to a host goes: the address it resolves to, or a `Refused` (machine.ts)
+   *  saying why not. Set when the shells are on a network of their own, which reaches this
+   *  machine at the proxy's port alone (`offThisMachine`). Absent ⇒ every host is dialed
+   *  as named. */
+  route?: (hostname: string) => Promise<string>;
+}
+
+/** Where `hostname` is dialed, by `route`: its address, or the answer a refusal gets, or a
+ *  route that fails. */
+async function routed(
+  deps: ProxyDeps,
+  hostname: string,
+): Promise<{ at: string } | { status: number; reason: string }> {
+  if (!deps.route) return { at: hostname };
+  try {
+    return { at: await deps.route(hostname) };
+  } catch (err) {
+    return err instanceof Refused
+      ? { status: 403, reason: err.message }
+      : { status: 502, reason: `${hostname} could not be routed` };
+  }
 }
 
 export interface EgressAudit {
@@ -313,7 +338,7 @@ export function startProxy(
       socket.end(
         `HTTP/1.1 407 ${UNNAMED}\r\nproxy-authenticate: ${CHALLENGE}\r\nconnection: close\r\n\r\n`,
       );
-    } else bridgeUpgrade(req, socket, early, audit, agentId);
+    } else void bridgeUpgrade(req, socket, early, audit, agentId, deps);
   });
   // A server that is not listening is closing, to the runtime: it destroys a connection
   // the moment its answer is out instead of keeping it alive for the client's next
@@ -356,6 +381,11 @@ export function startProxy(
     const said = (status: number) =>
       audit({ method: "CONNECT", host: authority, path: "", status, agentId, swapped: false });
     const origin = originOf(authority);
+    const route = await routed(deps, origin.hostname);
+    if ("status" in route) {
+      said(route.status);
+      return deny(conn, route.status, route.reason);
+    }
     if (deps.terminates?.(authority) ?? true) {
       let leaf: Leaf;
       try {
@@ -369,7 +399,7 @@ export function startProxy(
     }
     let up: Deno.Conn;
     try {
-      up = await Deno.connect(origin);
+      up = await Deno.connect({ hostname: route.at, port: origin.port });
     } catch {
       said(502);
       return deny(conn, 502, `${authority} did not answer`);
@@ -474,7 +504,21 @@ function servePlain(
       .end(`liquen proxy: ${UNNAMED}\n`);
     return Promise.resolve();
   }
-  return serve(url.host, "http:", `${url.pathname}${url.search}`, req, res, deps, agentId);
+  return routed(deps, url.hostname.replace(/^\[(.*)\]$/, "$1")).then((route) => {
+    if (!("status" in route)) {
+      return serve(url.host, "http:", `${url.pathname}${url.search}`, req, res, deps, agentId);
+    }
+    (deps.audit ?? defaultAudit)({
+      method: req.method ?? "GET",
+      host: url.host,
+      path: url.pathname,
+      status: route.status,
+      agentId,
+      swapped: false,
+    });
+    res.writeHead(route.status, { "content-type": "text/plain" })
+      .end(`liquen proxy: ${route.reason}\n`);
+  });
 }
 
 /** One request, as the HTTP server parsed it, through `proxyRequest` and back. */
@@ -515,13 +559,14 @@ async function serve(
 
 /** A plain-HTTP request that upgrades, bridged to its origin: the request as it came, in
  *  origin form, then the bytes both ways. It is audited as the dial, like a blind tunnel. */
-function bridgeUpgrade(
+async function bridgeUpgrade(
   req: http.IncomingMessage,
   socket: Duplex,
   early: Uint8Array,
   audit: (line: EgressAudit) => void,
   agentId: string,
-): void {
+  deps: ProxyDeps,
+): Promise<void> {
   const url = URL.parse(req.url ?? "");
   if (url?.protocol !== "http:") return void socket.destroy();
   const said = (status: number) =>
@@ -533,10 +578,13 @@ function bridgeUpgrade(
       agentId,
       swapped: false,
     });
-  const up = net.connect({
-    host: url.hostname.replace(/^\[(.*)\]$/, "$1"),
-    port: Number(url.port || 80),
-  });
+  const route = await routed(deps, url.hostname.replace(/^\[(.*)\]$/, "$1"));
+  if ("status" in route) {
+    said(route.status);
+    const phrase = route.reason.replace(/[^\x20-\x7e]/g, "?").slice(0, 200);
+    return void socket.end(`HTTP/1.1 ${route.status} ${phrase}\r\nconnection: close\r\n\r\n`);
+  }
+  const up = net.connect({ host: route.at, port: Number(url.port || 80) });
   up.once("error", () => {
     said(502);
     socket.end(`HTTP/1.1 502 ${url.host} did not answer\r\nconnection: close\r\n\r\n`);

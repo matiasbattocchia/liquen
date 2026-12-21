@@ -3676,7 +3676,9 @@ true for exec (kernel handles it), false for control (only harness/human authori
   3. *Egress proxy with header injection (MITM CA)* — **the one rung, for everything,
      live** (`src/proxy/`, mandatory at start): every shell, bare or in its bubble, is
      issued `HTTPS_PROXY` and `HTTP_PROXY` (both cases of the latter, since curl reads
-     plain HTTP's only lowercase) with nothing left out of them, and a
+     plain HTTP's only lowercase) with nothing left out of them — but in a bubble on a
+     network of its own, whose loopback is its own and the proxy's this machine's, so
+     `NO_PROXY` names loopback there — and a
      trust file — the system's roots followed by the liquen CA, minted once per install,
      its certificate under `data/system/` and its key under `data/log/`, which no shell
      sees: nothing trusts it but the children we hand it to, so
@@ -3747,9 +3749,14 @@ true for exec (kernel handles it), false for control (only harness/human authori
      for every agent once any fronted grant names it, so an agent fronted no GitHub grant
      meets the liquen leaf on `github.com` too, and clones a public repo through the same
      bundle. The proxy fronts credentials
-     and fences nothing: it dials what it is asked, this machine's loopback included, and
-     what an agent reaches is its sandbox's to say (bare: everything; a bubble: below; a
-     container: its network's policy). A dial that fails says why, as its status line's
+     and fences nothing of the world: it dials what it is asked, and what an agent reaches
+     is its sandbox's to say (bare: everything; a bubble: below; a container: its network's
+     policy). This machine is the one fence, for bubbles on networks of their own: the
+     proxy is their one way to it, so it refuses it to them as their network does
+     (`proxy/machine.ts`: a name resolved once, refused when an address is this machine's —
+     loopback, the unspecified address, any of its interfaces' — and the address checked
+     the one dialed where the proxy dials itself); elsewhere it dials this machine's loopback
+     as readily as the world. A dial that fails or is refused says why, as its status line's
      phrase and its body, and is audited like a request. The terminated plaintext is where
      further policy (method/path) would attach.
      Not the nicest (CA to manage, cert-pinning
@@ -3933,19 +3940,43 @@ the boot says so on Linux, once per run.
 - **The processes are the bubble's own**: its own pid, IPC and UTS namespaces, so the
   harness and its peers are not in a shell's process table, and the environment is the
   one bash issues.
-- **The network is the machine's.** A bubble fences files, processes and the environment;
-  its shells reach the world, this machine's loopback and the egress proxy as a bare shell
-  does, a server the agent runs on loopback answers on this machine, and a grant naming a
-  local service is spent there through the proxy. Its abstract unix sockets are the
-  machine's too, since they belong to the network namespace.
+- **The network is the bubble's own** (`deployment.network: "own"`, the default): a
+  network namespace whose way out is pasta (the passt package), with nothing of this
+  machine in reach but the egress proxy. `unshare` makes the namespace around bubblewrap, in
+  a user namespace of the harness user's, since bubblewrap's own nested one holds no
+  capability over it; pasta attaches to bubblewrap's first process, configures the
+  namespace from this machine's interface, forwards no port either way but the proxy's,
+  out to this machine's loopback, so `HTTPS_PROXY`'s address answers inside, and maps no
+  address of the namespace to this machine. pasta dials from this machine what the
+  namespace sends, so each of this machine's own addresses (a container bridge's, a VPN's)
+  is made unreachable inside (`ip`, iproute2), and one that appears later is at the next
+  call. DNS is pasta's: the bubble's resolver file names one address, which pasta answers
+  from this machine's resolver, a loopback one (systemd-resolved's) included. The proxy,
+  the one way to this machine, refuses this machine to such a bubble, so a grant naming a
+  local service is spent only by agents on `"host"`; the bubble's loopback is its own, so
+  its shells are issued `NO_PROXY` for it, and a server an agent runs there answers them. pasta's life is the bubble's: it ends
+  within a second of bubblewrap's first process, whoever ends that, an adopted bubble keeps
+  its pasta, and a bubble's end kills it too. The proxy's port is part of a bubble's
+  identity, since pasta forwards that one: the proxy keeps its port across restarts unless
+  another process took it, and a bubble opened for another port is not adopted. Abstract
+  unix sockets belong to the network namespace, so this machine's are out of reach too.
+  `"host"` puts the bubbles on this machine's network, for an org whose agents should reach
+  its services: they reach the world, this machine's loopback and the proxy as a bare
+  shell does, a server an agent runs on loopback answers on this machine, and a grant
+  naming a local service is spent there through the proxy. Where pasta is missing, or
+  cannot attach to one bubble, that bubble is on this machine's network: the boot (and
+  `liquen status`) says so loudly, naming the package, and so does a missing `ip`. A root
+  harness's per-agent users and a gateway's sandboxes are not bubbles: the knob is theirs
+  to ignore.
 - **A bubble outlives the harness**, as its jobs do: each is recorded under
   `log/bubbles/<agent>/`, and the next harness adopts the one whose view (and holder) it
   would open itself. One opened by another version stays while a job runs in it and ends
   once none does. A stop ends them all, by their records once main is down, so a main
   killed before its close (a turn wedged past the supervisor's grace) leaves none; a
   restart and a reload leave them.
-- **What it asks of the machine**: Linux, bubblewrap and util-linux, and a harness that is
-  not root (the per-agent users of a root harness are the other way to enforce the same
+- **What it asks of the machine**: Linux, bubblewrap and util-linux (2.38 or later, for
+  `unshare --map-current-user` and `nsenter --keep-caps`), pasta and iproute2 for a network
+  of its own, and a harness that is not root (the per-agent users of a root harness are the other way to enforce the same
   classification). A tool installed under the user's home is visible by its PATH
   directory alone; `deployment.mounts` shows more of the machine, read-only unless an entry
   ends in `:rw`, never the org's folder, and the boot names a tool folder PATH reaches
@@ -4183,7 +4214,8 @@ sqlite is SQLite in `data/log`, a Postgres URL is a schema of that database, its
 `PGPASSWORD` · docs — filesystem, or database, the table of that database, either engine ·
 vaultKey — what seals the vault at rest, a Cloud KMS key or a key file, null for nothing (§4) ·
 sandbox — this machine bare or in bubbles,
-or a gateway, which needs the docs in the database · mounts · sandboxSleepMinutes),
+or a gateway, which needs the docs in the database · mounts · network — a bubble's own,
+through pasta, or this machine's · sandboxSleepMinutes),
 `shared`
 (what every agent shares: timezone · locale ·
 backlogHours — the clock is the ORG's alone, one deployment one wall time — plus
