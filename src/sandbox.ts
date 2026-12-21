@@ -412,15 +412,15 @@ export function withGitConfig(
 
 /** git's config list for an agent whose commits are signed: ssh signatures by the key
  *  `publicKey` names, a literal (`key::`), which git hands `program` as a file, and every
- *  commit and tag signed. `program` signs through the agent's door (bin/sign.ts), so the
- *  private key stays in the vault. */
+ *  commit signed. A tag is signed when the agent asks (`git tag -s`), so a plain
+ *  `git tag <name>` stays a lightweight tag. `program` signs through the agent's door
+ *  (bin/sign.ts), so the private key stays in the vault. */
 export function signingConfig(publicKey: string, program: string): [string, string][] {
   return [
     ["gpg.format", "ssh"],
     ["user.signingkey", `key::${publicKey}`],
     ["gpg.ssh.program", program],
     ["commit.gpgsign", "true"],
-    ["tag.gpgsign", "true"],
   ];
 }
 

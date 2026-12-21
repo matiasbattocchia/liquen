@@ -230,7 +230,6 @@ Deno.test("an agent that signs is issued git's signing list after its own; one w
         "user.signingkey=key::ssh-ed25519 AAAAKEY a1@liquen",
         `gpg.ssh.program=${signerAt(dir)}`,
         "commit.gpgsign=true",
-        "tag.gpgsign=true",
       ].join("\n"),
     );
     assertEquals(await list("a2"), "user.name=A One");

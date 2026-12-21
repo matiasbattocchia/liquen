@@ -195,15 +195,16 @@ async function signsEndToEnd(sandbox: null | "bwrap") {
     await rows.close();
     assert(publicKey?.startsWith("ssh-ed25519 "), publicKey);
 
-    // what a1's shell is issued: its key named, the signer, every commit and tag signed
+    // what a1's shell is issued: its key named, the signer, every commit signed, and a tag
+    // only when asked
     assertEquals(
       await sh(
         dir,
         "a1",
-        "for k in gpg.format user.signingkey gpg.ssh.program commit.gpgsign tag.gpgsign; do " +
-          "git config --get $k; done",
+        "for k in gpg.format user.signingkey gpg.ssh.program commit.gpgsign; do " +
+          "git config --get $k; done; git config --get tag.gpgsign || echo tag.gpgsign=unset",
       ),
-      ["ssh", `key::${publicKey}`, `${dir}/system/libexec/liquen-sign`, "true", "true"]
+      ["ssh", `key::${publicKey}`, `${dir}/system/libexec/liquen-sign`, "true", "tag.gpgsign=unset"]
         .join("\n"),
     );
     const made = await sh(
@@ -211,10 +212,14 @@ async function signsEndToEnd(sandbox: null | "bwrap") {
       "a1",
       "git init -q -b main repo && cd repo && echo hi > a.txt && git add a.txt && " +
         "git commit -qm 'the first commit' && echo commit=$? && " +
-        "git tag -m 'the first release' v1 && echo tag=$? && " +
+        "git tag -s -m 'the first release' v1 && echo tag=$? && " +
+        "git tag v0 && echo plain=$(git cat-file -t v0) && " +
+        "git tag -m 'unsigned, annotated' v0.1 && " +
+        "echo annotated=$(git cat-file tag v0.1 | grep -c 'BEGIN SSH SIGNATURE') && " +
         "git commit -q --amend -m 'the first commit, amended' && echo amend=$?",
     );
-    assertEquals(made, "commit=0\ntag=0\namend=0", made);
+    // a plain tag stays lightweight and an annotated one unsigned: a tag is signed when asked
+    assertEquals(made, "commit=0\ntag=0\nplain=commit\nannotated=0\namend=0", made);
     const repo = `${dir}/agents/a1/repo`;
     for (const [kind, rev] of [["commit", "HEAD"], ["tag", "v1"]] as const) {
       const { payload, signature } = signedParts(kind, await catFile(repo, kind, rev));

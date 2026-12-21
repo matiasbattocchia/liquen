@@ -203,7 +203,7 @@ export interface AgentDefaults {
   warmHours: number; // the mind's cache (§5): kept warm this long after its last call
   presence: PresenceLevel; // what a surface hears of the mind at work (§9)
   mind: boolean; // false ⇒ no session runs (§4): a member with no agent, or an agent paused
-  sign: boolean; // its git commits and tags signed by a key of its own the vault holds (§9)
+  sign: boolean; // its git commits signed by a key of its own the vault holds (§9)
 }
 
 /** The decision model (§2), the `decision` section. */
@@ -656,11 +656,12 @@ const AGENT: Entry[] = [
   {
     key: "sign",
     value: false,
-    doc: "the git commits and tags the agent makes in its shells are signed (ssh) with a key " +
-      "of its own, made when this turns on and kept in the vault, which its shell never " +
-      "holds. `liquen status` prints its public half: register it as a signing key on the " +
-      "account the agent pushes as, since until then a host marks the commits Unverified, " +
-      "which is why this is off by default. Shells on this machine only",
+    doc: "the git commits the agent makes in its shells are signed (ssh) with a key of its " +
+      "own, made when this turns on and kept in the vault, which its shell never holds; a " +
+      "tag is signed when the agent asks (git tag -s). `liquen status` prints the key's " +
+      "public half: register it as a signing key on the account the agent pushes as, since " +
+      "until then a host marks the commits Unverified, which is why this is off by default. " +
+      "Shells on this machine only",
   },
 ];
 

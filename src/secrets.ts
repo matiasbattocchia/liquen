@@ -21,7 +21,8 @@
  *          when it is the agent's. Every signature, and every refusal, is said in the run log
  *          with the agent and what was signed: the object's kind, the headers that say what it
  *          is (a commit's tree, parents, author and committer), and its subject line (a push
- *          certificate's first ref update).
+ *          certificate's first ref update). The run log is the record, and the only one: it
+ *          is bounded (runlog.ts), so its oldest lines, signatures among them, are let go.
  *
  * The agent's key is a vault row of its own, `sign:<agent>`, owned by the agent so its
  * removal takes it: the private key (PKCS #8) a secret field, sealed like every other, and the

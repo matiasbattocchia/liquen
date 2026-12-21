@@ -3811,8 +3811,10 @@ that asks for it.
   registered as a signing key on the account the agent pushes as.
 - **git signs through the door.** An agent that signs is issued, in git's config list after
   the credential helper's and any its `export` hands it, `gpg.format=ssh`,
-  `user.signingkey=key::<its public key>`, `gpg.ssh.program=<data>/system/libexec/liquen-sign`,
-  `commit.gpgsign=true` and `tag.gpgsign=true`. With a `key::` literal git runs
+  `user.signingkey=key::<its public key>`, `gpg.ssh.program=<data>/system/libexec/liquen-sign`
+  and `commit.gpgsign=true`: every commit is signed, and a tag when the agent asks
+  (`git tag -s`), so a plain `git tag <name>` stays the lightweight tag it always was. With
+  a `key::` literal git runs
   `<program> -Y sign -n git -f <a temp file holding the key> -U <buffer file>` and reads the
   armored signature from `<buffer file>.sig` (git 2.47, the pods', and 2.55 do exactly
   this). `liquen-sign` is a shim laid at every boot beside `system/bin` and off PATH, since
@@ -3823,9 +3825,7 @@ that asks for it.
   makes with the same key, which nothing in the image has to provide (the pods have git
   and no OpenSSH). The verbs that check a signature (`verify`, `find-principals`,
   `check-novalidate`, which git runs only once `gpg.ssh.allowedSignersFile` is set) are
-  refused at once, naming ssh-keygen as what checks one. With `tag.gpgsign` on, `git tag
-  <name>` makes a signed annotated tag, which needs a message (`-m`); `--no-sign` makes a
-  lightweight one.
+  refused at once, naming ssh-keygen as what checks one.
 - **The root side holds the guardrails**, never the client: the agent's `sign` is on; the
   namespace is `git`; the payload is at most `SIGN_MOST_BYTES` (1 MiB) and is a commit, a
   tag or a push certificate; a key the request names is the agent's. Every signature and
@@ -3833,7 +3833,10 @@ that asks for it.
   kind, the headers that say what it is (a commit's tree, parents, author and committer; a
   tag's object, type, name and tagger) and its subject line:
   `[sign] a1 signed a commit · tree … · parent … · author … · committer … · "the subject"`.
-  That is why the client sends the object and not its hash.
+  That is why the client sends the object and not its hash. The run log is the signatures'
+  only record, and it is bounded (past `RUN_LOG_CAP` its older half is let go), so an old
+  signature's line can be gone: the record is for watching what an agent signs, and the
+  commits themselves carry their signatures.
 - **Who signs is the org's choice, per agent, off by default** (`sign`, a `shared.agents`
   key an `agents.<name>` entry sets): a host marks a commit signed by a key it does not know
   Unverified, which reads worse than an unsigned one, so an agent signs only once the org
@@ -4137,8 +4140,8 @@ or a gateway, which needs the docs in the database · mounts · sandboxSleepMinu
 backlogHours — the clock is the ORG's alone, one deployment one wall time — plus
 `shared.agents`, the defaults every agent inherits: model · effort · maxTokens · the
 window, compactAt · keepRecent · provider · tools · rules · the attention knobs · presence
-· sign, whether its git commits and tags are signed by a key of its own (the secrets
-service), and `shared.connections`, the defaults every connection inherits: crowd · busy, the crowd
+· sign, whether its git commits are signed by a key of its own (the secrets service),
+and `shared.connections`, the defaults every connection inherits: crowd · busy, the crowd
 rule of §2's silencing marks, each overridden by a `connections.<name>` subsection, which
 also lists the rooms it always reads, `follow`), `processors` (media→text commands, §5), `agents`
 (the roster: each entry sets `shared.agents` keys sparsely, plus `identity` —
