@@ -1,7 +1,7 @@
 # Dockerfile — the org in a box: root runs the system, each agent is a Linux user whose
 # $HOME lives on the volume. One mount is the whole deployment:
 #
-#   docker run --env-file .env -v ./data:/data <image>
+#   docker run --env-file .env -v ./data:/app/data <image>
 #
 # config.yaml ships WITH the image (it is the project, git-tracked); data/ is the org's
 # living state and stays on the volume: the roster and every knob a command set are rows
@@ -27,7 +27,9 @@ RUN deno install && chmod -R a+rX /deno-dir
 # starts with it and fetches nothing; an org that never connects WhatsApp may drop the line
 RUN deno run -A @liquen/liquen/whatsapp-bridge
 
-VOLUME /data
+# the single volume, mounted where the project addresses its data/: Deno's SQLite (2.9.7
+# on) opens no database whose path passes through a symlink, and the log is a database
+VOLUME /app/data
 # tini, at /tini in the base image, is process 1 and collects every orphan: Linux hands
 # process 1 what an agent's command leaves behind, and `deno task` and liquen start each
 # wait for their own children alone — an orphan left to them stays a zombie, which keeps

@@ -3949,16 +3949,20 @@ The Docker layout, concretely — one volume, one project, root supervising:
 ```
 /app/                        the project, baked into the image: config.yaml (what the
                              org declares, git-tracked) · connectors/ · processors/ ·
-                             entrypoint.sh — /app/data is a symlink to /data
-/data/                       the single volume: the org's living state
+                             entrypoint.sh
+/app/data/                   the single volume, mounted where the project addresses it:
+                             the org's living state
   log/                       root:root 0700 — the substrate; no agent reads it directly
   shared/                    root:agents — the shared floor: folders 2775, files g+rw,
                              and a default ACL giving the group rwX
   system/                    read-only for everyone — the harness's docs; ca.key, the
                              egress CA's key, root's alone, 0600
   agents/<name>/             <name>:agents 0700 — personal, invisible to peers
-/home/<name> → /data/agents/<name>    $HOME IS the workspace
+/home/<name> → /app/data/agents/<name>    $HOME IS the workspace
 ```
+
+The volume is mounted where the project addresses its data root: Deno's SQLite (2.9.7 on)
+opens no database whose path passes through a symlink, and the log is a database.
 
 A harness running as root gives Linux to its agents itself (`src/users.ts`): boot makes
 the `agents` group, then each agent's user, then the owners — a container's `/etc/passwd`
@@ -3973,8 +3977,8 @@ recursive, so a boot also mends ownership that drifted. The image holds the tool
 (`groupadd`, `useradd`, `userdel`, `chown`, `chmod`, `setfacl`), and boot refuses, naming
 the tool, when one is missing. Off root — a laptop, bare or in bubbles — there is no user
 to make and none of it runs. The entrypoint runs under tini, process 1, which reaps the
-orphans an agent's commands leave; it links `/app/data` to the volume, does what is
-the org's own, and execs `liquen start`; bash spawns drop to the agent's own uid
+orphans an agent's commands leave; it does what is the org's own and execs
+`liquen start`; bash spawns drop to the agent's own uid
 (exec/bash.ts), so the kernel enforces the classification above. So does the git line of
 the ambient block: a repo's config names commands git runs, and the agent writes the
 config of any repo it stands in. What the HARNESS creates
@@ -3986,8 +3990,8 @@ the folder's whenever it lands, before boot hands the folder to the agent or aft
 owner and group are read off the folder, since the user may not be made yet, and a link
 there is never written through. Only the owner is set: a new doc has the default mode and
 a rewritten one keeps its own, since what an agent is to read and never edit is laid in
-`system/`, never in its folder or `shared/`. The image carries no state and no secret: `.dockerignore` keeps `data/` and `.env` out of `COPY`, and the
-entrypoint's `/app/data` link refuses a populated folder in its place.
+`system/`, never in its folder or `shared/`. The image carries no state and no secret: `.dockerignore` keeps `data/` and `.env` out of `COPY`, so nothing of the
+image's lies under the volume mounted at `/app/data`.
 
 Local (dev, one user — same shape, no enforcement): `<root>/data/{log/, system/,
 shared/, agents/<name>/}` (the vault is a table in `log/log.db`) — `agents/<name>/` plays `/home/<agent>`. **An agent is a row

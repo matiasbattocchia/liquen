@@ -8092,6 +8092,19 @@ them. `docker stop` still reaches `liquen start`, which stops its processes as b
 org's Dockerfile is its own from `liquen init` on, so an org scaffolded earlier takes the
 line by hand.
 
+### The scaffold's org did not boot on Deno 2.9.7 (2026-12-21) — FIXED
+
+The scaffold mounted the volume at `/data` and its entrypoint linked `/app/data` to it. From
+Deno 2.9.7 on, `node:sqlite` will not open a database whose path passes through a symlink,
+a linked folder or a linked file alike (`unable to open database file`), while `Deno.open`
+through the same link still works. liquen adds no check of its own there: `liquen start`
+opens `<root>/data/log/log.db` as the path reads (only main resolves its data root to the
+real path), so an org built on `denoland/deno:latest` (2.9.8) died at that first open. The image now declares
+`VOLUME /app/data` and the run mounts the volume there (`-v ./data:/app/data`), with no link;
+the entrypoint is down to `exec deno task start`, and an agent's home is
+`/home/<name> → /app/data/agents/<name>`. turtle-agents mounted at `/app/data` already. An
+org scaffolded earlier moves its mount and drops the two lines of its entrypoint by hand.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones
