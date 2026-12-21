@@ -1,6 +1,13 @@
 import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
 import { type ExecGround, installExecGround } from "./bash.ts";
-import { type BubbleOptions, endBubbles, mountOf, openBubble, partialToolHomes } from "./bubble.ts";
+import {
+  type BubbleOptions,
+  endBubbles,
+  mountOf,
+  openBubble,
+  partialToolHomes,
+  shownFolder,
+} from "./bubble.ts";
 import { installDoors } from "../door.ts";
 import { wire } from "../attach.ts";
 import { principalDoor } from "../run.ts";
@@ -456,6 +463,80 @@ Deno.test({
         await Deno.remove(repo, { recursive: true });
       }
     }),
+});
+
+Deno.test({
+  name: "bubble: of a package checkout it shows what the tools run on, and nothing at its root",
+  ignore: !hasBwrap,
+  fn: () =>
+    withBubble(async ({ run }) => {
+      const pkg = new URL("../../", import.meta.url).pathname.replace(/\/$/, "");
+      assertEquals(await run(`ls -A ${pkg}`), "deno.json\ndeno.lock\nsrc");
+      assertEquals(await run(`test -e ${pkg}/src/exec/bubble.ts && echo there`), "there");
+      // and the shims run on it
+      assertEquals(await run("echo hola > x.txt && aread x.txt"), "hola");
+    }),
+});
+
+Deno.test({
+  name: "bubble: standing in an org's folder with no .env makes none on this machine",
+  ignore: !hasBwrap,
+  fn: () =>
+    withBubble(async ({ run, org, shell }) => {
+      await Deno.remove(`${org}/.env`);
+      await shell.stand(org);
+      assertEquals(await run("test -e .env || echo absent"), "absent");
+      assertEquals(await Deno.stat(`${org}/.env`).catch(() => null), null);
+    }),
+});
+
+Deno.test({
+  name:
+    "bubble: a key file replaced or made under a bubble ends it, its jobs with it, and the next covers it",
+  ignore: !hasBwrap,
+  fn: () =>
+    withBubble(async ({ run, org, shell, dir }) => {
+      await shell.stand(org);
+      const job = Number((await run("sleep 300 & echo started")).match(/as group (\d+)/)![1]);
+      // an editor's save: a new file renamed over the one the cover lies on
+      await Deno.writeTextFile(`${org}/.env.tmp`, "ANTHROPIC_API_KEY=sk-rotated");
+      await Deno.rename(`${org}/.env.tmp`, `${org}/.env`);
+      // the watch ends the bubble before any call comes
+      for (let i = 0; i < 50 && groupAlive(job); i++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert(!groupAlive(job), "the bubble outlived the replacement of what it covered");
+      assertEquals(await run("cat .env 2>/dev/null || echo refused"), "refused");
+      assertEquals(await Deno.readTextFile(`${org}/.env`), "ANTHROPIC_API_KEY=sk-rotated");
+      // one made after the bubble opened, the same: here the call finds it
+      await Deno.remove(`${org}/.env`);
+      await shell.stand();
+      await shell.stand(org);
+      assertEquals(await run("test -e .env || echo absent"), "absent");
+      await Deno.writeTextFile(`${org}/.env`, "ANTHROPIC_API_KEY=sk-new");
+      assertEquals(await run("cat .env 2>/dev/null || echo refused"), "refused");
+      // the agent's own bubble stood through it all
+      await shell.stand();
+      assertEquals(await run("pwd"), `${dir}/agents/a1`);
+    }),
+});
+
+Deno.test({
+  name: "shownFolder: the folder of a path every bubble shows, by the classification",
+  fn: async () => {
+    const pkg = new URL("../../", import.meta.url).pathname.replace(/\/$/, "");
+    const dir = "/srv/org/data";
+    const opts = { dir, mounts: ["/srv/tools", "/srv/repo:rw"] };
+    assertEquals(await shownFolder(`${dir}/system/vault.key`, opts), `${dir}/system`);
+    assertEquals(await shownFolder(`${dir}/agents/a2/vault.key`, opts), `${dir}/agents`);
+    assertEquals(await shownFolder("/srv/repo/vault.key", opts), "/srv/repo");
+    assertEquals(await shownFolder("/etc/liquen/vault.key", opts), "/etc");
+    assertEquals(await shownFolder(`${pkg}/src/vault.key`, opts), `${pkg}/src`);
+    // the data root's own state, and a checkout's root, are in no bubble's view
+    assertEquals(await shownFolder(`${dir}/log/vault.key`, opts), null);
+    assertEquals(await shownFolder(`${pkg}/vault.key`, opts), null);
+    assertEquals(await shownFolder("/srv/keys/vault.key", opts), null);
+  },
 });
 
 Deno.test({

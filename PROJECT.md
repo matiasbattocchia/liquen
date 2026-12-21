@@ -8244,6 +8244,62 @@ bubble, adopted by the next main.
 Open: an agent's bare-shell jobs (no bubble) of a main the grace kills keep running until
 the next main adopts them, since nothing but main's close ends them.
 
+### A cover over a secret held only until a rename (2026-12-21) — FIXED
+
+The entry on the proxy's nonces left this open: a bubble covers a key file with
+`/dev/null`, and a mount on a file holds while that file is the one there. A rename that
+replaces it (an editor's save, `sed -i`, write-and-rename) detaches the mount in every other
+namespace, and the bubble sees the new file. The org's `.env` cover had a second fault:
+`--ro-bind-try /dev/null <root>/.env` under a stand that holds the org's folder made an
+empty `.env` on this machine when the org had none, since bwrap makes the file it lays a
+mount on, and that stand is a writable bind of the folder.
+
+The rule now is to keep a secret out of view by its folder, and to cover a file only where
+its folder has to be shown:
+
+- **A package checkout shows what its tools run on.** A bubble bound a linked checkout
+  whole, `.env` and `.git` included, and covered its `.env`. It binds `src/`, `deno.json`
+  and `deno.lock` now, and nothing else of it. Checked in a bubble: without `deno.json` the
+  shims' bare imports do not resolve, and without the lock Deno sets up the npm packages
+  the config names on every call; with the three, `aread`, `fetch` and `liquen-sign` run
+  as before. A file bind keeps the file it was laid on, so the inodes of the two files are
+  part of the view's identity: a checkout whose config or lock was replaced (a pull, a
+  `deno add`) is another view, and its bubble is not adopted.
+- **The org's `.env`, under a stand that holds the org's folder**, is the one cover a
+  view cannot do without, since showing the org's code is what the stand is for. It is
+  covered when it is there, and a missing one is left missing. Every call checks each of
+  its bubble's covers, through the holder's root (`/proc/<holder>/root`), and a watch on
+  the key files' folders checks every bubble at once. A bubble whose cover is gone, or
+  whose key file was made after it opened, ends with its jobs, says so in the run log, and
+  the next call opens one that covers what is there.
+- **The vault's key file** keeps its cover as a second line, under the same checks, and the
+  boot names it (`[vault] deployment.vaultKey … lies in …`) when it lies in a folder every
+  bubble shows: the system, the tools' folders and PATH, the org's mounts, any agent's
+  folder, `shared/`, `system/`.
+
+Laying the cover again inside the running bubble was tried first and cannot work without a
+helper of our own: with `--dev`, bwrap makes its namespaces in a user namespace that maps
+root, mounts devpts there, and then moves the sandbox into a nested one, so the bubble's
+mount namespace belongs to a user namespace no process remains in. A process that enters
+the holder's has every capability there and none over those mounts (`mount(2)` answers
+EPERM), and `mount(8)` refuses any caller that is not root besides. Ending the bubble is
+what is left.
+
+The trade-off: between the replacement and the watch's check, milliseconds while a harness
+runs, a process in the bubble could read the file; with no harness running (a restart) the
+window lasts until the next harness checks the bubble as it adopts it. And the jobs of a
+bubble whose cover went end with it: a stood session's, for an edit of the org's `.env`, or
+an agent's own, for a rotation of a vault key kept in a folder it shows.
+
+Tests: a bubble lists `deno.json`, `deno.lock` and `src` at the checkout's root, and the
+shims run; a stand in an org with no `.env` makes none; a `.env` renamed into place ends
+the stood bubble and its job with no call made, and the next call reads nothing of it,
+nor of one made after the bubble opened; `shownFolder` names the folder a bubble shows a
+path in, and none for the data root's state or a checkout's root.
+
+Open: a record left by a harness before this change names no covers, so its bubble is
+checked only once a harness adopts it.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

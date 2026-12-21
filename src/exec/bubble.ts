@@ -13,9 +13,15 @@
  *   system/                 read-only
  *   everything else         absent: log/ (the substrate: the vault, the egress proxy's CA
  *                           key and nonces), storage/, the peers' folders, the org's .env,
- *                           the user's home
+ *                           the user's home, and of a package checkout all but what its
+ *                           tools run on (src/, deno.json, deno.lock)
  * A key file that a folder the view shows holds — the vault's (`deployment.vaultKey`), the
- * package checkout's .env — is laid over with an unreadable file.
+ * org's .env under a stand that holds the org's folder — is laid over with an unreadable
+ * file when it is there, and only then: a cover is made, never a file. A cover holds while
+ * the file under it is the one there, so a rename that replaces the file (an editor's save,
+ * `sed -i`) uncovers it, and one made later was never covered. Every call checks each
+ * cover, and a watch on their folders checks at once: a bubble whose cover is gone ends,
+ * its jobs with it, and the next call opens one that covers what is there.
  * The org's kept files are read through the agent's door (`aread storage://…`), which
  * answers only for an object an event the agent can read references: no bubble mounts them.
  * A session that stands outside the agent's ground (the directory `liquen cli` attached
@@ -64,6 +70,10 @@ export interface BubbleOptions {
 
 /** The folders tools installed in the user's home run on, beside their PATH folders. */
 const TOOL_HOMES = ["~/.local/share/mise", "~/.nvm", "~/.local/share/uv"];
+/** What the shims run on in a package checkout: its code and the config and lock that
+ *  resolve its imports. The rest of the checkout, its .env and .git among it, is out of
+ *  view. */
+const CHECKOUT = ["src", "deno.json", "deno.lock"];
 /** The holder: it says `ready` once the namespaces exist, then holds them open. */
 const HOLDER = ["/bin/sh", "-c", "echo ready && exec sleep infinity"];
 /** How long a holder is given to say `ready`. */
@@ -84,10 +94,14 @@ interface Kept {
   target: number;
   /** The view and the holder it was opened with. */
   view: string;
+  /** The key files the view covers wherever they are there, each checked at every call. */
+  masks?: string[];
 }
 
 interface Holder extends Kept {
   path: string;
+  /** Who it is for, as the run log names it: the agent, and where a stand put it. */
+  what?: string;
 }
 
 const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
@@ -146,26 +160,50 @@ function checkout(): string | null {
   return pkg.protocol === "file:" ? pkg.pathname.replace(/\/$/, "") : null;
 }
 
+/** Which of a checkout's files a view binds, each by its inode: a file bind keeps the file
+ *  it was laid on, so a checkout whose config or lock was replaced since (a pull, a
+ *  `deno add`) is another view, and its bubble is not adopted. */
+function checkoutFiles(): string[] {
+  const pkg = checkout();
+  return (pkg ? CHECKOUT : []).flatMap((p) => {
+    try {
+      const s = Deno.statSync(`${pkg}/${p}`);
+      return s.isFile ? [`${p}:${s.ino}`] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 /** What the shims and the agent's own tools run on, read-only: the runtime, the module
- *  cache the shims read, the package when it is a checkout, and every PATH directory the
- *  system dirs do not already hold. */
-function toolBinds(cache: string): string[] {
+ *  cache the shims read, the package's code when it is a checkout, and every PATH
+ *  directory the system dirs do not already hold. */
+function toolPaths(cache: string): string[] {
   const dirs = new Set<string>([Deno.execPath().replace(/\/[^/]+$/, ""), cache]);
   const pkg = checkout();
-  if (pkg) dirs.add(pkg);
+  for (const p of pkg ? CHECKOUT : []) dirs.add(`${pkg}/${p}`);
   for (const d of (Deno.env.get("PATH") ?? "").split(":")) {
     if (!d.startsWith("/") || ["/usr", ...ROOT_DIRS].some((r) => under(d, r))) continue;
     dirs.add(d);
   }
-  return [...dirs].flatMap((d) => ["--ro-bind-try", d, d]);
+  return [...dirs];
 }
 
-/** Each of `files` that a bind of `view` shows, laid over with an unreadable file. One not
- *  there as the view opens is left alone: bwrap would make it where it lays it. */
-function hideIn(view: string[], files: string[]): string[] {
-  const shown = view.flatMap((a, i) => BINDS.has(a) ? [view[i + 2]] : []);
-  return files.flatMap((f) => {
-    if (!shown.some((s) => under(f, s))) return [];
+const toolBinds = (cache: string) => toolPaths(cache).flatMap((d) => ["--ro-bind-try", d, d]);
+
+/** The paths a view's binds show. */
+const shownBy = (view: string[]) => view.flatMap((a, i) => BINDS.has(a) ? [view[i + 2]] : []);
+
+/** Of `files`, the ones a bind of `view` shows: the key files its covers are for. */
+const masksIn = (view: string[], files: string[]) => {
+  const shown = shownBy(view);
+  return files.filter((f) => shown.some((s) => under(f, s)));
+};
+
+/** A cover over each of `masks` that is a file now. One not there is left alone: bwrap
+ *  would make it where it lays the cover. */
+function cover(masks: string[]): string[] {
+  return masks.flatMap((f) => {
     try {
       if (!Deno.statSync(f).isFile) return [];
     } catch {
@@ -173,6 +211,46 @@ function hideIn(view: string[], files: string[]): string[] {
     }
     return ["--ro-bind", "/dev/null", f];
   });
+}
+
+/** The file a cover is, as the bubble sees it: this machine's /dev/null. */
+let nullId: string | undefined;
+const idOf = (s: Deno.FileInfo) => `${s.dev}:${s.ino}`;
+
+/** The first of a bubble's key files that is in its view uncovered — replaced by a rename
+ *  since its cover was laid, or made after the bubble opened — or null. Read in the
+ *  bubble's own view of the files, through its holder's root. */
+function uncovered(h: Kept): string | null {
+  nullId ??= idOf(Deno.statSync("/dev/null"));
+  for (const m of h.masks ?? []) {
+    let seen: Deno.FileInfo;
+    try {
+      seen = Deno.lstatSync(`/proc/${h.target}/root${m}`);
+    } catch {
+      continue; // not there, or the bubble is gone
+    }
+    // a link is covered where it leads, as the bubble opened
+    if (!seen.isSymlink && idOf(seen) !== nullId) return m;
+  }
+  return null;
+}
+
+/** The folder of `path` a bubble shows by the classification, whatever it stands in, or
+ *  null: the system underneath, what the tools run on, the org's mounts, any agent's
+ *  folder, the shared floor and the system docs. */
+export async function shownFolder(
+  path: string,
+  { dir, mounts = [] }: { dir: string; mounts?: string[] },
+): Promise<string | null> {
+  const folders = [
+    ...shownBy(systemBinds()),
+    ...toolPaths(await denoDir()),
+    ...mounts.map((m) => mountOf(m).path),
+    `${dir}/agents`,
+    `${dir}/shared`,
+    `${dir}/system`,
+  ];
+  return folders.find((f) => f.startsWith("/") && under(path, f)) ?? null;
 }
 
 async function sha256(text: string): Promise<string> {
@@ -268,8 +346,6 @@ export async function openBubble(
 ): Promise<Bubble> {
   const root = dir.replace(/\/[^/]+$/, "");
   const shown = mounts.map(mountOf);
-  const pkg = checkout();
-  const keys = [...hidden, ...(pkg ? [`${pkg}/.env`] : [])];
   for (const { path: m } of shown) {
     if (under(root, m) || under(m, root)) {
       throw new Error(
@@ -289,7 +365,9 @@ export async function openBubble(
   const cache = await denoDir();
   await Deno.mkdir(records, { recursive: true });
 
-  const viewFor = (wide?: string): string[] => {
+  /** The view a bubble opens with: its binds, the key files they show, and the binds with
+   *  a cover over each of those that is there now. */
+  const viewFor = (wide?: string) => {
     const args = [...systemBinds(), ...toolBinds(cache)];
     for (const { path, mode } of shown) {
       args.push(mode === "rw" ? "--bind-try" : "--ro-bind-try", path, path);
@@ -300,10 +378,8 @@ export async function openBubble(
     for (const [path, mode] of ground) {
       args.push(mode === "rw" ? "--bind-try" : "--ro-bind-try", path, path);
     }
-    if (wide && under(`${root}/.env`, wide)) {
-      args.push("--ro-bind-try", "/dev/null", `${root}/.env`);
-    }
-    return [...args, ...hideIn(args, keys)];
+    const masks = masksIn(args, [...hidden, ...(wide ? [`${root}/.env`] : [])]);
+    return { binds: args, masks, view: [...args, ...cover(masks)] };
   };
 
   // the bubbles the last harness left: one is adopted when the view it holds is the one
@@ -314,29 +390,47 @@ export async function openBubble(
     if (living(h)) stale.push(h);
     else await Deno.remove(h.path).catch(() => {});
   }
-  const viewHash = (view: string[]) => sha256(JSON.stringify([view, HOLDER]));
+  // a bubble is the view it binds: its covers follow what is there, and are checked
+  const viewHash = (binds: string[]) => sha256(JSON.stringify([binds, HOLDER, checkoutFiles()]));
+
+  /** Whether `h` still covers every key file in its view; one that does not is ended. */
+  const holds = async (h: Holder): Promise<boolean> => {
+    const bare = uncovered(h);
+    if (bare === null) return true;
+    console.error(
+      `[exec] the bubble for ${h.what ?? agentId} ends, its jobs with it: ${bare} came into ` +
+        "its view uncovered, replaced or made after it opened; the next call opens one that " +
+        "covers it",
+    );
+    await end(h);
+    return false;
+  };
 
   const hold = (wide?: string): Promise<Holder> => {
     const key = wide ?? "";
     const known = holders.get(key);
     if (known) {
-      return known.then((h) => {
-        if (living(h)) return h;
+      return known.then(async (h) => {
+        if (living(h) && await holds(h)) return h;
         if (holders.get(key) === known) holders.delete(key);
         return hold(wide);
       });
     }
     const opened = (async () => {
-      const view = viewFor(wide);
-      const hash = await viewHash(view);
+      const { binds, masks, view } = viewFor(wide);
+      const hash = await viewHash(binds);
       const path = `${records}/${(await sha256(key)).slice(0, 16)}.json`;
-      const left = stale.findIndex((h) => h.view === hash && h.path === path);
-      if (left >= 0) return stale.splice(left, 1)[0];
       const what = `${agentId}${wide ? ` at ${wide}` : ""}`;
+      const left = stale.findIndex((h) => h.view === hash && h.path === path);
+      if (left >= 0) {
+        // the same binds show the same key files
+        const h = { ...stale.splice(left, 1)[0], masks, what };
+        if (await holds(h)) return h;
+      }
       const record = await startHolder(view, `${path.slice(0, -5)}.log`, what);
-      const h = { ...record, view: hash, path };
-      await Deno.writeTextFile(path, JSON.stringify({ ...record, view: hash }));
-      return h;
+      const kept: Kept = { ...record, view: hash, masks };
+      await Deno.writeTextFile(path, JSON.stringify(kept));
+      return { ...kept, path, what };
     })();
     holders.set(key, opened);
     opened.catch(() => {
@@ -345,12 +439,48 @@ export async function openBubble(
     return opened;
   };
 
-  await hold();
+  /** Every bubble checked for its covers at once, one pass at a time: what a watch on the
+   *  key files' folders runs. */
+  let checking = Promise.resolve();
+  const check = () =>
+    checking = checking.then(async () => {
+      for (const h of [...stale]) {
+        if (living(h) && await holds(h)) continue;
+        stale.splice(stale.indexOf(h), 1);
+        await end(h);
+      }
+      for (const [key, p] of [...holders]) {
+        const h = await p.catch(() => undefined);
+        if (h && living(h) && !(await holds(h)) && holders.get(key) === p) holders.delete(key);
+      }
+    }).catch(() => {});
+  const folders = [...hidden, `${root}/.env`].map((f) => f.replace(/\/[^/]+$/, ""));
+  const watched = [...new Set(folders)].filter((d) => {
+    try {
+      return Deno.statSync(d).isDirectory;
+    } catch {
+      return false;
+    }
+  });
+  const watch = watched.length ? Deno.watchFs(watched, { recursive: false }) : undefined;
+  if (watch) {
+    void (async () => {
+      for await (const _ of watch) void check();
+    })().catch(() => {});
+  }
+
+  try {
+    await hold();
+  } catch (err) {
+    watch?.close();
+    throw err;
+  }
   for (const h of [...stale]) {
     if (holdsJobs(h)) continue;
     stale.splice(stale.indexOf(h), 1);
     await end(h);
   }
+  await check(); // the ones left running, which nothing checked while no harness ran
   return {
     async enter(cwd) {
       // the whole tree, bound, carries the machine's own /proc and every mount under it
@@ -372,6 +502,10 @@ export async function openBubble(
       ];
     },
     async close(jobs) {
+      try {
+        watch?.close();
+      } catch { /* already closed */ }
+      await checking;
       if (jobs === "leave") return;
       const all = [...holders.values()];
       holders.clear();

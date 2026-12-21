@@ -3911,10 +3911,20 @@ the boot says so on Linux, once per run.
 - **The view is the data classification**, enforced by mounts: the system read-only, the
   agent's folder writable and its `HOME`, `shared/` writable, `system/` read-only,
   everything else absent (`log/` with the vault, the egress CA's key and every agent's
-  proxy nonce; `storage/`, the peers, the org's `.env`, the user's home). A key file a
-  folder the view shows holds — the vault's (`deployment.vaultKey`), the package
-  checkout's `.env` — is laid over with an unreadable file when it is there as the bubble
-  opens. No bubble or container mounts the store: `aread storage://…` reads a kept object
+  proxy nonce; `storage/`, the peers, the org's `.env`, the user's home). Of a package
+  checkout the view shows what its tools run on (`src/`, `deno.json`, `deno.lock`), never
+  the checkout's root, its `.env` and `.git` among it. A secret is kept out of view by its
+  folder wherever it can be: a key file a folder the view shows holds — the vault's
+  (`deployment.vaultKey`), the org's `.env` under a stand that holds the org's folder — is
+  covered with an unreadable file when it is there, and only then, so no cover makes a
+  file. A cover holds while the file under it is the one there: a rename that replaces the
+  file (an editor's save, `sed -i`) uncovers it, and a file made after the bubble opened
+  was never covered. So every call checks each cover in the bubble's own view, and a watch
+  on the key files' folders checks at once; a bubble whose cover is gone ends, its jobs
+  with it, and the next call opens one that covers what is there. Between the replacement
+  and the watch's word a process in the bubble could read the file; the boot names a vault
+  key in a folder every bubble shows, so it can be moved out of view.
+  No bubble or container mounts the store: `aread storage://…` reads a kept object
   through the agent's door, and `--to` lands it for a program that needs the bytes (ffmpeg,
   a transcriber). A session its principal stands elsewhere (`liquen cli` attached from a
   repo, through the principal's door) gets a bubble whose view adds that directory,

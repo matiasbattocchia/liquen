@@ -101,7 +101,7 @@ import { collect } from "./store/storage.ts";
 import type { Cause, Delta, Event, EventId, PresenceLevel } from "./types.ts";
 import { checkToolDocs } from "./tooldoc.ts";
 import { type BashInput, bashShape } from "./exec/bash.ts";
-import { partialToolHomes } from "./exec/bubble.ts";
+import { partialToolHomes, shownFolder } from "./exec/bubble.ts";
 import { DOC_TOOLS } from "./exec/docs.ts";
 import {
   DEFAULT_BACKLOG_HOURS,
@@ -393,6 +393,9 @@ export async function start(
   // holds only the provider, and every session's exec, ambient and files come from it —
   // this machine's, bare or in bubbles, or the sandbox gateway's the catalog names
   const bubble = catalog()?.deployment.sandbox === "bwrap";
+  const vaultKey = deployment.vaultKey && !isKmsKey(deployment.vaultKey)
+    ? keyPath(deployment.vaultKey)
+    : null;
   const remote = bubble ? null : catalog()?.deployment.sandbox ?? null;
   const updating = new Set<Promise<void>>();
   const planeOptions = {
@@ -423,9 +426,7 @@ export async function start(
       bubble,
       mounts: catalog()?.deployment.mounts,
       // the vault's key file, when the knob names one: no bubble reads it
-      hidden: deployment.vaultKey && !isKmsKey(deployment.vaultKey)
-        ? [keyPath(deployment.vaultKey)]
-        : [],
+      hidden: vaultKey ? [vaultKey] : [],
       // read at each call, so a change of `export` reaches the next command
       exports: (agentId) => inCode.has(agentId) ? [] : settingsOf(org, agentId).export,
       // …and so does `sign`: the key git is issued, when the agent signs
@@ -464,6 +465,18 @@ export async function start(
     console.error(
       `[exec] a bubble shows ${home} only by its PATH folders: deployment.mounts ` +
         `["${home}"] shows it whole, so the tools there run`,
+    );
+  }
+  // a cover over the vault's key holds until a rename replaces the file, so the key
+  // belongs where no bubble looks
+  const keyIn = bubble && vaultKey
+    ? await shownFolder(vaultKey, { dir, mounts: catalog()?.deployment.mounts })
+    : null;
+  if (keyIn) {
+    console.error(
+      `[vault] deployment.vaultKey ${vaultKey} lies in ${keyIn}, which every bubble shows: ` +
+        "each covers it, and ends when the file is replaced under the cover; move the key " +
+        "to a folder no bubble shows",
     );
   }
   // a command the last run answered async and never told the end of is followed on where
