@@ -8214,6 +8214,36 @@ home and the folder out of view, and the same folder named on the principal's do
 where the next call runs; `liquen cli` run from a folder outside the org gets the agent's
 `pwd` there; the principal's socket is 0600 in a 0700 folder.
 
+### `liquen stop` left an org's bubbles running (2026-12-21) — FIXED
+
+On an org started with `liquen start -D`, `liquen stop` left both of its bubbles, the
+agent's own and the one a `liquen cli` session stood in, and every job in them. The stop
+took the right path: the supervisor asks main with SIGINT, the signal whose close ends the
+jobs and the bubbles. But it SIGKILLs main `STOP_TIMEOUT_MS` after asking, and main spends
+up to that same bound settling a turn in flight before it reaches the sandbox's close. With
+a turn waiting on its model, main died first, and the bubbles, each in a session of its own
+so that a restart's next harness can adopt it, stayed as a restart would leave them.
+Reproduced on a throwaway org with a turn hung on a model endpoint that never answers.
+
+The grace stays as it is (the comment on `STOP_TIMEOUT_MS` says why). Instead a stop's end of
+the bubbles no longer rests on main living through its close: once every process of a
+stopped run is down, the supervisor ends every bubble the org's records still name
+(`endBubbles`, exec/bubble.ts), and says how many it ended in the run log, and `liquen stop`
+does the same once every role is down, which also clears bubbles a crashed run left. A
+restart (SIGHUP) and a reload's restart of main (SIGTERM) leave them for the next main,
+which adopts them as before.
+
+Tests: `endBubbles` ends the agent's bubble and a wider one a session stood in, each with
+its job, after the harness left them, and removes their records; an org started with `-D`
+whose main is stopped (SIGSTOP), so the grace kills it before its close, keeps no bubble
+after `liquen stop`, and the run log says the supervisor ended it (the same test fails on
+the code before). By hand on a throwaway org: a stop with a turn in flight, in daemon mode
+and at a ctrl-c of a foreground run, leaves no bubble; a `liquen restart` keeps the same
+bubble, adopted by the next main.
+
+Open: an agent's bare-shell jobs (no bubble) of a main the grace kills keep running until
+the next main adopts them, since nothing but main's close ends them.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

@@ -35,7 +35,8 @@
  * A bubble outlives the harness that opened it, as its jobs do: each is recorded under
  * `log/bubbles/<agent>/`, and the next harness adopts the one whose view it would open
  * itself. One opened for another view, by another version, stays while a job runs in it
- * and ends once none does. `close("end")` ends them all.
+ * and ends once none does. `close("end")` ends them all, and a stop ends what the records
+ * still name once main is down (`endBubbles`), so a main killed before its close leaves none.
  */
 
 import { denoDir } from "./bash.ts";
@@ -219,6 +220,49 @@ async function end(h: Holder): Promise<void> {
   await Deno.remove(h.path).catch(() => {});
 }
 
+/** The bubbles an agent's records name, each with its record's path. A record that does
+ *  not parse is let go. */
+async function keptIn(records: string): Promise<Holder[]> {
+  const out: Holder[] = [];
+  let entries: Deno.DirEntry[];
+  try {
+    entries = [...Deno.readDirSync(records)];
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (!e.name.endsWith(".json")) continue;
+    const path = `${records}/${e.name}`;
+    try {
+      out.push({ ...JSON.parse(await Deno.readTextFile(path)), path });
+    } catch {
+      await Deno.remove(path).catch(() => {});
+    }
+  }
+  return out;
+}
+
+/** End every bubble the org's records name, and what runs in them, whichever harness
+ *  opened them: a stop's word on the bubbles, which holds when main was killed before its
+ *  own close ended them. Answers how many were still living. */
+export async function endBubbles(dir: string): Promise<number> {
+  const all = `${dir}/log/bubbles`;
+  let agents: string[];
+  try {
+    agents = [...Deno.readDirSync(all)].filter((e) => e.isDirectory).map((e) => e.name);
+  } catch {
+    return 0;
+  }
+  let ended = 0;
+  for (const agent of agents) {
+    for (const h of await keptIn(`${all}/${agent}`)) {
+      if (living(h)) ended++;
+      await end(h);
+    }
+  }
+  return ended;
+}
+
 export async function openBubble(
   { dir, agentId, mounts = [], hidden = [] }: BubbleOptions,
 ): Promise<Bubble> {
@@ -266,18 +310,9 @@ export async function openBubble(
   // this harness would open, the rest end once nothing runs in them
   const holders = new Map<string, Promise<Holder>>();
   const stale: Holder[] = [];
-  for await (const e of Deno.readDir(records)) {
-    if (!e.name.endsWith(".json")) continue;
-    const path = `${records}/${e.name}`;
-    let h: Holder;
-    try {
-      h = { ...JSON.parse(await Deno.readTextFile(path)), path };
-    } catch {
-      await Deno.remove(path).catch(() => {});
-      continue;
-    }
+  for (const h of await keptIn(records)) {
     if (living(h)) stale.push(h);
-    else await Deno.remove(path).catch(() => {});
+    else await Deno.remove(h.path).catch(() => {});
   }
   const viewHash = (view: string[]) => sha256(JSON.stringify([view, HOLDER]));
 

@@ -25,7 +25,10 @@
  *   standing, which was nobody's child. An ephemeral main a REPL raised is stopped like the
  *   rest; the interface attached to it hangs up, which is what an explicit order means.
  *   The jobs the agents' commands left running end with it: a main stopped by this order
- *   kills them, where one that restarts leaves them for the next to adopt (§9).
+ *   kills them, where one that restarts leaves them for the next to adopt (§9). Once every
+ *   role is down, the stop ends whatever bubble the org's records still name, and what runs
+ *   in it (exec/bubble.ts): main ends its own at its close, and one killed before it got
+ *   there, or one that crashed, leaves them.
  *
  * Each signal is followed by a WAIT for that lock to come free — the process actually gone,
  * not merely asked, which is what makes `liquen stop && liquen start` safe to say in one
@@ -38,6 +41,7 @@ import { findRoot, orgFlag, STOP_TIMEOUT_MS } from "./config.ts";
 import { entry } from "./entry.ts";
 import { helpFlag } from "./connect/help.ts";
 import { RUN, runDir } from "./run.ts";
+import { endBubbles } from "./exec/bubble.ts";
 
 /** What names a lock, in the org's `run/`. */
 const SUFFIX = ".pid";
@@ -161,8 +165,8 @@ export async function end(
 
 export const USAGE = `usage: liquen stop [--dir <org>]
 
-  End the org's run, whoever started it: the supervisor and what it runs, and a main an
-  interface raised alone.`;
+  End the org's run, whoever started it: the supervisor and what it runs, a main an
+  interface raised alone, and the agents' bubbles with what runs in them.`;
 
 if (import.meta.main) {
   await entry(async () => {
@@ -185,10 +189,13 @@ if (import.meta.main) {
       await end(dir, role, pid, root);
       stopped.push(`${role} (${pid})`);
     }
+    // and the bubbles the run left, with what runs in them
+    const ended = await endBubbles(dir);
+    const bubbles = ended ? ` · ended ${ended} bubble(s)` : "";
     console.log(
       stopped.length === 0
-        ? `nothing running — ${root}`
-        : `stopped ${stopped.join(" · ")} — ${root}`,
+        ? `nothing running${bubbles} — ${root}`
+        : `stopped ${stopped.join(" · ")}${bubbles} — ${root}`,
     );
   });
 }

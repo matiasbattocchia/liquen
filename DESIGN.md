@@ -2896,7 +2896,10 @@ longer there matches nothing.
     behalf. What ends the jobs is an explicit order: `liquen stop` (or a ctrl-c of
     `liquen start`) asks main with **SIGINT**, which kills every job, each told final, so
     the agent learns at its next turn what was killed; a restart asks with **SIGTERM**,
-    which stops following and leaves them running (`main.stop({ jobs })`). An abort kills
+    which stops following and leaves them running (`main.stop({ jobs })`). A main the
+    supervisor's grace kills before its close never ends them; for bubbles the stop holds
+    anyway: once every process is down, the supervisor of a stopped run and `liquen stop`
+    end every bubble the org's records still name, and what runs in it. An abort kills
     the call's whole group (a runaway foreground drags its children down, not just bash).
     Nothing caps a job's age: it is visible in the ambient block, with its kill handle, for
     as long as it runs.
@@ -3928,7 +3931,9 @@ the boot says so on Linux, once per run.
 - **A bubble outlives the harness**, as its jobs do: each is recorded under
   `log/bubbles/<agent>/`, and the next harness adopts the one whose view (and holder) it
   would open itself. One opened by another version stays while a job runs in it and ends
-  once none does; `liquen stop` ends them all.
+  once none does. A stop ends them all, by their records once main is down, so a main
+  killed before its close (a turn wedged past the supervisor's grace) leaves none; a
+  restart and a reload leave them.
 - **What it asks of the machine**: Linux, bubblewrap and util-linux, and a harness that is
   not root (the per-agent users of a root harness are the other way to enforce the same
   classification). A tool installed under the user's home is visible by its PATH
@@ -4429,7 +4434,8 @@ loudly, the same law as an unknown config key.
     a wait for that lock to come free — the process actually gone, not merely asked, which
     is what makes `liquen stop && liquen start` safe to say in one breath. A holder that
     will not go is named, never escalated: SIGKILLing a wedged supervisor orphans whatever
-    still holds its ports.
+    still holds its ports. Once every role is down, it ends the agents' bubbles the org's
+    records still name.
 - **`liquen update` is the org's version, not the harness's.** The org's `deno.jsonc` pins
   the package and its lock names the exact version every task runs, so updating is one
   `deno outdated --update --latest --min-dep-age 0 @liquen/liquen` against that manifest

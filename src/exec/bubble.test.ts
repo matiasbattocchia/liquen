@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
 import { type ExecGround, installExecGround } from "./bash.ts";
-import { type BubbleOptions, mountOf, openBubble, partialToolHomes } from "./bubble.ts";
+import { type BubbleOptions, endBubbles, mountOf, openBubble, partialToolHomes } from "./bubble.ts";
 import { installDoors } from "../door.ts";
 import { wire } from "../attach.ts";
 import { principalDoor } from "../run.ts";
@@ -324,6 +324,32 @@ Deno.test({
         [...Deno.readDirSync(`${dir}/log/bubbles/a1`)].filter((e) => e.name.endsWith(".json")),
         [],
       );
+    }),
+});
+
+Deno.test({
+  name: "endBubbles: a stop ends every bubble the records name, and its jobs, whoever left them",
+  ignore: !hasBwrap,
+  fn: () =>
+    withOrg(async ({ ground, org, dir }) => {
+      const left = await ground();
+      const shell = left.shell();
+      const run = runOn(shell);
+      const groups = [await run("sleep 300 & echo started")];
+      await shell.stand(org); // a second bubble, for the wider view
+      groups.push(await run("sleep 300 & echo started"));
+      const [mine, wide] = groups.map((said) => Number(said.match(/as group (\d+)/)![1]));
+      // the harness goes as a restart has it go, or as a kill leaves it
+      await left.close("leave");
+      assert(groupAlive(mine) && groupAlive(wide));
+      assertEquals(await endBubbles(dir), 2);
+      await new Promise((r) => setTimeout(r, 200));
+      assert(!groupAlive(mine) && !groupAlive(wide), "a job outlived the stop");
+      assertEquals(
+        [...Deno.readDirSync(`${dir}/log/bubbles/a1`)].filter((e) => e.name.endsWith(".json")),
+        [],
+      );
+      assertEquals(await endBubbles(dir), 0);
     }),
 });
 
