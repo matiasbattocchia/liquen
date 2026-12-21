@@ -12,6 +12,7 @@ import { userInfo } from "node:os";
 import { EFFORTS, findRoot, PROVIDERS } from "./config.ts";
 import { conflictLines, readConfig } from "./org.ts";
 import { applied } from "./reload.ts";
+import { principalDoor } from "./run.ts";
 import type { Status, Tune } from "./door.ts";
 import type { Delta, Effort, Event, PermissionVerdict } from "./types.ts";
 import type { UsageRow } from "./store/log.ts";
@@ -94,18 +95,30 @@ export async function resolveAgent(
   return { root, dir: `${root}/data`, target, username, model, effort, tune, timezone, paused };
 }
 
-/** Attach to the agent's door. A refusal means no daemon — raise an ephemeral one and
- *  keep connecting until it binds; the daemon takes itself down (the linger) when the
- *  last attachment is gone. An observer (`raise: false`) raises nothing: a daemon's boot
- *  answers whatever the log owes, and watching must never be what made the agent work —
- *  so the refusal is its answer. `raised` hears when this client raised one. */
+/** Attach to the agent's door: the principal's socket (`principalDoor`), else the agent's
+ *  own, the one a client inside the agent's sandbox reaches. A refusal on both means no
+ *  daemon — raise an ephemeral one and keep connecting until it binds; the daemon takes
+ *  itself down (the linger) when the last attachment is gone. An observer (`raise: false`)
+ *  raises nothing: a daemon's boot answers whatever the log owes, and watching must never
+ *  be what made the agent work — so the refusal is its answer. `raised` hears when this
+ *  client raised one. */
 export async function attach(
   a: Attached,
   opts: { raise?: boolean; raised?: () => void } = {},
 ): Promise<Deno.UnixConn> {
-  const path = `${a.dir}/agents/${a.target}/door.sock`;
+  const path = principalDoor(a.dir, a.target);
+  const dial = async () => {
+    try {
+      return await Deno.connect({ transport: "unix", path });
+    } catch {
+      return await Deno.connect({
+        transport: "unix",
+        path: `${a.dir}/agents/${a.target}/door.sock`,
+      });
+    }
+  };
   try {
-    return await Deno.connect({ transport: "unix", path });
+    return await dial();
   } catch (err) {
     if (opts.raise === false) {
       throw new Error(

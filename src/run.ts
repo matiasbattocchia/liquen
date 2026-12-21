@@ -7,7 +7,8 @@
  * org left them: every process that makes `run/` or a file in it goes through `runDir`. No
  * agent reaches into it: an agent's door lives in its own folder, the egress proxy is a TCP
  * port, and each socket here is spoken to by the org's own processes alone. So whoever runs
- * a `liquen` command on the org is the user the org runs as.
+ * a `liquen` command on the org is the user the org runs as, and the agents' doors are
+ * served here again, as the principal's (`principalDoor`).
  */
 
 /** The folder's name, under the data root. */
@@ -25,6 +26,27 @@ export const RUN_LOG_MODE = 0o600;
 export function runDir(data: string): string {
   const path = `${data}/${RUN}`;
   Deno.mkdirSync(data, { recursive: true });
+  try {
+    Deno.mkdirSync(path, { mode: RUN_MODE });
+  } catch (err) {
+    if (!(err instanceof Deno.errors.AlreadyExists)) throw err;
+  }
+  narrow(path, RUN_MODE);
+  return path;
+}
+
+/** The folder of the principal's doors, in `run/`. */
+const DOORS = "doors";
+
+/** The principal's door to an agent (door.ts): the agent's door served again in `run/`,
+ *  where no agent reaches, under the data root `data`. */
+export function principalDoor(data: string, agentId: string): string {
+  return `${data}/${RUN}/${DOORS}/${agentId}.sock`;
+}
+
+/** The folder `principalDoor` names a socket in, made as `run/` is. */
+export function principalDoors(data: string): string {
+  const path = `${runDir(data)}/${DOORS}`;
   try {
     Deno.mkdirSync(path, { mode: RUN_MODE });
   } catch (err) {

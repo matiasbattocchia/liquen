@@ -2,7 +2,10 @@
  * door.ts — the syscall boundary AND the attach seam (DESIGN §9): how anything in user
  * space — a script, an interface — reaches the log.
  *
- * One unix socket per agent, `agents/<name>/door.sock`, served by main. A `call` is a
+ * One door per agent, served by main on two unix sockets: `agents/<name>/door.sock`, the
+ * agent's own, in its folder, and `run/doors/<name>.sock`, the principal's, in the
+ * harness's own folder (run.ts), out of every bubble's view and every agent's user's
+ * reach. A `call` is a
  * tool_use in the agent's name — the same event the model's own call is, ruled by the same
  * permission table and answered by the same branch `act` answers a fresh call with, on the
  * agent's scoped port (§2, §9) — and the door replies with its answer, the one the model
@@ -26,6 +29,14 @@
  * makes the same proof cover the principal verbs: whoever may open this socket may speak
  * as this agent's principal, and `sender` is how they sign that speech — a display name,
  * inside an envelope the door already pinned to this agent's mind.
+ *
+ * WHERE A SESSION STANDS IS THE PRINCIPAL'S. Both sockets speak every op for the same
+ * agent, and differ in one: a `tail`'s `cwd`. On the principal's socket it is wherever the
+ * principal stands; on the agent's own it must lie in the agent's folder, `shared/` or
+ * `system/`, which every exec plane already shows the agent, and any other place refuses
+ * the tail before the shell moves. A bubble shows a wider place only to a session whose
+ * principal stood it there. A bare shell reaches `run/` as it reaches everything, and there
+ * the rule is convention, like the rest of the exec plane.
  *
  * The wire, newline-JSON, requests answered in order per connection. Every verb takes an
  * optional `session` — the bare name of the session it speaks to (§4); absent, the mind.
@@ -91,8 +102,10 @@
  * needs no bookkeeping a dead client could fail to update.
  */
 
+import { posix } from "node:path";
 import { agentUser, own } from "./exec/user.ts";
 import { EFFORTS } from "./config.ts";
+import { principalDoor, principalDoors } from "./run.ts";
 import type {
   ControlEvent,
   ControlKind,
@@ -136,7 +149,8 @@ export interface DoorAgent {
   paused?: boolean;
   /** Where a SESSION's shell starts (§9): the tail's `cwd` while its connection lives,
    *  the workspace (`undefined`) once it hangs up. Rejects a place the agent cannot stand
-   *  in, and the tail is refused with it. */
+   *  in, and the tail is refused with it. Only the principal's socket hands it a place
+   *  outside the agent's folder, `shared/` and `system/`. */
   stand?(sessionId: string, path: string | undefined): Promise<void>;
   /** What a SESSION thinks with (§9): the tail's `model` · `effort` · `provider` while its
    *  connection lives, the roster's (`undefined`) once it hangs up. Rejects a provider
@@ -258,21 +272,30 @@ function pushStatus(t: Tailer, line: Status): void {
   }
 }
 
-/** Serve one door per agent under `dir` — one unix socket in each agent's own folder. */
+/** Serve one door per agent under `dir` — a unix socket in each agent's own folder, and
+ *  the principal's beside the harness's other sockets (`principalDoor`). */
 export async function installDoors(dir: string, agents: DoorAgent[] = []): Promise<Doors> {
-  /** One agent's door: who answers it now, its socket, and the connections it holds. */
+  /** One agent's door: who answers it now, its sockets, and the connections it holds. */
   interface Door {
     agent: DoorAgent;
-    listener: Deno.Listener;
-    path: string;
+    sockets: { listener: Deno.Listener; path: string }[];
     conns: Set<Deno.Conn>;
-    serving: Promise<void>;
+    serving: Promise<void>[];
   }
   const doors = new Map<string, Door>();
   const casts = new Map<string, Set<Tailer>>();
   // the sessions mid-turn, `agent/session`: a tail that opens during a turn starts on its
   // busy edge, since the edge itself was pushed before the tail existed
   const running = new Set<string>();
+
+  const listen = async (path: string) => {
+    try {
+      await Deno.remove(path); // a stale socket from a crashed run refuses the bind
+    } catch { /* none */ }
+    const listener = Deno.listen({ transport: "unix", path });
+    await Deno.chmod(path, 0o600);
+    return { listener, path };
+  };
 
   const open = async (agent: DoorAgent) => {
     const standing = doors.get(agent.agentId);
@@ -282,31 +305,39 @@ export async function installDoors(dir: string, agents: DoorAgent[] = []): Promi
     }
     const home = `${dir}/agents/${agent.agentId}`;
     await Deno.mkdir(home, { recursive: true });
-    const path = `${home}/door.sock`;
-    try {
-      await Deno.remove(path); // a stale socket from a crashed run refuses the bind
-    } catch { /* none */ }
-    const listener = Deno.listen({ transport: "unix", path });
+    // the principal's first: a client that finds the agent's socket finds it too
+    principalDoors(dir);
+    const principal = await listen(principalDoor(dir, agent.agentId));
+    const mine = await listen(`${home}/door.sock`);
     // the agent's alone: connecting takes write permission on the socket, so its owner
     // is the agent's uid and no peer holds a bit on it
-    await Deno.chmod(path, 0o600);
-    await own(path, agentUser(agent.agentId));
+    await own(mine.path, agentUser(agent.agentId));
+    // what the agent's own socket may stand a shell in: what every exec plane shows it
+    const view = [home, `${dir}/shared`, `${dir}/system`];
     const cast = new Set<Tailer>();
     casts.set(agent.agentId, cast);
-    const door: Door = { agent, listener, path, conns: new Set(), serving: Promise.resolve() };
-    door.serving = (async () => {
-      for await (const conn of listener) {
-        door.conns.add(conn);
-        serve(conn, door.agent, cast, (session) => running.has(`${agent.agentId}/${session}`))
-          .catch((err) => console.error(`[door] ${agent.agentId}:`, err))
-          .finally(() => {
-            door.conns.delete(conn);
-            try {
-              conn.close();
-            } catch { /* already closed */ }
-          });
-      }
-    })().catch(() => {/* listener closed — teardown */});
+    const door: Door = { agent, sockets: [mine, principal], conns: new Set(), serving: [] };
+    door.serving = door.sockets.map(({ listener }) =>
+      (async () => {
+        for await (const conn of listener) {
+          door.conns.add(conn);
+          serve(
+            conn,
+            door.agent,
+            cast,
+            (session) => running.has(`${agent.agentId}/${session}`),
+            listener === mine.listener ? view : undefined,
+          )
+            .catch((err) => console.error(`[door] ${agent.agentId}:`, err))
+            .finally(() => {
+              door.conns.delete(conn);
+              try {
+                conn.close();
+              } catch { /* already closed */ }
+            });
+        }
+      })().catch(() => {/* listener closed — teardown */})
+    );
     doors.set(agent.agentId, door);
   };
 
@@ -315,16 +346,18 @@ export async function installDoors(dir: string, agents: DoorAgent[] = []): Promi
     if (!door) return;
     doors.delete(agentId);
     casts.delete(agentId);
-    door.listener.close();
+    for (const { listener } of door.sockets) listener.close();
     for (const conn of door.conns) {
       try {
         conn.close();
       } catch { /* already closed */ }
     }
-    await door.serving;
-    try {
-      await Deno.remove(door.path);
-    } catch { /* already gone */ }
+    await Promise.all(door.serving);
+    for (const { path } of door.sockets) {
+      try {
+        await Deno.remove(path);
+      } catch { /* already gone */ }
+    }
   };
 
   for (const agent of agents) await open(agent);
@@ -357,12 +390,15 @@ export async function installDoors(dir: string, agents: DoorAgent[] = []): Promi
 /** One connection: newline-JSON requests, answered in order; after a `tail`, pushed
  *  {event}/{delta} lines share the wire (every write rides one chain, so lines never
  *  interleave). A framing error is fatal to the connection; a request error is an
- *  `{ok: false}` reply and the loop continues. */
+ *  `{ok: false}` reply and the loop continues. `view` is where a connection on the
+ *  agent's own socket may stand a session's shell; the principal's has none and stands it
+ *  anywhere. */
 async function serve(
   conn: Deno.Conn,
   agent: DoorAgent,
   cast: Set<Tailer>,
   busy: (session: string) => boolean,
+  view?: string[],
 ) {
   // one run, one synthetic turn (§2): a key no session ever held, so no step of the mind
   // claims the run's calls — and render welds use to answer under it, like any turn's
@@ -389,7 +425,14 @@ async function serve(
   let tailer: Tailer | undefined;
   const stood = new Set<string>(); // the sessions this client placed: the hang-up takes them home
   const stand = async (session: string, path: string) => {
-    await agent.stand?.(session, path);
+    const place = view ? posix.normalize(path) : path;
+    if (view && !view.some((root) => place === root || place.startsWith(`${root}/`))) {
+      throw new Error(
+        `${path}: the agent's own door stands a shell only in its folder, shared/ or ` +
+          "system/ — a place beyond them is its principal's to give",
+      );
+    }
+    await agent.stand?.(session, place);
     stood.add(session);
   };
   const tuned = new Set<string>(); // …and the ones it set a model on: the hang-up restores them

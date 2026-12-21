@@ -8180,6 +8180,40 @@ the network cut main exits with `fetch failed` in `seedOrg` and the supervisor r
 in a loop. `package.ts` also fetches the release's `_meta.json` for its version, which
 degrades to `liquen ?` rather than failing.
 
+### Where a session stands is the principal's to say (2026-12-21) — FIXED
+
+A `tail`'s `cwd` is where the session's shell stands while the attach lives, so that the
+agent works where its principal does (§9). The door took it from any connection, and the
+agent's door is in the agent's folder, where its own commands reach it: the choice of a
+place was the agent's as much as the principal's, and in a bubble a place outside the view
+is a wider view.
+
+main now serves each agent's door on a second socket, `run/doors/<name>.sock`
+(`principalDoor`): `run/` is 0700, the org's user's, and in no bubble's view. Both speak
+every op. On the agent's own a `cwd` must lie in the agent's folder, `shared/` or
+`system/`, read with its `..` resolved, and any other place refuses the tail before the
+shell moves, on a paused agent's door as on a running one's. `liquen cli`, `liquen repl`
+and `liquen log tail` attach on the principal's socket, and on the agent's own when that
+one cannot be reached, as from inside the agent's sandbox, where a `cwd` is the agent's
+own place anyway. By mode: in a bubble this is what keeps the view the agent's; as root,
+a place was already tried as the agent's uid, and the principal's socket is root's alone,
+which is who `docker exec … liquen cli` runs as; bare, the agent's uid is the org's and
+reaches `run/`, so the line is convention there, like the rest of a bare shell; a
+gateway's sandbox reaches neither socket and stands in its workspace whatever is named.
+
+Weighed and left: telling a connection from inside the sandbox by its peer (credentials,
+pid namespace) needs `SO_PEERCRED`, which Deno's unix sockets do not expose; a token the
+principal reads out of `log/` would put a secret on the wire for what a socket's location
+already proves, as it proves the agent for every door.
+
+Tests: on the agent's own socket a place outside its folder, `shared/` and `system/` is
+refused however it is spelled and the shell is never stood, one in `shared/` is stood, and
+the principal's socket stands a session anywhere, running or paused; in a bubble, a tail
+sent from inside on the agent's door naming a folder outside is refused, the shell stays
+home and the folder out of view, and the same folder named on the principal's door is
+where the next call runs; `liquen cli` run from a folder outside the org gets the agent's
+`pwd` there; the principal's socket is 0600 in a 0700 folder.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

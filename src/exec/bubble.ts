@@ -21,7 +21,8 @@
  * A session that stands outside the agent's ground (the directory `liquen cli` attached
  * from) gets a bubble whose view adds that directory, writable, with the classification laid
  * over it again — the data root emptied and refilled, the org's .env unreadable — so standing
- * in the org's own folder shows its code and none of its state.
+ * in the org's own folder shows its code and none of its state. Only the principal's door
+ * names such a place (door.ts): the agent's own takes none outside the ground.
  *
  * The org may show more of the machine (`deployment.mounts`), read-only unless an entry says
  * `:rw`: the folders a tool installed in the user's home runs on beside its PATH folder, a

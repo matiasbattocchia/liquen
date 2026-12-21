@@ -2,7 +2,7 @@
  * repl.ts — `liquen repl`: the v0.0 principal interface, a line REPL attached to the daemon.
  *
  * The REPL is an ATTACH client (DESIGN §2, §9): it never holds a log handle and hosts
- * nothing — it speaks to its agent through the door (`agents/<name>/door.sock`),
+ * nothing — it speaks to its agent through the principal's door (`run/doors/<name>.sock`),
  * publishing the principal's messages and painting what the tail pushes back. "Is a
  * daemon running?" is the connect itself: a refused socket means no, and the REPL raises
  * one — main alone (`--ephemeral`), which reaps itself once nothing has been attached for

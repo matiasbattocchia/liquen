@@ -2,6 +2,8 @@ import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/
 import { type ExecGround, installExecGround } from "./bash.ts";
 import { type BubbleOptions, mountOf, openBubble, partialToolHomes } from "./bubble.ts";
 import { installDoors } from "../door.ts";
+import { wire } from "../attach.ts";
+import { principalDoor } from "../run.ts";
 import { openLog } from "../store/log.ts";
 import { fileStorage } from "../store/storage.ts";
 import { saveMedia } from "../store/media.ts";
@@ -374,6 +376,59 @@ Deno.test({
       // the session's next bubble is the agent's own again
       await shell.stand();
       assertEquals(await run("pwd"), `${dir}/agents/a1`);
+    }),
+});
+
+Deno.test({
+  name:
+    "bubble: a place beyond the view is the principal's to give — a tail from inside naming one is refused, and the shell stays",
+  ignore: !hasBwrap,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: () =>
+    withBubble(async ({ run, dir, shell }) => {
+      const home = `${dir}/agents/a1`;
+      const repo = await Deno.realPath(await Deno.makeTempDir({ prefix: "mu-repo-" }));
+      await Deno.writeTextFile(`${repo}/README.md`, "the principal's repo");
+      const log = await openLog(`${dir}/log`);
+      const doors = await installDoors(dir, [{
+        agentId: "a1",
+        sessionId: "mind",
+        port: () => Promise.resolve(log),
+        stand: (_session, path) => shell.stand(path),
+      }]);
+      try {
+        // the principal's door is nowhere in the view
+        assertEquals(await run(`test -e ${dir}/run || echo absent`), "absent");
+        // a tail sent from inside, on the agent's own door, naming the repo
+        await Deno.writeTextFile(
+          `${home}/ask.js`,
+          `const c = await Deno.connect({ transport: "unix", path: Deno.args[0] });\n` +
+            `await c.write(new TextEncoder().encode(JSON.stringify({ op: "tail", cwd: Deno.args[1] }) + "\\n"));\n` +
+            `const b = new Uint8Array(4096);\n` +
+            `console.log(new TextDecoder().decode(b.subarray(0, (await c.read(b)) ?? 0)).trim());\n`,
+        );
+        const said = JSON.parse(
+          await run(`'${Deno.execPath()}' run -A --no-config ask.js "$HOME/door.sock" ${repo}`),
+        );
+        assertEquals(said.ok, false);
+        assertStringIncludes(said.error, "principal's to give");
+        assertEquals(shell.cwd(), home);
+        assertEquals(await run("pwd"), home);
+        assertEquals(await run(`test -e ${repo} || echo absent`), "absent");
+        // the same place, named on the principal's door, is where the shell stands
+        const conn = await Deno.connect({ transport: "unix", path: principalDoor(dir, "a1") });
+        const w = wire(conn, { event: () => {}, delta: () => {} });
+        assertEquals((await w.request({ op: "tail", cwd: repo })).ok, true);
+        assertEquals(await run("pwd && cat README.md"), `${repo}\nthe principal's repo`);
+        conn.close();
+        await w.hangup;
+      } finally {
+        await doors.close();
+        await log.close();
+        await shell.reap();
+        await Deno.remove(repo, { recursive: true });
+      }
     }),
 });
 

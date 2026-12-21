@@ -17,6 +17,7 @@ import {
   assertStringIncludes,
 } from "@std/assert";
 import { installDoors, MAX_PENDING_LINES, type Status, type Tune } from "./door.ts";
+import { principalDoor } from "./run.ts";
 import { wire } from "./attach.ts";
 import { bind, type Mu } from "./script.ts";
 import { openLog } from "./store/log.ts";
@@ -339,8 +340,9 @@ Deno.test({
 /** A raw attach client — the interface's half of the wire, newline-JSON by hand:
  *  requests answered in order, {event}/{delta}/{status} pushed after a tail (a reply
  *  always carries `ok`; a push never does). */
-async function rawClient(dir: string) {
-  const conn = await Deno.connect({ transport: "unix", path: `${dir}/agents/ana/door.sock` });
+/** A client on ana's own socket, or on the one `path` names (the principal's). */
+async function rawClient(dir: string, path = `${dir}/agents/ana/door.sock`) {
+  const conn = await Deno.connect({ transport: "unix", path });
   const events: Event[] = [];
   const deltas: unknown[] = [];
   const statuses: Status[] = [];
@@ -812,8 +814,66 @@ Deno.test({
     try {
       const mode = (await Deno.stat(`${dir}/agents/ana/door.sock`)).mode! & 0o777;
       assertEquals(mode, 0o600);
+      // the principal's is the harness's alone, in a folder no agent's uid can enter
+      assertEquals((await Deno.stat(principalDoor(dir, "ana"))).mode! & 0o777, 0o600);
+      assertEquals((await Deno.stat(`${dir}/run/doors`)).mode! & 0o777, 0o700);
     } finally {
       await down();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "door: the agent's own socket stands a shell only where the agent already sees, running or paused; the principal's anywhere",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    const dir = await Deno.makeTempDir({ prefix: "mu-door-" });
+    const log = await openLog(`${dir}/log`);
+    await members(log, "ana");
+    const seen: [string, string | undefined][] = [];
+    const doors = await installDoors(dir, [{
+      ...AGENT,
+      port: () => Promise.resolve(log),
+      stand: (session, p) => {
+        seen.push([session, p]);
+        return Promise.resolve();
+      },
+    }]);
+    const home = `${dir}/agents/ana`;
+    try {
+      const own = await rawClient(dir);
+      // a place beyond the agent's folder, shared/ and system/ is refused before the shell
+      // moves, however the path is spelled
+      for (const cwd of ["/srv/repo", `${home}/../../log`, `${dir}/agents/anabel`, dir]) {
+        const r = await own.request({ op: "tail", cwd });
+        assertEquals(r.ok, false, cwd);
+        assertMatch(String(r.error), /principal's to give/);
+      }
+      assertEquals(seen, []);
+      // inside what it already sees, the agent's own socket stands it
+      assertEquals((await own.request({ op: "tail", cwd: `${dir}/shared/x` })).ok, true);
+      assertEquals(seen, [["mind", `${dir}/shared/x`]]);
+      // the principal's socket stands a session anywhere
+      const principal = await rawClient(dir, principalDoor(dir, "ana"));
+      const r = await principal.request({ op: "tail", session: "build", cwd: "/srv/repo" });
+      assertEquals(r.ok, true);
+      assertEquals(seen.at(-1), ["build", "/srv/repo"]);
+      // a paused agent's door holds the same line: no shell stands behind it, and the
+      // agent's own socket is refused all the same
+      await doors.open({ ...AGENT, paused: true, port: () => Promise.resolve(log) });
+      const pausedOwn = await rawClient(dir);
+      const refused = await pausedOwn.request({ op: "tail", cwd: "/srv/repo" });
+      assertEquals(refused.ok, false);
+      assertMatch(String(refused.error), /principal's to give/);
+      const pausedPrincipal = await rawClient(dir, principalDoor(dir, "ana"));
+      assertEquals((await pausedPrincipal.request({ op: "tail", cwd: "/srv/repo" })).ok, true);
+      for (const c of [own, principal, pausedOwn, pausedPrincipal]) c.conn.close();
+    } finally {
+      await doors.close();
+      await log.close();
+      await Deno.remove(dir, { recursive: true });
     }
   },
 });
@@ -839,7 +899,7 @@ Deno.test({
       },
     }]);
     try {
-      const client = await rawClient(dir);
+      const client = await rawClient(dir, principalDoor(dir, "ana"));
       // where the principal stands is where the agent's shell starts — from the attach on
       const r = await client.request({ op: "tail", cwd: "/tmp" });
       assertEquals(r.ok, true);
@@ -848,7 +908,7 @@ Deno.test({
       await client.request({ op: "message", text: "hola" });
       assertEquals(seen, [["mind", "/tmp"]]);
       // a place the agent cannot stand in refuses the attach itself, and nothing is tailing
-      const other = await rawClient(dir);
+      const other = await rawClient(dir, principalDoor(dir, "ana"));
       const bad = await other.request({ op: "tail", cwd: "rel/ative" });
       assertEquals(bad.ok, false);
       assertMatch(String(bad.error), /absolute/);

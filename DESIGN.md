@@ -3047,9 +3047,11 @@ truncation discipline and edit engine, Claude Code's timeout and workspace disci
   silently in a `;` chain; env/venv state does NOT persist either). The background jobs in
   the ambient block are listed by their live processes (first member's command line, its pid,
   the group when there are more), never by the call that launched them.
-  An interface's `message` carries the directory it was typed from, and the session's
+  An interface's `tail` carries the directory it was attached from, and the session's
   shell starts THERE while that connection lives — the principal's shell and the agent's
-  stand in the same place — returning to the workspace when it hangs up. A place the
+  stand in the same place — returning to the workspace when it hangs up. That place is
+  the principal's to name: only the principal's door takes one outside the agent's
+  folder, `shared/` and `system/` (the door, below). A place the
   shell cannot stand in (gone, or closed to its uid) is said once and the next call starts
   from the workspace. The `.out` spool stays in the workspace wherever the shell stands, so
   a spill never lands in a repo the agent walked into. PATH is prefixed with the scope cascade in binary form — `{dir}/system/bin` · `{dir}/org/bin` ·
@@ -3192,9 +3194,23 @@ call on the root side, the `secret` op: an operation of the secrets service (bel
 secrets service"), done for the socket's agent with a secret its shell never holds, and
 naming no session.
 
+**Where a session stands is the principal's.** main serves each agent's door on a second
+socket, `run/doors/<name>.sock` (`principalDoor`), in the harness's own `run/`: 0700, the
+org's user's, absent from every bubble's view, so wherever the exec plane fences an
+agent's shell, that shell does not reach it. Both sockets speak every op for the same agent
+and differ in one: a `tail`'s `cwd`. On the principal's socket it is wherever the principal
+stands; on the agent's own it must lie in the agent's folder, `shared/` or `system/` — what
+every exec plane already shows the agent — and any other place refuses the tail before the
+shell moves, on a paused agent's door as on a running one's. So a session's view widens
+only to a place its principal stood it in. A bare shell reaches `run/` as it reaches
+everything, and there the line is convention, like the rest of the exec plane; a gateway's
+sandbox reaches neither socket, and its shells stand in the sandbox's workspace whoever
+names a place.
+
 **The door is also the attach seam.** An interface — the REPL, a one-turn CLI, whatever
-else — never holds a log handle: it speaks to its agent through the same socket, which
-serves five ops: `call` (above), `message` (the principal's half of the complex, no
+else — never holds a log handle: it speaks to its agent through the principal's socket
+(the agent's own when that one cannot be reached, as from inside the agent's sandbox),
+which serves five ops: `call` (above), `message` (the principal's half of the complex, no
 `turn_id`), `control` (the principal's hard stop, typed — `cancel` cuts the session's
 running turn, §2), `permission_response` (a gate answered: the principal's line, read
 against the open cards by the same rule the mirror reads a surface's by), and `tail` (the agent's scoped
@@ -3897,9 +3913,10 @@ the boot says so on Linux, once per run.
   checkout's `.env` — is laid over with an unreadable file when it is there as the bubble
   opens. No bubble or container mounts the store: `aread storage://…` reads a kept object
   through the agent's door, and `--to` lands it for a program that needs the bytes (ffmpeg,
-  a transcriber). A session that stands elsewhere (`liquen cli` attached from a repo)
-  gets a bubble whose view adds that directory, writable, with the classification laid
-  over it again.
+  a transcriber). A session its principal stands elsewhere (`liquen cli` attached from a
+  repo, through the principal's door) gets a bubble whose view adds that directory,
+  writable, with the classification laid over it again; the agent's own door names no
+  place outside the view, so the view widens only where the principal stood.
 - **The processes are the bubble's own**: its own pid, IPC and UTS namespaces, so the
   harness and its peers are not in a shell's process table, and the environment is the
   one bash issues.
@@ -4310,7 +4327,9 @@ loudly, the same law as an unknown config key.
   whichever process makes the folder first makes it so, and the first to open an older
   org's narrows what it finds. No agent needs it: a door lives in the agent's own folder
   and the egress proxy is a TCP port. The consequence is the operator's: whoever runs a
-  `liquen` command on an org is the user the org runs as, root where root runs it.
+  `liquen` command on an org is the user the org runs as, root where root runs it. The
+  principal's doors are here too (`run/doors/`), which is what makes the place an attach
+  names the principal's alone (§9, the door).
 - **One port, and the connectors listen where they live.** The org binds one port,
   `edge.port`, and nothing else: every connector serves its ingest on a Unix socket under
   the org's own folder, `data/run/ingest/<service>.sock`, and main serves a sign-in door on
