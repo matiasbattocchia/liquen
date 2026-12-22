@@ -3948,6 +3948,16 @@ the boot says so on Linux, once per run.
   boot prints both halves: the PATH folders a bubble shows, and the ones left out, each as
   the entry that shows it, which for a tool that runs on files beside its PATH folder
   (mise, nvm, uv, the Google Cloud SDK, Homebrew) is the tool's whole folder.
+  A mount that lies in the user's home is also laid at the same place in the agent's
+  folder, which is its shells' `HOME`, so a CLI finds the login it keeps (`~/.config/gh`)
+  where it looks; a PATH folder is not, since PATH finds it and the agent's own installs go
+  to the same place (`~/.local/bin`). What the agent has of its own there stays, and the
+  run log says the mount is at its own path alone. A mount lies on something, so bubblewrap
+  makes an empty folder or file in the agent's folder, all that this machine sees of it:
+  the harness records each before it is made (`log/bubbles/<agent>/places`) and takes it
+  away, still empty, when no bubble needs it: at a stop, or once the org names it no more.
+  Every agent can read what a mount shows, also while it answers someone outside the org,
+  so an entry names one tool's folder and not the one that holds every login.
 - **The processes are the bubble's own**: its own pid, IPC and UTS namespaces, so the
   harness and its peers are not in a shell's process table, and the environment is the
   one bash issues.

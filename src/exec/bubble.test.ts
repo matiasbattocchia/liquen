@@ -487,6 +487,8 @@ Deno.test({
           "refused",
         );
         assertStringIncludes(await run("echo $PATH"), `:${home}/.local/bin:${home}/sdk/bin:`);
+        // the agent's own ~/.local/bin stays its own to install in
+        assertEquals(await run("mkdir -p ~/.local/bin && touch ~/.local/bin/x && echo ok"), "ok");
       }, { mounts: ["~/.local/bin", `${home}/sdk/`] });
     }),
 });
@@ -566,6 +568,156 @@ Deno.test({
           await next.close("end");
         }
       });
+    }),
+});
+
+/** A home with a CLI that reads the login it keeps under HOME and notes each use beside it. */
+const withLogin = (fn: (home: string) => Promise<void>) =>
+  withHome(() => [RUNTIME, ...SYSTEM_PATH], async (home) => {
+    await program(
+      `${home}/tools/fakecli`,
+      'cat "$HOME/.config/fakecli/token" || exit 1\n' +
+        '{ echo used >> "$HOME/.config/fakecli/log"; } 2>/dev/null || echo "kept no note"',
+    );
+    await Deno.mkdir(`${home}/.config/fakecli`, { recursive: true });
+    await Deno.writeTextFile(`${home}/.config/fakecli/token`, "the user's login\n");
+    await fn(home);
+  });
+
+/** Every path under a folder, but for what the harness lays in an agent's. */
+function tree(dir: string): string[] {
+  return [...Deno.readDirSync(dir)].filter((e) => e.name !== "bin" && e.name !== ".out")
+    .flatMap((e) => [
+      e.name,
+      ...(e.isDirectory ? tree(`${dir}/${e.name}`).map((p) => `${e.name}/${p}`) : []),
+    ]).sort();
+}
+
+Deno.test({
+  name:
+    "bubble: a mount of the user's home is at the same place in the agent's, so a CLI finds its login there, and leaves nothing once the bubble ends",
+  ignore: !hasBwrap,
+  fn: () =>
+    withLogin(async (home) => {
+      const own = `${home}/.config/fakecli`;
+      await withBubble(async ({ run, dir }) => {
+        assertEquals(await run(`${home}/tools/fakecli`), "the user's login\nkept no note");
+        assertEquals(await run("ls -A ~/.config"), "fakecli");
+        assertEquals(await run("touch ~/.config/fakecli/x 2>/dev/null || echo refused"), "refused");
+        // this machine sees an empty folder there, never the login
+        assertEquals(tree(`${dir}/agents/a1`), [".config", ".config/fakecli", "tools"]);
+      }, { mounts: ["~/tools", "~/.config/fakecli"] });
+      // what the agent keeps beside it is its own, and stays
+      await withOrg(async ({ ground, dir }) => {
+        const opened = await ground();
+        await runOn(opened.shell())("echo mine > ~/.config/other");
+        await opened.close("end");
+        assertEquals(tree(`${dir}/agents/a1`), [".config", ".config/other"]);
+      }, { mounts: ["~/.config/fakecli"] });
+      // writable when the entry says so, there as at its own path
+      await withOrg(async ({ ground, dir }) => {
+        const opened = await ground();
+        assertEquals(await runOn(opened.shell())(`${home}/tools/fakecli`), "the user's login");
+        await opened.close("end");
+        assertEquals(await Deno.readTextFile(`${own}/log`), "used\n");
+        assertEquals(tree(`${dir}/agents/a1`), []);
+      }, { mounts: ["~/tools", "~/.config/fakecli:rw", "~/.config/none"] });
+    }),
+});
+
+Deno.test({
+  name:
+    "bubble: what the agent has at a mount's place in its home stays, and a link on the way is not followed",
+  ignore: !hasBwrap,
+  fn: () =>
+    withLogin(async (home) => {
+      const mounts = ["~/tools", "~/.config/fakecli"];
+      await withOrg(async ({ ground, dir }) => {
+        const at = `${dir}/agents/a1`;
+        await Deno.mkdir(`${at}/.config/fakecli`, { recursive: true });
+        await Deno.writeTextFile(`${at}/.config/fakecli/token`, "the agent's login\n");
+        const opened = await ground();
+        const run = runOn(opened.shell());
+        assertEquals(await run(`${home}/tools/fakecli`), "the agent's login");
+        assertEquals(await run(`cat ${home}/.config/fakecli/token`), "the user's login");
+        await opened.close("end");
+        assertEquals(tree(at), [
+          ".config",
+          ".config/fakecli",
+          ".config/fakecli/log",
+          ".config/fakecli/token",
+        ]);
+      }, { mounts });
+      await withOrg(async ({ ground, dir }) => {
+        await Deno.mkdir(`${dir}/agents/a1`, { recursive: true });
+        await Deno.mkdir(`${dir}/shared/fakecli`, { recursive: true });
+        await Deno.symlink("../../shared", `${dir}/agents/a1/.config`);
+        const opened = await ground();
+        assertEquals(await runOn(opened.shell())("ls -A ~/.config/fakecli; echo end"), "end");
+        await opened.close("end");
+        // an empty folder the link leads to is no place made for a mount
+        assert((await Deno.stat(`${dir}/shared/fakecli`)).isDirectory);
+      }, { mounts });
+    }),
+});
+
+Deno.test({
+  name:
+    "bubble: a mount's place in the agent's home follows the bubble across harnesses, and goes when the org names it no more, or stops",
+  ignore: !hasBwrap,
+  fn: () =>
+    withLogin(async (home) => {
+      await Deno.writeTextFile(`${home}/.fakerc`, "one file\n");
+      await withOrg(async ({ dir }) => {
+        const at = `${dir}/agents/a1`;
+        const open = (...mounts: string[]) =>
+          installExecGround(
+            dir,
+            "a1",
+            undefined,
+            undefined,
+            () => openBubble({ dir, agentId: "a1", mounts }),
+          );
+        const first = await open("~/.config/fakecli", "~/.fakerc");
+        assertEquals(await runOn(first.shell())("touch /tmp/here; cat ~/.fakerc"), "one file");
+        await first.close("leave");
+        assertEquals(tree(at), [".config", ".config/fakecli", ".fakerc"]);
+        const next = await open("~/.config/fakecli", "~/.fakerc");
+        const said = await runOn(next.shell())("test -e /tmp/here && cat ~/.config/fakecli/token");
+        assertEquals(said, "the user's login");
+        await next.close("leave");
+        // one entry less is another view: the bubble left ends, and what it needed goes
+        const fewer = await open("~/.fakerc");
+        assertEquals(tree(at), [".fakerc"]);
+        await fewer.close("leave");
+        assertEquals(await endBubbles(dir), 1);
+        assertEquals(tree(at), []);
+        // the whole of .config, over the place one of its folders had
+        const whole = await open("~/.config");
+        assertEquals(await runOn(whole.shell())("cat ~/.config/fakecli/token"), "the user's login");
+        await whole.close("end");
+        assertEquals(tree(at), []);
+      });
+    }),
+});
+
+Deno.test({
+  name: "bubble: a key file in a mount of the user's home is covered in the agent's home too",
+  ignore: !hasBwrap,
+  fn: () =>
+    withLogin(async (home) => {
+      const key = `${home}/.config/fakecli/vault.key`;
+      await Deno.writeTextFile(key, "k".repeat(64));
+      await withBubble(async ({ run }) => {
+        const read = (path: string) => run(`{ cat ${path} 2>/dev/null; } | wc -c`);
+        assertEquals(await read(key), "0");
+        assertEquals(await read("~/.config/fakecli/vault.key"), "0");
+        assertEquals(await run("cat ~/.config/fakecli/token"), "the user's login");
+        // one renamed over it ends the bubble, and the next call's covers it again
+        await Deno.writeTextFile(`${key}.new`, "n".repeat(64));
+        await Deno.rename(`${key}.new`, key);
+        assertEquals(await read("~/.config/fakecli/vault.key"), "0");
+      }, { mounts: ["~/.config/fakecli"], hidden: [key] });
     }),
 });
 

@@ -8439,6 +8439,46 @@ without it; the boot lines with some folders left out, with all of them mounted 
 none outside the system. By hand: a bubble opened by the code before, with
 `~/.cargo/bin` in view, is ended and not adopted by this one, at the same package path.
 
+### A login the org mounts is where its CLI looks (2026-12-22) — LANDED
+
+Asked by the user: adding a config folder to `deployment.mounts` should let an agent use a
+CLI with the user's login. In a bubble `HOME` is the agent's folder, so `gh` looked in
+`agents/<id>/.config/gh` and never at the mounted `/home/<user>/.config/gh`.
+
+A mount in the user's home is now laid at the same place in the agent's folder too, with the
+same mode. What was weighed:
+
+- **What it lies on.** Every mount needs a folder or a file under it, and the agent's folder
+  is a bind of this machine's, so one is made there: bubblewrap makes it, inside the
+  bubble's own view, where a link of the agent's leads nowhere the agent could not write
+  itself. This machine sees an empty `.config/gh`, never the login, so a `send` cannot
+  attach it. The places are recorded before they are made, and go when the bubbles end (a
+  stop, an agent removed), when the org names the mount no more, or at the next start after
+  a crash; one the agent or a person put something in is left, and so is a parent the agent
+  has filled since. A link in the agent's folder on this machine would have been simpler,
+  and would have led every host-side reader of that folder to the login.
+- **The agent's own stays.** Where the agent has anything at the place, even an empty
+  folder, the mount is at its own path alone, and the run log says which folder to move
+  away. An agent that ran `gh` before has a `.config/gh` of its own.
+- **Not a PATH folder.** Its programs are found on PATH, and laid read-only at the agent's
+  `~/.local/bin` it would refuse the agent's own `pip install --user`.
+- **Key files are covered at both places**: the vault's key in a mounted folder shows in the
+  agent's home as well, and the checks of a cover follow each place it is seen at.
+
+Tests: a CLI that reads `$HOME/.config/fakecli/token` prints the user's from a bubble, cannot
+write there, and with `:rw` writes to the user's folder; the agent's folder on this machine
+holds an empty folder meanwhile and nothing after, but what the agent wrote beside it; the
+agent's own login wins; a link at `.config` is neither followed nor cleaned through; the
+bubble is adopted with its places by the next harness, and they go when the entry does, or
+at `endBubbles`; a file mount; a covered key. By hand, a throwaway mise and a `node` of its
+own behind a shim: `~/.local/bin` and `~/.local/share/mise` find no version, and with
+`~/.config/mise` the shim runs.
+
+Open: a login the desktop's keyring holds is in no folder, and no bubble reaches the keyring;
+the comment on `mounts` says so for `gh`. A mount that is one file (`~/.netrc`) keeps the
+file it was laid on, so one replaced by a rename shows as it was until the org restarts.
+A place left by a crash stays, empty, until the next start or stop.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

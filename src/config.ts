@@ -437,14 +437,18 @@ const DEPLOYMENT: Entry[] = [
     value: [],
     doc: 'more of this machine for a bubble (sandbox "bwrap") to show, each an absolute path ' +
       'or one under ~/, read-only unless it ends in ":rw" ("~/code/repo:rw"). Of your PATH a ' +
-      "bubble shows the system's folders alone (/usr, /opt), and the deno that runs liquen: a " +
-      'tool installed anywhere else is added here, by its PATH folder ("~/.local/bin") or, ' +
-      'when it runs on files beside it, by its whole folder ("~/.local/share/mise" for what ' +
-      "mise installs). The boot names the PATH folders left out, each as the entry that shows " +
-      "it. A mise shim finds its tool from HOME, which in a bubble is the agent's folder, so " +
-      "the tools need their own folders on PATH (mise activate does that). Every agent can " +
-      "read what is named here, including while it handles messages from outside. No entry " +
-      "may hold the org's folder or lie in it",
+      "bubble shows the system's folders alone (/usr, /opt), and the deno that runs liquen: " +
+      'tools and logins are added here. A tool, by its PATH folder ("~/.local/bin") or, when ' +
+      'it runs on files beside it, by its whole folder ("~/.local/share/mise" for what mise ' +
+      "installs; its shims also need mise itself and ~/.config/mise). The boot names the PATH " +
+      "folders left out, each as the entry that shows it. A login, by the folder its CLI " +
+      'keeps it in ("~/.config/gh"): one under ~/ is also at that place in each agent\'s ' +
+      "HOME, its own folder, where the CLI looks, unless the agent has one of its own there. " +
+      "A login in the system's keyring, gh's by default, is not in its folder (`gh auth login " +
+      "--insecure-storage` keeps it there), and a CLI that renews its login on disk needs " +
+      '":rw". Name one tool\'s folder rather than all of ~/.config, which holds every login ' +
+      "kept there: every agent can read what is named here, including while it handles " +
+      "messages from outside. No entry may hold the org's folder or lie in it",
   },
   {
     key: "network",

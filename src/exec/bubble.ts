@@ -37,6 +37,13 @@
  * in. The PATH its shells are issued names what the view shows and nothing else (`path`),
  * and the boot says which PATH folders a bubble shows and which it leaves out, each as the
  * entry that shows it (`pathNotice`).
+ * A mount that lies in the user's home, unless it is a PATH folder, is laid a second time at
+ * the same place in the agent's folder, the HOME of its shells, where a CLI looks for the
+ * login it keeps (`~/.config/gh`).
+ * What the agent has of its own at that place stays, and the mount is then at its own path
+ * alone. A mount needs something to lie on, so bubblewrap makes an empty folder or file there,
+ * which is all this machine sees of it: each is recorded before it is made (`places`), and
+ * goes, still empty, once no bubble of the agent's needs it.
  *
  * The network is the bubble's own (`deployment.network: "own"`, the default): a network
  * namespace whose way to the internet is pasta, attached to it from outside as it opens, with
@@ -169,10 +176,16 @@ const userHome = () => (Deno.env.get("HOME") ?? "").replace(/\/+$/, "");
 const expand = (path: string) =>
   clean(path.startsWith("~/") ? `${userHome()}${path.slice(1)}` : path);
 
+/** Where in the harness user's home a path lies, or null when it lies elsewhere. */
+const inHome = (path: string): string | null => {
+  const home = userHome();
+  return home && path !== home && under(path, home) ? path.slice(home.length + 1) : null;
+};
+
 /** A path as a person writes it: one in the harness user's home from `~/`. */
 const tilde = (path: string) => {
-  const home = userHome();
-  return home && path !== home && under(path, home) ? `~${path.slice(home.length)}` : path;
+  const place = inHome(path);
+  return place === null ? path : `~/${place}`;
 };
 
 /** A `deployment.mounts` entry: its path, expanded, and whether the bubble may write there. */
@@ -293,22 +306,28 @@ const toolBinds = (cache: string) => toolPaths(cache).flatMap((d) => ["--ro-bind
 /** The paths a view's binds show. */
 const shownBy = (view: string[]) => view.flatMap((a, i) => BINDS.has(a) ? [view[i + 2]] : []);
 
-/** Of `files`, the ones a bind of `view` shows: the key files its covers are for. */
-const masksIn = (view: string[], files: string[]) => {
-  const shown = shownBy(view);
-  return files.filter((f) => shown.some((s) => under(f, s)));
-};
+/** Every place a bind of `view` shows one of `files` at, with the file: the key files its
+ *  covers are for. */
+function masksIn(view: string[], files: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  view.forEach((a, i) => {
+    if (!BINDS.has(a)) return;
+    const [from, at] = [view[i + 1], view[i + 2]];
+    for (const f of files) if (under(f, from)) out.set(`${at}${f.slice(from.length)}`, f);
+  });
+  return out;
+}
 
-/** A cover over each of `masks` that is a file now. One not there is left alone: bwrap
+/** A cover at each of `masks` whose file is there now. One not there is left alone: bwrap
  *  would make it where it lays the cover. */
-function cover(masks: string[]): string[] {
-  return masks.flatMap((f) => {
+function cover(masks: Map<string, string>): string[] {
+  return [...masks].flatMap(([at, file]) => {
     try {
-      if (!Deno.statSync(f).isFile) return [];
+      if (!Deno.statSync(file).isFile) return [];
     } catch {
       return [];
     }
-    return ["--ro-bind", "/dev/null", f];
+    return ["--ro-bind", "/dev/null", at];
   });
 }
 
@@ -542,6 +561,68 @@ async function end(h: Holder): Promise<void> {
   await Deno.remove(h.path).catch(() => {});
 }
 
+/** The places made in an agent's folder for mounts to lie on, each as a path from it. */
+async function placesIn(records: string): Promise<Set<string>> {
+  try {
+    return new Set(JSON.parse(await Deno.readTextFile(`${records}/places`)));
+  } catch {
+    return new Set();
+  }
+}
+
+/** Whether `place` in the agent's folder is as it was made: an empty file, or a folder that
+ *  holds nothing but other such places. */
+function untouched(home: string, place: string, made: Set<string>): boolean {
+  if (!made.has(place)) return false;
+  try {
+    const s = Deno.lstatSync(`${home}/${place}`);
+    if (!s.isDirectory) return s.isFile && s.size === 0;
+    return [...Deno.readDirSync(`${home}/${place}`)]
+      .every((e) => untouched(home, `${place}/${e.name}`, made));
+  } catch {
+    return false;
+  }
+}
+
+/** What a mount at `place` in the agent's folder needs made there, its parents first; null
+ *  when the agent has something of its own at it, or a file or a link on the way to it. */
+function needs(home: string, place: string, folder: boolean, made: Set<string>): string[] | null {
+  const parts = place.split("/");
+  const out: string[] = [];
+  for (let i = 1; i <= parts.length; i++) {
+    const at = parts.slice(0, i).join("/");
+    let s: Deno.FileInfo;
+    try {
+      s = Deno.lstatSync(`${home}/${at}`);
+    } catch {
+      out.push(at);
+      continue;
+    }
+    if (at !== place && !s.isDirectory) return null;
+    if (at === place && !(s.isDirectory === folder && untouched(home, at, made))) return null;
+  }
+  return out;
+}
+
+/** Take away the places made in an agent's folder that no mount in `laid` lies on: each only
+ *  while it is as it was made, and none a link of the agent's leads to. */
+async function tidy(dir: string, agentId: string, laid: Set<string> = new Set()): Promise<void> {
+  const home = `${dir}/agents/${agentId}`;
+  const records = `${dir}/log/bubbles/${agentId}`;
+  const made = await placesIn(records);
+  if (!made.size) return;
+  const kept: string[] = [];
+  // the longest first, so a folder is empty of its places when its turn comes
+  for (const place of [...made].sort((a, b) => b.length - a.length)) {
+    if ([...laid].some((l) => under(l, place))) kept.push(place);
+    else if (needs(home, place, true, made) || needs(home, place, false, made)) {
+      await Deno.remove(`${home}/${place}`).catch(() => {});
+    }
+  }
+  if (kept.length) await Deno.writeTextFile(`${records}/places`, JSON.stringify(kept));
+  else await Deno.remove(`${records}/places`).catch(() => {});
+}
+
 /** The bubbles an agent's records name, each with its record's path. A record that does
  *  not parse is let go. */
 async function keptIn(records: string): Promise<Holder[]> {
@@ -581,6 +662,7 @@ export async function endBubbles(dir: string): Promise<number> {
       if (living(h)) ended++;
       await end(h);
     }
+    await tidy(dir, agent);
   }
   return ended;
 }
@@ -618,8 +700,48 @@ export async function openBubble(
     await Deno.writeTextFile(resolvers[net], resolverFile(net));
   }
 
-  /** The view a bubble opens with: its binds, the key files they show, and the binds with
-   *  a cover over each of those that is there now. */
+  /** The places made in the agent's folder so far, the ones a view of this harness's lays a
+   *  mount at, and the ones said to be the agent's own. */
+  let made = new Set<string>();
+  const laid = new Set<string>();
+  const said = new Set<string>();
+  /** The mounts that lie in the user's home, bound at the same place in the agent's folder,
+   *  and what they need made there. */
+  const atHome = () => {
+    const binds: string[] = [];
+    const making: string[] = [];
+    const paths = new Set(pathEntries().map(clean));
+    for (const { path, mode } of shown) {
+      const place = inHome(path);
+      // a PATH folder is found on PATH, and laid in the agent's home it would take the place
+      // of the one its own installs go to (`~/.local/bin`)
+      if (!place || paths.has(path)) continue;
+      let source: Deno.FileInfo;
+      try {
+        source = Deno.statSync(path);
+      } catch {
+        continue; // not on this machine: nothing to lay
+      }
+      const need = needs(home, place, source.isDirectory, made);
+      if (need) {
+        binds.push(mode === "rw" ? "--bind-try" : "--ro-bind-try", path, `${home}/${place}`);
+        making.push(...need);
+        laid.add(place);
+      } else if (!said.has(place)) {
+        said.add(place);
+        console.error(
+          `[exec] ${agentId} has a ${place} of its own in its folder, which stays: the one ` +
+            `deployment.mounts names is at ${path} alone. Move ${home}/${place} away and ` +
+            "restart the org to have it in the agent's HOME too",
+        );
+      }
+    }
+    return { binds, making };
+  };
+
+  /** The view a bubble opens with: its binds, the key files they show, the binds with a
+   *  cover over each of those that is there now, and what they need made in the agent's
+   *  folder. */
   const viewFor = (wide: string | undefined, net: "own" | "host") => {
     const args = [...systemBinds(), ...toolBinds(cache)];
     for (const { path, mode } of shown) {
@@ -631,6 +753,8 @@ export async function openBubble(
     for (const [path, mode] of ground) {
       args.push(mode === "rw" ? "--bind-try" : "--ro-bind-try", path, path);
     }
+    const { binds, making } = atHome();
+    args.push(...binds);
     const masks = masksIn(args, [...hidden, ...(wide ? [`${root}/.env`] : [])]);
     // the resolver file: a network of its own asks pasta's address, laid over this machine's
     // file or where its link leads out of the view; on this machine's network the view
@@ -649,7 +773,7 @@ export async function openBubble(
         args.push("--ro-bind", resolvers[net], resolver);
       }
     }
-    return { binds: args, masks, view: [...args, ...cover(masks)] };
+    return { binds: args, masks: [...masks.keys()], view: [...args, ...cover(masks)], making };
   };
 
   // the bubbles the last harness left: one is adopted when the view it holds is the one
@@ -660,6 +784,8 @@ export async function openBubble(
     if (living(h)) stale.push(h);
     else await Deno.remove(h.path).catch(() => {});
   }
+  if (!stale.length) await tidy(dir, agentId);
+  made = await placesIn(records);
   // a bubble is the view it binds, and the network it is on: its covers follow what is
   // there, and are checked, and a network of its own reaches the proxy at one port
   const viewHash = (binds: string[], net: "own" | "host") =>
@@ -717,7 +843,7 @@ export async function openBubble(
       const place = (await sha256(key)).slice(0, 16);
       const what = `${agentId}${wide ? ` at ${wide}` : ""}`;
       const open = async (net: "own" | "host"): Promise<Holder> => {
-        const { binds, masks, view } = viewFor(wide, net);
+        const { binds, masks, view, making } = viewFor(wide, net);
         const hash = await viewHash(binds, net);
         // a record per place and view: one left for another view at the same place keeps
         // its own, and its end takes nothing of this one's
@@ -727,6 +853,10 @@ export async function openBubble(
           // the same binds show the same key files
           const h = { ...stale.splice(left, 1)[0], masks, network: net, what };
           if (await holds(h)) return await fences(h);
+        }
+        if (making.length) {
+          for (const place of making) made.add(place);
+          await Deno.writeTextFile(`${records}/places`, JSON.stringify([...made]));
         }
         const own = net === "own" ? { pasta: pasta!, proxyPort } : {};
         const record = await startHolder(view, `${path.slice(0, -5)}.log`, what, own);
@@ -787,6 +917,7 @@ export async function openBubble(
     await hold();
   } catch (err) {
     watch?.close();
+    if (!stale.length) await tidy(dir, agentId);
     throw err;
   }
   for (const h of [...stale]) {
@@ -794,6 +925,7 @@ export async function openBubble(
     stale.splice(stale.indexOf(h), 1);
     await end(h);
   }
+  if (!stale.length) await tidy(dir, agentId, laid);
   await check(); // the ones left running, which nothing checked while no harness ran
   // found on this machine's PATH, which may name a newer one ahead of the system's: the PATH
   // a spawn is issued is the view's
@@ -841,6 +973,7 @@ export async function openBubble(
         if (held) await end(held);
       }
       for (const h of stale.splice(0)) await end(h);
+      await tidy(dir, agentId);
     },
   };
 }
