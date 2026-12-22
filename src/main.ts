@@ -101,7 +101,7 @@ import { collect } from "./store/storage.ts";
 import type { Cause, Delta, Event, EventId, PresenceLevel } from "./types.ts";
 import { checkToolDocs } from "./tooldoc.ts";
 import { type BashInput, bashShape } from "./exec/bash.ts";
-import { degradedNetwork, partialToolHomes, shownFolder } from "./exec/bubble.ts";
+import { degradedNetwork, pathNotice, shownFolder } from "./exec/bubble.ts";
 import { DOC_TOOLS } from "./exec/docs.ts";
 import {
   DEFAULT_BACKLOG_HOURS,
@@ -466,12 +466,9 @@ export async function start(
   // which the boot says loudly
   const shared = bubble ? degradedNetwork(catalog()?.deployment.network) : null;
   if (shared) console.error(`[exec] DEGRADED: ${shared}`);
-  for (const home of bubble ? partialToolHomes(catalog()?.deployment.mounts ?? []) : []) {
-    console.error(
-      `[exec] a bubble shows ${home} only by its PATH folders: deployment.mounts ` +
-        `["${home}"] shows it whole, so the tools there run`,
-    );
-  }
+  // the programs the agents have of this machine's, and what to name for the rest
+  const onPath = bubble ? await pathNotice({ dir, mounts: catalog()?.deployment.mounts }) : [];
+  for (const said of onPath) console.error(`[exec] ${said}`);
   // a cover over the vault's key holds until a rename replaces the file, so the key
   // belongs where no bubble looks
   const keyIn = bubble && vaultKey

@@ -138,7 +138,9 @@ export const JOB_PROBE_MS = 2_000;
  *  takes the rest of the burst with it. */
 const WATCH_SETTLE_MS = 50;
 
-function userSpaceEnv(binPath?: string): Record<string, string> {
+/** What every spawn is issued before `env`: the allowlist, and PATH, whose inherited half is
+ *  `bubblePath` in a bubble, the folders of it in view. */
+function userSpaceEnv(binPath?: string, bubblePath?: string): Record<string, string> {
   const env: Record<string, string> = { TERM: "dumb" };
   for (const name of ENV_ALLOWLIST) {
     const v = Deno.env.get(name);
@@ -147,7 +149,7 @@ function userSpaceEnv(binPath?: string): Record<string, string> {
   // the shims exec `deno` by name: the one that runs the harness is on the path, wherever
   // it was installed, ahead of whatever the box has
   const runtime = Deno.execPath().replace(/\/[^/]+$/, "");
-  const inherited = Deno.env.get("PATH") ?? "";
+  const inherited = bubblePath ?? Deno.env.get("PATH") ?? "";
   env.PATH = [binPath, runtime, inherited].filter(Boolean).join(":");
   return env;
 }
@@ -468,7 +470,10 @@ export function bashTool(opts: BashOptions): ExecTool {
       const { command } = call;
       const waitMs = call.wait !== undefined ? call.wait * 1000 : waitMsDefault;
       const wake = wakeOf(call.wake);
-      const env = { ...userSpaceEnv(opts.binPath), ...(await opts.env?.()) };
+      const env = {
+        ...userSpaceEnv(opts.binPath, opts.bubble?.path(state.cwd)),
+        ...(await opts.env?.()),
+      };
       if (opts.user) {
         // the identity trio follows the uid, not the harness process
         Object.assign(env, { HOME: opts.user.home, USER: opts.user.name, LOGNAME: opts.user.name });
@@ -1066,7 +1071,8 @@ export function shippedAt(dir: string): BinDir {
  *    `<dir>/shared/bin`          what the org installs for all its agents (`gws`).
  *    `<dir>/agents/<id>/bin`  what THIS agent installed for itself — its own folder, so a
  *                             binary it fetched is as private as its notes.
- *    the process's own PATH   inherited verbatim: the system underneath.
+ *    the process's own PATH   the system underneath: inherited verbatim, and in a bubble
+ *                             the folders of it the bubble shows.
  *  `env` (optional) is issued into every spawn — the egress proxy's handoff vars (§9).
  *  `openBubble` (optional) opens the agent's bubble on this ground: every spawn runs
  *  inside it.
@@ -1103,7 +1109,7 @@ export async function installExecGround(
   await sweepLogs(`${workspace}/.out`);
   const host = localHost();
   const command: Ground = async (argv, cwd) => {
-    const issued = { ...userSpaceEnv(binPath), ...(await env?.()) };
+    const issued = { ...userSpaceEnv(binPath, bubble?.path(cwd)), ...(await env?.()) };
     if (user) Object.assign(issued, { HOME: user.home, USER: user.name, LOGNAME: user.name });
     if (bubble) Object.assign(issued, { HOME: workspace, TMPDIR: "/tmp" });
     return {

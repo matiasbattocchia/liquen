@@ -7,14 +7,16 @@
  * and a job it leaves running lives on in the bubble.
  *
  * The view is the data classification, enforced by the mounts instead of by owners:
- *   the system underneath   read-only: /usr, /etc, the runtime, its module cache, the package
+ *   the system underneath   read-only: /usr, /etc, /opt, the deno that runs the harness, its
+ *                           module cache, the package
  *   agents/<id>             the agent's own folder, writable — its HOME
  *   shared/                 the shared floor, writable
  *   system/                 read-only
  *   everything else         absent: log/ (the substrate: the vault, the egress proxy's CA
  *                           key and nonces), storage/, the peers' folders, the org's .env,
- *                           the user's home, and of a package checkout all but what its
- *                           tools run on (src/, deno.json, deno.lock)
+ *                           the user's home and every PATH folder outside the system, and
+ *                           of a package checkout all but what its tools run on (src/,
+ *                           deno.json, deno.lock)
  * A key file that a folder the view shows holds — the vault's (`deployment.vaultKey`), the
  * org's .env under a stand that holds the org's folder — is laid over with an unreadable
  * file when it is there, and only then: a cover is made, never a file. A cover holds while
@@ -30,9 +32,11 @@
  * in the org's own folder shows its code and none of its state. Only the principal's door
  * names such a place (door.ts): the agent's own takes none outside the ground.
  *
- * The org may show more of the machine (`deployment.mounts`), read-only unless an entry says
- * `:rw`: the folders a tool installed in the user's home runs on beside its PATH folder, a
- * repository a coding agent works in.
+ * The org shows more of the machine by naming it (`deployment.mounts`), read-only unless an
+ * entry says `:rw`: a tool installed in the user's home, a repository a coding agent works
+ * in. The PATH its shells are issued names what the view shows and nothing else (`path`),
+ * and the boot says which PATH folders a bubble shows and which it leaves out, each as the
+ * entry that shows it (`pathNotice`).
  *
  * The network is the bubble's own (`deployment.network: "own"`, the default): a network
  * namespace whose way to the internet is pasta, attached to it from outside as it opens, with
@@ -65,6 +69,9 @@ export interface Bubble {
   /** The argv a spawn runs under to be inside the bubble, standing at `cwd`: a bubble whose
    *  view holds `cwd`, opened on first need. */
   enter(cwd: string): Promise<string[]>;
+  /** The PATH this process inherited, without the folders the view a spawn at `cwd` enters
+   *  leaves out. */
+  path(cwd: string): string;
   /** Let go of every bubble: with `"end"` they end, and what runs in them; with
    *  `"leave"` they stay for the next harness. */
   close(jobs: "end" | "leave"): Promise<void>;
@@ -94,8 +101,15 @@ export const PASTA_PACKAGE = "passt";
  *  machine's resolver. */
 const DNS_FORWARD = "169.254.1.1";
 
-/** The folders tools installed in the user's home run on, beside their PATH folders. */
-const TOOL_HOMES = ["~/.local/share/mise", "~/.nvm", "~/.local/share/uv"];
+/** The folders of tools whose programs run on files beside their PATH folder: a mount of the
+ *  PATH folder alone shows a program that does not run. */
+const TOOL_HOMES = [
+  "~/.local/share/mise",
+  "~/.nvm",
+  "~/.local/share/uv",
+  "~/google-cloud-sdk",
+  "/home/linuxbrew/.linuxbrew",
+];
 /** What the shims run on in a package checkout: its code and the config and lock that
  *  resolve its imports. The rest of the checkout, its .env and .git among it, is out of
  *  view. */
@@ -107,6 +121,8 @@ const READY_MS = 10_000;
 const SSH_DROP_INS = "/etc/ssh/ssh_config.d";
 /** The system dirs a distribution keeps either as directories or as links into /usr. */
 const ROOT_DIRS = ["/bin", "/sbin", "/lib", "/lib32", "/lib64"];
+/** The folders every view shows whole, so what lies in one is in every bubble. */
+const SYSTEM = ["/usr", "/etc", "/opt", ...ROOT_DIRS];
 /** The flags that show a source at a place in the view, each followed by the two. */
 const BINDS = new Set(["--bind", "--bind-try", "--ro-bind", "--ro-bind-try"]);
 
@@ -139,13 +155,25 @@ interface Holder extends Kept {
   fenced?: string[];
 }
 
-const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
+const under = (path: string, root: string) =>
+  path === root || path.startsWith(root.endsWith("/") ? root : `${root}/`);
+
+/** A path with its `.`, `..` and doubled or trailing slashes resolved, so that `under`
+ *  compares folders. */
+const clean = (path: string) => posix.normalize(path).replace(/(.)\/+$/, "$1");
+
+/** The harness user's home, or "" when the environment names none. */
+const userHome = () => (Deno.env.get("HOME") ?? "").replace(/\/+$/, "");
 
 /** A path, `~/` read as the harness user's home. */
 const expand = (path: string) =>
-  path.startsWith("~/")
-    ? `${(Deno.env.get("HOME") ?? "").replace(/\/+$/, "")}${path.slice(1)}`
-    : path;
+  clean(path.startsWith("~/") ? `${userHome()}${path.slice(1)}` : path);
+
+/** A path as a person writes it: one in the harness user's home from `~/`. */
+const tilde = (path: string) => {
+  const home = userHome();
+  return home && path !== home && under(path, home) ? `~${path.slice(home.length)}` : path;
+};
 
 /** A `deployment.mounts` entry: its path, expanded, and whether the bubble may write there. */
 export function mountOf(entry: string): { path: string; mode: "rw" | "ro" } {
@@ -153,15 +181,55 @@ export function mountOf(entry: string): { path: string; mode: "rw" | "ro" } {
   return { path: expand(rw ? entry.slice(0, -3) : entry), mode: rw ? "rw" : "ro" };
 }
 
-/** The tool folders in the user's home that hold a PATH folder and that no mount shows
- *  whole: a bubble shows them only by those PATH folders. As written in `TOOL_HOMES`. */
-export function partialToolHomes(mounts: string[]): string[] {
-  const shown = mounts.map((m) => mountOf(m).path);
-  const path = (Deno.env.get("PATH") ?? "").split(":");
-  return TOOL_HOMES.filter((t) => {
-    const home = expand(t);
-    return path.some((d) => under(d, home)) && !shown.some((m) => under(home, m));
-  });
+/** The PATH this process inherited, entry by entry. */
+const pathEntries = () => (Deno.env.get("PATH") ?? "").split(":");
+
+/** The names in a folder, none when it cannot be read. */
+function namesIn(dir: string): string[] {
+  try {
+    return [...Deno.readDirSync(dir)].map((e) => e.name);
+  } catch {
+    return [];
+  }
+}
+
+/** What every bubble makes of the PATH this process inherited, as the boot says it: the
+ *  folders it shows, then, when there are any, the ones it leaves out, each as the
+ *  `deployment.mounts` entry that shows it: the folder, or the whole of the tool's
+ *  (`TOOL_HOMES`), also where a mount shows its PATH folder alone. A folder that is not
+ *  there or holds nothing is in neither, nor is one of the org's own, which no mount may
+ *  name; one that holds the deno every bubble shows and nothing else is not left out. */
+export async function pathNotice(
+  { dir, mounts = [] }: { dir: string; mounts?: string[] },
+): Promise<string[]> {
+  const root = posix.dirname(dir);
+  const runtime = Deno.execPath();
+  const always = [...SYSTEM, ...toolPaths(await denoDir())];
+  const named = mounts.map((m) => mountOf(m).path);
+  const shown: string[] = [];
+  const left = new Set<string>();
+  for (const d of new Set(pathEntries().filter((d) => d.startsWith("/")).map(clean))) {
+    const names = namesIn(d);
+    if (!names.length || under(d, root) || under(root, d)) continue;
+    const given = always.some((r) => under(d, r));
+    const holding = named.filter((m) => under(d, m));
+    if (given || holding.length) shown.push(tilde(d));
+    const tool = TOOL_HOMES.map(expand).find((t) => under(d, t));
+    const whole = given || holding.some((m) => !tool || m !== d);
+    if (!whole && names.some((n) => `${d}/${n}` !== runtime)) left.add(tilde(tool ?? d));
+  }
+  const deno = [...SYSTEM, ...named].some((r) => under(runtime, r))
+    ? ""
+    : `, and deno alone of ${tilde(posix.dirname(runtime))}`;
+  return [
+    `PATH in a bubble: ${shown.join(", ") || "no folder"}${deno}`,
+    ...(left.size
+      ? [
+        "left out of it, each written as the deployment.mounts entry that shows it: " +
+        [...left].map((d) => JSON.stringify(d)).join(", "),
+      ]
+      : []),
+  ];
 }
 
 /** The read-only system underneath every view, then the bubble's own /proc, /dev and /tmp. */
@@ -195,33 +263,29 @@ function checkout(): string | null {
   return pkg.protocol === "file:" ? pkg.pathname.replace(/\/$/, "") : null;
 }
 
-/** Which of a checkout's files a view binds, each by its inode: a file bind keeps the file
- *  it was laid on, so a checkout whose config or lock was replaced since (a pull, a
- *  `deno add`) is another view, and its bubble is not adopted. */
-function checkoutFiles(): string[] {
-  const pkg = checkout();
-  return (pkg ? CHECKOUT : []).flatMap((p) => {
+/** The files among a view's binds, each with its inode: a file bind keeps the file it was
+ *  laid on, so a view one of whose files was replaced since (a pull's lock, a
+ *  `deno upgrade`) is another view, and its bubble is not adopted. */
+const filesOf = (view: string[]) =>
+  view.flatMap((a, i) => {
+    if (!BINDS.has(a)) return [];
     try {
-      const s = Deno.statSync(`${pkg}/${p}`);
-      return s.isFile ? [`${p}:${s.ino}`] : [];
+      const s = Deno.statSync(view[i + 1]);
+      return s.isFile ? [`${view[i + 1]}:${s.ino}`] : [];
     } catch {
       return [];
     }
   });
-}
 
-/** What the shims and the agent's own tools run on, read-only: the runtime, the module
- *  cache the shims read, the package's code when it is a checkout, and every PATH
- *  directory the system dirs do not already hold. */
+/** What the shims run on, read-only, where the system does not already hold it: the deno
+ *  that runs the harness, the program and not its folder, which may be one the user keeps
+ *  others in; the module cache the shims read; and the package's code when it is a
+ *  checkout. */
 function toolPaths(cache: string): string[] {
-  const dirs = new Set<string>([Deno.execPath().replace(/\/[^/]+$/, ""), cache]);
   const pkg = checkout();
-  for (const p of pkg ? CHECKOUT : []) dirs.add(`${pkg}/${p}`);
-  for (const d of (Deno.env.get("PATH") ?? "").split(":")) {
-    if (!d.startsWith("/") || ["/usr", ...ROOT_DIRS].some((r) => under(d, r))) continue;
-    dirs.add(d);
-  }
-  return [...dirs];
+  return [Deno.execPath(), cache, ...(pkg ? CHECKOUT : []).map((p) => `${pkg}/${p}`)]
+    .map(clean)
+    .filter((p) => !SYSTEM.some((r) => under(p, r)));
 }
 
 const toolBinds = (cache: string) => toolPaths(cache).flatMap((d) => ["--ro-bind-try", d, d]);
@@ -603,7 +667,7 @@ export async function openBubble(
       JSON.stringify([
         binds,
         HOLDER,
-        checkoutFiles(),
+        filesOf(binds),
         net === "own" ? { network: net, proxy: proxyPort ?? null } : { network: net },
       ]),
     );
@@ -731,14 +795,26 @@ export async function openBubble(
     await end(h);
   }
   await check(); // the ones left running, which nothing checked while no harness ran
+  // found on this machine's PATH, which may name a newer one ahead of the system's: the PATH
+  // a spawn is issued is the view's
+  const nsenter = onPath("nsenter") ?? "nsenter";
   return {
+    path(cwd) {
+      const seen = (d: string) =>
+        under(d, dir)
+          ? ground.some(([path]) => under(d, path))
+          : [...SYSTEM, ...toolPaths(cache), ...shown.map((m) => m.path), cwd]
+            .some((path) => under(d, path));
+      // an entry that is no absolute path names a place from where the shell stands
+      return pathEntries().filter((d) => !d.startsWith("/") || seen(clean(d))).join(":");
+    },
     async enter(cwd) {
       // the whole tree, bound, carries the machine's own /proc and every mount under it
       if (cwd === "/") throw new Error("a bubble cannot hold the root of the filesystem");
       const covered = ground.some(([path]) => under(cwd, path));
       const { target, network } = await hold(covered ? undefined : cwd);
       return [
-        "nsenter",
+        nsenter,
         "-t",
         String(target),
         "-U",

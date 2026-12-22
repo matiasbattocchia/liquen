@@ -3058,7 +3058,8 @@ truncation discipline and edit engine, Claude Code's timeout and workspace disci
   shell cannot stand in (gone, or closed to its uid) is said once and the next call starts
   from the workspace. The `.out` spool stays in the workspace wherever the shell stands, so
   a spill never lands in a repo the agent walked into. PATH is prefixed with the scope cascade in binary form — `{dir}/system/bin` · `{dir}/org/bin` ·
-  `{dir}/agents/<id>/bin` — ahead of the process's inherited PATH. stdout+stderr
+  `{dir}/agents/<id>/bin` — ahead of the process's inherited PATH (in a bubble, the folders
+  of it the bubble shows). stdout+stderr
   merged in arrival order. **Default wait 120s**: the turn holds its lock that long at
   most, and a command still running then answers async and runs on as a job (§9,
   background processes).
@@ -3915,12 +3916,15 @@ a process group the harness spawned, probes and kills, and its job's group is wr
 outside, where the number is the one the harness knows. The bare shell stays the default;
 the boot says so on Linux, once per run.
 
-- **The view is the data classification**, enforced by mounts: the system read-only, the
-  agent's folder writable and its `HOME`, `shared/` writable, `system/` read-only,
-  everything else absent (`log/` with the vault, the egress CA's key and every agent's
-  proxy nonce; `storage/`, the peers, the org's `.env`, the user's home). Of a package
-  checkout the view shows what its tools run on (`src/`, `deno.json`, `deno.lock`), never
-  the checkout's root, its `.env` and `.git` among it. A secret is kept out of view by its
+- **The view is the data classification**, enforced by mounts: the system read-only
+  (`/usr`, `/etc`, `/opt`), the agent's folder writable and its `HOME`, `shared/` writable,
+  `system/` read-only, everything else absent (`log/` with the vault, the egress CA's key
+  and every agent's proxy nonce; `storage/`, the peers, the org's `.env`, the user's home
+  and what is installed in it). What the shims run on is shown where the system does not
+  hold it: the deno that runs the harness, the program and not its folder, and the module
+  cache, both read-only. Of a package checkout the view shows what its tools run on
+  (`src/`, `deno.json`, `deno.lock`), never the checkout's root, its `.env` and `.git`
+  among it. A secret is kept out of view by its
   folder wherever it can be: a key file a folder the view shows holds — the vault's
   (`deployment.vaultKey`), the org's `.env` under a stand that holds the org's folder — is
   covered with an unreadable file when it is there, and only then, so no cover makes a
@@ -3937,6 +3941,13 @@ the boot says so on Linux, once per run.
   repo, through the principal's door) gets a bubble whose view adds that directory,
   writable, with the classification laid over it again; the agent's own door names no
   place outside the view, so the view widens only where the principal stood.
+- **The org shows more by naming it** (`deployment.mounts`): each entry a path of this
+  machine, read-only unless it ends in `:rw`, never one that holds the org's folder or lies
+  in it. A PATH folder outside the system's is in view when an entry is it or holds it, and
+  the PATH a shell is issued is the harness's without the folders its view leaves out. The
+  boot prints both halves: the PATH folders a bubble shows, and the ones left out, each as
+  the entry that shows it, which for a tool that runs on files beside its PATH folder
+  (mise, nvm, uv, the Google Cloud SDK, Homebrew) is the tool's whole folder.
 - **The processes are the bubble's own**: its own pid, IPC and UTS namespaces, so the
   harness and its peers are not in a shell's process table, and the environment is the
   one bash issues.
@@ -3977,10 +3988,7 @@ the boot says so on Linux, once per run.
 - **What it asks of the machine**: Linux, bubblewrap and util-linux (2.38 or later, for
   `unshare --map-current-user` and `nsenter --keep-caps`), pasta and iproute2 for a network
   of its own, and a harness that is not root (the per-agent users of a root harness are the other way to enforce the same
-  classification). A tool installed under the user's home is visible by its PATH
-  directory alone; `deployment.mounts` shows more of the machine, read-only unless an entry
-  ends in `:rw`, never the org's folder, and the boot names a tool folder PATH reaches
-  into that no mount shows whole (mise, nvm, uv).
+  classification).
 
 ### How a process ends when it cannot go on
 

@@ -8395,6 +8395,50 @@ until it ends; nothing attaches a new one. A resolver file laid over a regular
 `/etc/resolv.conf` is dropped by a rename of that file (a network manager's), which then
 shows the machine's own, so DNS stays up only where that names a non-loopback server.
 
+### A bubble shows the system's PATH, and what the org names (2026-12-22) — LANDED
+
+Decided with the user: "stricter by default". A bubble showed every PATH folder `liquen
+start` inherited, so on a developer's laptop every agent had what was installed in the
+home (`~/.local/bin`, `~/.cargo/bin`, the Google Cloud SDK, mise's tools), and a tool that
+runs on files beside its PATH folder was in view and did not run. Now a bubble shows the
+system's folders (`/usr`, `/etc`, `/opt`), what the shims run on and the org's own folders by
+the classification, and `deployment.mounts` is the one way to show more. No knob was added.
+
+- **The deno alone, not its folder.** The shims need the deno that runs the harness, which
+  may be installed among the user's own programs (`~/.local/bin`, `~/.deno/bin`), so the
+  program is bound by itself. A file bind keeps the file it was laid on, so the inode of
+  every file a view binds is part of its identity: after a `deno upgrade` the bubble is not
+  adopted.
+- **The shell's PATH is the view's.** It is the inherited one without the folders the view
+  leaves out, worked out for where the shell stands: a session its principal stood in a
+  folder has the PATH folders under it. deno puts a folder of the module cache on its own
+  PATH when there is no `node` on it (`node_compat_bin`, a `node` that is deno), and that
+  one is in view, as the cache is. `nsenter` is run by the path it has on this machine's
+  PATH, since the one a shell is issued may not hold it.
+- **The boot says both halves**, in two lines: the PATH folders a bubble shows, and the ones
+  it leaves out, each as the `deployment.mounts` entry that shows it. For a tool that runs
+  on files beside its PATH folder the entry is the tool's whole folder, also where a mount
+  shows the PATH folder alone, which takes the place of the notice about mise, nvm and uv;
+  the Google Cloud SDK and Homebrew are on that list too. A folder that is not there or is
+  empty is not named, nor one of the org's own (`node_modules/.bin`), which no mount may
+  name.
+- **An entry is read as the folder it is.** The check that no mount holds the org's folder
+  compared the text, so `~/`, with its slash, passed it for an org in the home, and every
+  bubble read `data/log/`. Entries are normalized before they are compared, and `~/` and `/`
+  are refused like any folder that holds the org.
+
+What an org in bubbles notices: a program its agents ran from the home is "command not
+found" until its folder is named, and the first boot opens new bubbles; one of the version
+before that holds a running job keeps the wider view until that job ends.
+
+Tests: a program under a home on PATH is not in view, not found and not on the shell's PATH,
+and every folder on that PATH exists; named, it runs, and so does one that reads a file
+beside its PATH folder; a harness run by a deno copied beside another program shows the deno
+alone, its shims run, and the boot lines say so; a bubble left with a mount is not adopted
+without it; the boot lines with some folders left out, with all of them mounted and with
+none outside the system. By hand: a bubble opened by the code before, with
+`~/.cargo/bin` in view, is ended and not adopted by this one, at the same package path.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

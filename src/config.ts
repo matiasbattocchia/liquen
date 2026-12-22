@@ -435,24 +435,28 @@ const DEPLOYMENT: Entry[] = [
   {
     key: "mounts",
     value: [],
-    doc: 'more of this machine a bubble (sandbox "bwrap") shows, each an absolute path or ' +
-      'one under ~/, read-only unless it ends in ":rw" ("~/code/repo:rw"): a tool installed ' +
-      "in your home shows only its PATH folder, so one that runs on files beside it needs " +
-      'its own: mise ("~/.local/share/mise"), nvm ("~/.nvm"), uv ("~/.local/share/uv"). A ' +
-      "shim finds its tool from HOME, which in a bubble is the agent's folder, so the tools " +
-      "need their own folders on PATH (mise activate does that). Every agent sees what is " +
-      "named; none may hold the org's folder or lie in it",
+    doc: 'more of this machine for a bubble (sandbox "bwrap") to show, each an absolute path ' +
+      'or one under ~/, read-only unless it ends in ":rw" ("~/code/repo:rw"). Of your PATH a ' +
+      "bubble shows the system's folders alone (/usr, /opt), and the deno that runs liquen: a " +
+      'tool installed anywhere else is added here, by its PATH folder ("~/.local/bin") or, ' +
+      'when it runs on files beside it, by its whole folder ("~/.local/share/mise" for what ' +
+      "mise installs). The boot names the PATH folders left out, each as the entry that shows " +
+      "it. A mise shim finds its tool from HOME, which in a bubble is the agent's folder, so " +
+      "the tools need their own folders on PATH (mise activate does that). Every agent can " +
+      "read what is named here, including while it handles messages from outside. No entry " +
+      "may hold the org's folder or lie in it",
   },
   {
     key: "network",
     value: "own",
-    doc: 'the network a bubble (sandbox "bwrap") is on: "own" ⇒ one of its own, the ' +
-      "internet through pasta (the passt package) and this machine through the egress " +
-      'proxy alone, which dials nothing of this machine\'s for it; "host" ⇒ this ' +
-      "machine's, so the agents reach its own services (a database, a dev server, another " +
-      "org) as you do. Without pasta a bubble is on this machine's network, and the boot " +
-      "and `liquen status` say so. A harness running as root gives its agents users, not " +
-      "bubbles, and a gateway's sandboxes are its own: neither reads it",
+    doc: 'the network a bubble (sandbox "bwrap") is on: "own" ⇒ one of its own, made by ' +
+      "pasta (install the passt package), which reaches the internet and the other machines " +
+      "of your network, and no service of this machine (a database, a dev server, another " +
+      'org), directly or through the egress proxy; "host" ⇒ this machine\'s own, so the ' +
+      "agents reach those services as you do. Without pasta every bubble is on this " +
+      'machine\'s network, as with "host", until passt is installed and the org restarted: ' +
+      "the boot and `liquen status` say so. A harness running as root gives its agents " +
+      "users, not bubbles, and a gateway's sandboxes are its own: neither reads it",
   },
   {
     key: "sandboxSleepMinutes",

@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
-import { type ExecGround, installExecGround } from "./bash.ts";
+import { denoDir, type ExecGround, installExecGround } from "./bash.ts";
 import {
   type BubbleOptions,
   degradedNetwork,
@@ -7,7 +7,7 @@ import {
   findPasta,
   mountOf,
   openBubble,
-  partialToolHomes,
+  pathNotice,
   shownFolder,
 } from "./bubble.ts";
 import { installDoors } from "../door.ts";
@@ -364,7 +364,9 @@ Deno.test({
       }, { mounts: [tools, `${repo}:rw`] });
       await withOrg(async ({ org, dir }) => {
         const open = (mounts: string[]) => openBubble({ dir, agentId: "a1", mounts });
-        await assertRejects(() => open([org]), Error, "holds the org's folder");
+        for (const m of [org, `${org}/`, "/"]) {
+          await assertRejects(() => open([m]), Error, "holds the org's folder");
+        }
         await assertRejects(() => open([`${org}/connectors`]), Error, "lies in the org's folder");
         await assertRejects(() => open([`${org}:rw`]), Error, "holds the org's folder");
       });
@@ -415,26 +417,200 @@ Deno.test("mountOf: a path, read-only unless it ends in :rw", () => {
     Deno.env.set("HOME", "/home/u");
     assertEquals(mountOf("~/.nvm"), { path: "/home/u/.nvm", mode: "ro" });
     assertEquals(mountOf("/srv/repo:rw"), { path: "/srv/repo", mode: "rw" });
+    assertEquals(mountOf("~/"), { path: "/home/u", mode: "ro" });
+    assertEquals(mountOf("/srv//repo/:rw"), { path: "/srv/repo", mode: "rw" });
   } finally {
     was === undefined ? Deno.env.delete("HOME") : Deno.env.set("HOME", was);
   }
 });
 
-Deno.test("partialToolHomes: a tool folder PATH reaches into, until a mount shows it whole", () => {
-  const was = { HOME: Deno.env.get("HOME"), PATH: Deno.env.get("PATH") };
+/** Under a home of its own, with PATH built from it: the module cache stays this one's. */
+async function withHome(
+  path: (home: string) => string[],
+  fn: (home: string) => void | Promise<void>,
+): Promise<void> {
+  const home = await Deno.realPath(await Deno.makeTempDir({ prefix: "mu-home-" }));
+  const issued = { HOME: home, PATH: path(home).join(":"), DENO_DIR: await denoDir() };
+  const was = Object.keys(issued).map((k) => [k, Deno.env.get(k)] as const);
   try {
-    Deno.env.set("HOME", "/home/u/");
-    Deno.env.set("PATH", "/home/u/.local/share/mise/installs/python/3.12/bin:/usr/bin");
-    assertEquals(partialToolHomes([]), ["~/.local/share/mise"]);
-    assertEquals(partialToolHomes(["~/.local/share/mise"]), []);
-    assertEquals(partialToolHomes(["/home/u/.local/share"]), []);
-    assertEquals(partialToolHomes(["~/.local/share/mise/installs"]), ["~/.local/share/mise"]);
-    assertEquals(partialToolHomes(["~/.local/share/mise:rw"]), []);
+    for (const [k, v] of Object.entries(issued)) Deno.env.set(k, v);
+    await fn(home);
   } finally {
-    for (const [k, v] of Object.entries(was)) {
-      v === undefined ? Deno.env.delete(k) : Deno.env.set(k, v);
-    }
+    for (const [k, v] of was) v === undefined ? Deno.env.delete(k) : Deno.env.set(k, v);
+    await Deno.remove(home, { recursive: true });
   }
+}
+
+/** A program at `path` that says `word`. */
+async function program(path: string, body: string): Promise<void> {
+  await Deno.mkdir(path.replace(/\/[^/]+$/, ""), { recursive: true });
+  await Deno.writeTextFile(path, `#!/bin/sh\n${body}\n`);
+  await Deno.chmod(path, 0o755);
+}
+
+const RUNTIME = Deno.execPath().replace(/\/[^/]+$/, "");
+const SYSTEM_PATH = ["/usr/bin", "/bin"];
+/** Whether this machine keeps the deno of the tests in the system's folders. */
+const SYSTEM_DENO = /^\/(usr|opt)\//.test(RUNTIME);
+
+Deno.test({
+  name:
+    "bubble: a PATH folder of the user's home is neither in view nor on the shell's PATH until a mount names it",
+  ignore: !hasBwrap,
+  fn: () =>
+    withHome((h) => [`${h}/.local/bin`, `${h}/sdk/bin`, RUNTIME, ...SYSTEM_PATH], async (home) => {
+      await program(`${home}/.local/bin/hi`, "echo hola");
+      // one that runs on a file beside its folder
+      await program(`${home}/sdk/bin/tool`, `cat "$(dirname "$0")/../lib/word"`);
+      await Deno.mkdir(`${home}/sdk/lib`);
+      await Deno.writeTextFile(`${home}/sdk/lib/word`, "from the lib\n");
+      await withBubble(async ({ run, dir }) => {
+        assertEquals(await run(`test -e ${home}/.local || echo absent`), "absent");
+        assertEquals(await run("command -v hi tool || echo none"), "none");
+        const bins = [`${dir}/system/bin`, `${dir}/shared/bin`, `${dir}/agents/a1/bin`];
+        assertEquals((await run("echo $PATH")).split(":"), [
+          ...bins,
+          RUNTIME,
+          ...(SYSTEM_DENO ? [RUNTIME] : []),
+          ...SYSTEM_PATH,
+        ]);
+        // no folder of it is missing in the bubble
+        assertEquals(
+          await run('IFS=:; for d in $PATH; do test -d "$d" || echo "$d"; done; echo end'),
+          "end",
+        );
+      });
+      await withBubble(async ({ run }) => {
+        assertEquals(await run("hi && tool"), "hola\nfrom the lib");
+        assertEquals(
+          await run(`touch ${home}/.local/bin/x 2>/dev/null || echo refused`),
+          "refused",
+        );
+        assertStringIncludes(await run("echo $PATH"), `:${home}/.local/bin:${home}/sdk/bin:`);
+      }, { mounts: ["~/.local/bin", `${home}/sdk/`] });
+    }),
+});
+
+Deno.test({
+  name:
+    "bubble: the harness's own programs run where its deno is one of the user's own programs, the one of them in view",
+  ignore: !hasBwrap,
+  fn: () =>
+    withHome((h) => [`${h}/.local/bin`, ...SYSTEM_PATH], async (home) => {
+      const bin = `${home}/.local/bin`;
+      await program(`${bin}/hi`, "echo hola");
+      // with no node on PATH, deno lays one of its own in the module cache
+      await program(`${bin}/node`, "true");
+      await Deno.copyFile(Deno.execPath(), `${bin}/deno`);
+      await Deno.chmod(`${bin}/deno`, 0o755);
+      await withOrg(async ({ dir }) => {
+        // a harness that deno runs, opening a1's ground and running one command on it
+        const at = (path: string) => JSON.stringify(new URL(path, import.meta.url).href);
+        const script = `
+          import { installExecGround } from ${at("./bash.ts")};
+          import { openBubble, pathNotice } from ${at("./bubble.ts")};
+          const dir = ${JSON.stringify(dir)};
+          const ground = await installExecGround(dir, "a1", undefined, undefined, () =>
+            openBubble({ dir, agentId: "a1" }));
+          const shell = ground.shell();
+          const command = "echo x > x.txt && aread x.txt && ls -A ${bin} && command -v deno";
+          const signal = new AbortController().signal;
+          const said = await shell.exec.bash.execute({ command }, signal);
+          console.log(JSON.stringify([said.output ?? said, ...await pathNotice({ dir })]));
+          await shell.reap();
+          await ground.close("end");`;
+        const config = new URL("../../deno.json", import.meta.url).pathname;
+        // its module cache on PATH, and named to it with a slash too many
+        const cache = await denoDir();
+        const o = await new Deno.Command(`${bin}/deno`, {
+          args: ["eval", `--config=${config}`, script],
+          env: {
+            DENO_DIR: cache.replace(/\/([^/]+)$/, "//$1"),
+            PATH: [bin, cache, ...SYSTEM_PATH].join(":"),
+          },
+          stdout: "piped",
+          stderr: "piped",
+        }).output();
+        assert(o.success, new TextDecoder().decode(o.stderr));
+        assertEquals(JSON.parse(new TextDecoder().decode(o.stdout)), [
+          `x\ndeno\n${bin}/deno`,
+          `PATH in a bubble: ${[cache, ...SYSTEM_PATH].join(", ")}, and deno alone of ~/.local/bin`,
+          'left out of it, each written as the deployment.mounts entry that shows it: "~/.local/bin"',
+        ]);
+      });
+    }),
+});
+
+Deno.test({
+  name: "bubble: one left with a wider view is not adopted by a harness that shows less",
+  ignore: !hasBwrap,
+  fn: () =>
+    withHome((h) => [`${h}/.local/bin`, RUNTIME, ...SYSTEM_PATH], async (home) => {
+      await program(`${home}/.local/bin/hi`, "echo hola");
+      await withOrg(async ({ ground, dir }) => {
+        const wide = await openBubble({ dir, agentId: "a1", mounts: ["~/.local/bin"] });
+        await wide.close("leave");
+        const records = () =>
+          [...Deno.readDirSync(`${dir}/log/bubbles/a1`)].map((e) => e.name)
+            .filter((n) => n.endsWith(".json"));
+        const [left] = records();
+        const next = await ground();
+        try {
+          assertEquals(
+            await runOn(next.shell())(`test -e ${home}/.local || echo absent`),
+            "absent",
+          );
+          assert(!records().includes(left), "the wider bubble is still there");
+          assertEquals(records().length, 1);
+        } finally {
+          await next.close("end");
+        }
+      });
+    }),
+});
+
+Deno.test("pathNotice: the PATH folders a bubble shows, and the entry that shows each it leaves out", () => {
+  const dir = "/srv/org/data";
+  const folders = (h: string) => [
+    `${h}/.local/bin`,
+    `${h}/.local/share/mise/installs/node/22/bin`,
+    `${h}/.local/share/mise/installs/python/3.12/bin`,
+    `${h}/.cargo/bin`,
+    `${h}/gone/bin`,
+    `${h}/empty/bin`,
+    `${RUNTIME}/`,
+    ...SYSTEM_PATH,
+  ];
+  return withHome(folders, async (home) => {
+    for (const d of folders(home).slice(0, 4)) await program(`${d}/x`, "true");
+    await Deno.mkdir(`${home}/empty/bin`, { recursive: true });
+    const deno = SYSTEM_DENO ? "" : `, and deno alone of ${RUNTIME}`;
+    const shows = (...d: string[]) =>
+      `PATH in a bubble: ${[...d, ...(SYSTEM_DENO ? [RUNTIME] : []), ...SYSTEM_PATH].join(", ")}`;
+    const LEFT = "left out of it, each written as the deployment.mounts entry that shows it: ";
+    const all = ["~/.local/bin", "~/.local/share/mise", "~/.cargo/bin"];
+    // the runtime's own folder is left out only when it holds more than deno
+    const more = SYSTEM_DENO || [...Deno.readDirSync(RUNTIME)].length === 1 ? [] : [RUNTIME];
+    const left = (...d: string[]) => LEFT + [...d, ...more].map((x) => `"${x}"`).join(", ");
+    assertEquals(await pathNotice({ dir }), [shows() + deno, left(...all)]);
+    // a tool's PATH folder alone is in view, and the tool still to be shown whole
+    const node = "~/.local/share/mise/installs/node/22/bin";
+    assertEquals(await pathNotice({ dir, mounts: [node, "~/.local/bin:rw"] }), [
+      shows("~/.local/bin", node) + deno,
+      left("~/.local/share/mise", "~/.cargo/bin"),
+    ]);
+    const [first, ...rest] = await pathNotice({ dir, mounts: ["~/.local/", "~/.cargo", RUNTIME] });
+    assertEquals(rest, []);
+    assertStringIncludes(first, "python/3.12/bin, ~/.cargo/bin, ");
+    // none outside the system but the module cache, which every bubble shows: deno lays a
+    // `node` of its own there, on its PATH
+    const cache = await denoDir();
+    Deno.env.set("PATH", [cache, ...SYSTEM_PATH, `${home}/org/node_modules/.bin`].join(":"));
+    await program(`${home}/org/node_modules/.bin/x`, "true");
+    assertEquals(await pathNotice({ dir: `${home}/org/data` }), [
+      `PATH in a bubble: ${[cache, ...SYSTEM_PATH].join(", ")}${deno}`,
+    ]);
+  });
 });
 
 Deno.test({
