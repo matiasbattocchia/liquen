@@ -13,13 +13,12 @@
  * deno.jsonc pins — whatever version this command was installed at, whenever. The org
  * itself is made without it: `deno run -A jsr:@liquen/liquen/init <path>`.
  *
- * The child owns the terminal: stdin, stdout and stderr are inherited, a Ctrl-C reaches
- * it through the tty and this process only waits, and a SIGTERM is passed along. Its
- * exit code is this command's.
+ * The task owns the terminal, and its exit code is this command's (child.ts).
  */
 
-import { findRoot, orgFlag } from "./config.ts";
+import { handOver } from "./child.ts";
 import { entry, report } from "./entry.ts";
+import { findRoot, orgFlag } from "./root.ts";
 
 if (import.meta.main) {
   await entry(async () => {
@@ -31,14 +30,6 @@ if (import.meta.main) {
       report(err);
       Deno.exit(2); // 2 says "not here": no org to delegate to, and nothing was run
     }
-    const child = new Deno.Command(Deno.execPath(), {
-      args: ["task", "--cwd", root, ...org.args],
-      stdin: "inherit",
-      stdout: "inherit",
-      stderr: "inherit",
-    }).spawn();
-    Deno.addSignalListener("SIGINT", () => {});
-    Deno.addSignalListener("SIGTERM", () => child.kill("SIGTERM"));
-    Deno.exit((await child.status).code);
+    await handOver(["task", "--cwd", root, ...org.args]);
   });
 }

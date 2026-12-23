@@ -40,7 +40,7 @@
  */
 
 import { parse } from "@std/jsonc";
-import { findRoot, orgFlag } from "./config.ts";
+import { findRoot, manifestPath, orgFlag } from "./root.ts";
 import { withMember, withoutMember } from "./jsonc.ts";
 import { entry } from "./entry.ts";
 import { helpFlag } from "./connect/help.ts";
@@ -78,19 +78,6 @@ interface Manifest {
   name?: string;
   links?: unknown;
   tasks?: Record<string, Task>;
-}
-
-/** The path of the manifest in `dir`, under either spelling, or null. */
-function manifestPath(dir: string): string | null {
-  for (const name of ["deno.json", "deno.jsonc"]) {
-    try {
-      Deno.statSync(`${dir}/${name}`);
-      return `${dir}/${name}`;
-    } catch (err) {
-      if (!(err instanceof Deno.errors.NotFound)) throw err;
-    }
-  }
-  return null;
 }
 
 /** One manifest, under either spelling. */

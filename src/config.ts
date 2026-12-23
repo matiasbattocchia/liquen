@@ -42,9 +42,9 @@ import type { Effort, Json, PolicyAction, PresenceLevel, Rule } from "./types.ts
 import { checkPrices, type Price } from "./prices.ts";
 import { isKmsKey } from "./store/seal.ts";
 import { type AgentRow, agentScope, type ConfigRow } from "./store/agents.ts";
+import { CONFIG_FILE } from "./root.ts";
 
-/** The file the org declares itself in, and the marker of its root. */
-export const CONFIG_FILE = "config.yaml";
+export { CONFIG_FILE, findRoot, orgFlag } from "./root.ts";
 
 /* ── the defaults: the single source ─────────────────────────────────────── */
 
@@ -815,53 +815,6 @@ function mergeSection(
 }
 
 /* ── the root ────────────────────────────────────────────────────────────── */
-
-/** `--dir <path>` (or `--dir=<path>`): the one flag every entry point accepts — the org,
- *  wherever the process runs, for an agent that stands in a directory its org does not
- *  contain (a repo, a task's workdir). Returns the argv WITHOUT it, so an entry point's
- *  own parsing sees only its own words. */
-export function orgFlag(argv: string[] = Deno.args): { dir?: string; args: string[] } {
-  let dir: string | undefined;
-  const args: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "--dir") dir = argv[++i];
-    else if (arg.startsWith("--dir=")) dir = arg.slice("--dir=".length);
-    else args.push(arg);
-  }
-  return { dir, args };
-}
-
-/** The org is WHERE YOU RUN liquen: walk up from `from` (default cwd) to the nearest
- *  `config.yaml` — the project marker, the way git finds `.git`. Everything is addressed
- *  from the root it names: the catalog at `<root>/config.yaml`, the substrate at
- *  `<root>/data`. An explicit `dir` (the `--dir` flag) IS the org: it must hold the
- *  marker itself, and nothing is walked. */
-export function findRoot({ dir, from = Deno.cwd() }: { dir?: string; from?: string } = {}): string {
-  if (dir) {
-    try {
-      Deno.statSync(`${dir}/${CONFIG_FILE}`);
-    } catch {
-      throw new Error(`--dir ${dir} is not a liquen project: no ${CONFIG_FILE} there`);
-    }
-    return Deno.realPathSync(dir);
-  }
-  let here = Deno.realPathSync(from);
-  for (;;) {
-    try {
-      Deno.statSync(`${here}/${CONFIG_FILE}`);
-      return here;
-    } catch { /* keep climbing */ }
-    const parent = here.replace(/\/[^/]+$/, "") || "/";
-    if (parent === here) {
-      throw new Error(
-        `not inside a liquen org: no ${CONFIG_FILE} from ${from} up — ` +
-          "`deno run -A jsr:@liquen/liquen/init <path>` makes one",
-      );
-    }
-    here = parent;
-  }
-}
 
 /* ── the file: what it declares ──────────────────────────────────────────── */
 
