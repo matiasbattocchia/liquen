@@ -5,9 +5,11 @@
  * spawn one child per process the org runs — main (the tail + fan-out, hosting the
  * egress proxy), one per enabled `connections.<name>`, the edge (edge.ts) and the tunnel
  * the org runs itself (`edge.tunnel`, any argv) — and respawn whatever exits, with
- * backoff. The log is the bus, so there is no dependency order, no readiness probe, no
+ * backoff. The log is the bus, so main and the connections start in any order, with no
  * IPC: a child finds the org the way every process does (cwd walks up to config.yaml),
- * and env rides through untouched (secrets only).
+ * and env rides through untouched (secrets only). One order stands (`raise`): the edge
+ * takes connections before the connections start, since a connection's start may be what
+ * makes its service push, and the edge holds a push until the ingest listens.
  *
  * A child that CRASHES comes back; a child that REFUSES does not. The two are told apart
  * by the exit code `entry` chose (`REFUSAL` — a sentence was printed, and a port already
@@ -71,6 +73,7 @@ import {
 } from "./config.ts";
 import { conflictLines, readConfig } from "./org.ts";
 import { entry, REFUSAL } from "./entry.ts";
+import { edgeUp } from "./edge.ts";
 import { claim, holder, MAIN, SUPERVISOR } from "./stop.ts";
 import { applied, moved, type Moves, type Owed, owedLines, runSocket } from "./reload.ts";
 import { RUNNING, SHIPPED } from "./connect/shipped.ts";
@@ -245,6 +248,38 @@ export function roster(root: string, cfg: Pick<OrgConfig, "connections" | "edge"
   return procs;
 }
 
+/** The processes every connection starts after. */
+const STANDING = [MAIN, "edge", "tunnel"];
+/** How long the connections wait for the edge, at most: one that does not come up keeps
+ *  none of them down, since most of what a connection does needs no push. */
+const EDGE_WAIT_MS = 10_000;
+const EDGE_POLL_MS = 50;
+
+/** Launch `procs`: main, the edge and the tunnel at once, and the connections when the edge
+ *  is `up`, when `over` says it is not coming, or when `waitMs` passes. Procs with no edge
+ *  among them wait for nothing: it stands already. Answers whether the wait ran out. */
+export async function raise(
+  procs: Proc[],
+  launch: (proc: Proc) => void,
+  edge: { up: () => Promise<boolean>; over: () => boolean },
+  waitMs = EDGE_WAIT_MS,
+): Promise<boolean> {
+  const standing = procs.filter((p) => STANDING.includes(p.name));
+  const connections = procs.filter((p) => !STANDING.includes(p.name));
+  for (const proc of standing) launch(proc);
+  let late = false;
+  if (connections.length > 0 && standing.some((p) => p.name === "edge")) {
+    const by = Date.now() + waitMs;
+    while (!edge.over() && !(await edge.up())) {
+      late = Date.now() >= by;
+      if (late) break;
+      await new Promise((r) => setTimeout(r, EDGE_POLL_MS));
+    }
+  }
+  for (const proc of connections) launch(proc);
+  return late;
+}
+
 /** A connection's spec, off the module its `config.ts` is; none when it exports none. */
 export async function specOf(proc: Proc): Promise<ConnectorSpec | undefined> {
   if (!proc.spec) return undefined;
@@ -370,7 +405,8 @@ if (import.meta.main) {
     const kept = new Map<string, Held>();
     const live = new Map<string, Deno.ChildProcess>();
     let halting = false;
-    let reconciling = false;
+    // the boot launches in two steps, and the run is not over between them
+    let reconciling = true;
     let finish!: () => void;
     const finished = new Promise<void>((resolve) => (finish = resolve));
     // the run is over once every process is down — stopped, or refused — and no poke is
@@ -456,6 +492,27 @@ if (import.meta.main) {
       kept.set(proc.name, held);
     };
 
+    /** Launch processes in order (`raise`), none of them once the run is stopping. */
+    const launchAll = async (
+      procs: Proc[],
+      reads: Map<string, Record<string, string>>,
+      port: number,
+    ): Promise<void> => {
+      const late = await raise(procs, (proc) => {
+        if (!halting) launch(proc, reads.get(proc.name)!);
+      }, {
+        up: () => edgeUp(port),
+        over: () => halting || kept.get("edge")?.down === true,
+      });
+      if (late) {
+        lines.say(
+          SUPERVISOR,
+          `the edge is not listening on :${port} yet — the connections start without it`,
+          { failure: true },
+        );
+      }
+    };
+
     /** End one process: its loop told to stop, its child asked, then made to. Resolves once
      *  the child is gone, so what replaces it never meets it on a socket or a port. The ask
      *  is SIGTERM, a restart; `stopping` asks main with SIGINT, which ends what the agents'
@@ -492,8 +549,10 @@ if (import.meta.main) {
     /** Bring the run in line with the store as it stands, restarting `named` besides;
      *  what moved. One at a time, each on the store as it reads when its turn comes. A
      *  name the run does not have is refused, thrown to the asker and said in the run's
-     *  lines, and the run goes on as it was. */
-    let turns = Promise.resolve();
+     *  lines, and the run goes on as it was. The boot has the first turn: a poke that
+     *  comes during it finds every process launched. */
+    const booted = Promise.withResolvers<void>();
+    let turns = booted.promise;
     const reconcile = (named: string[]): Promise<Moves> => {
       const turn = turns.then(async () => {
         if (halting) throw new Error("the run is stopping");
@@ -515,9 +574,8 @@ if (import.meta.main) {
           );
           for (const name of moves.stop) kept.delete(name);
           if (halting) throw new Error("the run is stopping");
-          for (const proc of [...moves.restart, ...moves.start]) {
-            launch(proc, reads.get(proc.name)!);
-          }
+          await launchAll([...moves.restart, ...moves.start], reads, cfg.edge.port);
+          if (halting) throw new Error("the run is stopping");
           const made: Moves = {
             stop: moves.stop,
             restart: moves.restart.map((p) => p.name),
@@ -566,8 +624,10 @@ if (import.meta.main) {
       SUPERVISOR,
       `${procs.map((p) => p.name).join(" · ")} — root ${root} · ${await running()}`,
     );
-    const reads = await readsOf(procs, cfg);
-    for (const proc of procs) launch(proc, reads.get(proc.name)!);
+    await launchAll(procs, await readsOf(procs, cfg), cfg.edge.port);
+    reconciling = false;
+    booted.resolve();
+    settle();
     await finished;
     await asked.shutdown();
     if (restarting) lines.say(SUPERVISOR, "down for a restart");

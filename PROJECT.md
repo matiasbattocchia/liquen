@@ -7987,6 +7987,36 @@ which keeps the store's field-by-field merge. An ADC file of type `external_acco
 service account's file are read. A connector started on its own, outside `liquen start`,
 is not seen by `unseal`'s check that the org is stopped.
 
+### The edge holds what arrives while a connection starts (2026-12-23) — LANDED
+
+On a whole-org start the edge came up beside the connections, and what a connection's start
+made its service push met a closed port, then a 502: the whatsmeow bridge's `connected`
+event and a profile picture were lost that way (the `~/new` entry above). Three changes, in
+the edge and the supervisor, and no connector knows of them:
+
+- **The edge holds.** A delivery for a connection the org runs waits for its ingest to
+  listen, up to 8 seconds: past the 4 to 6 a loaded `~/new` takes, under the 10 `reached`
+  waits. The socket is dialed first and the delivery sent once, so one a dying process had
+  already taken is a 502 and not sent again.
+- **Then it is a 503 with `Retry-After`.** A service the org runs no process for (not
+  declared, disabled, or one that only grants a credential) is still a 502 at once. The
+  edge asks the store which it is, one read at a time for each service.
+- **The edge first.** The supervisor launches main, the edge and the tunnel, and the
+  connections when the edge's port answers, or after 10 seconds without it. The boot is the
+  first of the supervisor's turns, so a reload that lands during it starts nothing twice.
+
+In a scratch org, pushed at every 100 ms from `liquen start` on: before, refused six times,
+502 twice, then answered; after, refused five times, all of them before any connection ran,
+then answered, five of them held for 0.6 seconds at most. With the connector killed, twelve
+were held, for 1.3 seconds at most.
+
+Open:
+
+- A push from the internet still fails while the edge itself is down.
+- The bridge tries a session event and a picture once. A gap longer than the hold (the org
+  stopped, the laptop asleep, an OpenBSP deploy) still loses them, until it sends them
+  through its outbox.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

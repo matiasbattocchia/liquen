@@ -1,4 +1,4 @@
-import { assertEquals, assertStringIncludes } from "@std/assert";
+import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import {
   artifactAddress,
   artifactsSocket,
@@ -11,14 +11,20 @@ import {
   localBase,
   reached,
   routeOf,
+  runs,
   SIGN_IN_CLOSED,
   socketOf,
 } from "./edge.ts";
+import { applyFile } from "./org.ts";
+import { openStore } from "./store/mod.ts";
 import { serveIngest, serveLeg, serveSocket } from "./connect/serve.ts";
 import { saveMedia, serveMedia, signMediaPath } from "./store/media.ts";
 import { fileStorage } from "./store/storage.ts";
 
 const BASE = "https://acme.example.com";
+
+/** An org that runs no process for the services it is asked about. */
+const NOTHING_COMING = { expected: () => Promise.resolve(false) };
 
 Deno.test("the address grammar: one base, the service first, the leg after", () => {
   assertEquals(ingestAddress(BASE, "github"), `${BASE}/github/ingest`);
@@ -77,7 +83,7 @@ Deno.test("createEdge: forwards to the sockets with query and body, keeps a redi
     return new Response(null, { status: 302, headers: { location: "https://accounts.example/x" } });
   });
   try {
-    const edge = createEdge(root);
+    const edge = createEdge(root, undefined, NOTHING_COMING);
 
     const posted = await edge(
       new Request(`${BASE}/github/ingest?x=1`, { method: "POST", body: '{"a":1}' }),
@@ -114,6 +120,116 @@ Deno.test("createEdge: forwards to the sockets with query and body, keeps a redi
   } finally {
     await ingest.shutdown();
     await door.shutdown();
+    await Deno.remove(root, { recursive: true });
+  }
+});
+
+Deno.test("createEdge: a delivery for a connection that is starting is held, and forwarded once when its ingest listens", async () => {
+  const root = await Deno.makeTempDir();
+  let asked = 0;
+  const edge = createEdge(root, undefined, {
+    expected: () => {
+      asked++;
+      return new Promise((resolve) => setTimeout(() => resolve(true), 50));
+    },
+    holdMs: 5_000,
+  });
+  const push = (n: number) =>
+    edge(new Request(`${BASE}/github/ingest/hook?n=${n}`, { method: "POST", body: `b${n}` }));
+  const held = [push(1), push(2), push(3)];
+  await new Promise((r) => setTimeout(r, 300));
+  const seen: string[] = [];
+  const ingest = await serveIngest(root, "github", async (req) => {
+    const url = new URL(req.url);
+    seen.push(`${url.pathname}${url.search} ${await req.text()}`);
+    return new Response("ok", { status: 202 });
+  });
+  try {
+    for (const res of await Promise.all(held)) {
+      assertEquals(res.status, 202);
+      assertEquals(await res.text(), "ok");
+    }
+    assertEquals(seen.toSorted(), ["/hook?n=1 b1", "/hook?n=2 b2", "/hook?n=3 b3"]);
+    assertEquals(asked, 1); // one read of the store, however many wait on it
+  } finally {
+    await ingest.shutdown();
+    await Deno.remove(root, { recursive: true });
+  }
+});
+
+Deno.test("createEdge: a hold that runs out is a 503 to send again, whatever the store answers but no; a service with no process is refused at once", async () => {
+  const root = await Deno.makeTempDir();
+  const push = async (expected: () => Promise<boolean>, holdMs: number) => {
+    const t0 = Date.now();
+    const res = await createEdge(root, undefined, { expected, holdMs })(
+      new Request(`${BASE}/github/ingest`, { method: "POST", body: "{}" }),
+    );
+    assertEquals(
+      await res.text(),
+      "github's ingest is not listening (data/run/ingest/github.sock)",
+    );
+    return { status: res.status, retry: res.headers.get("retry-after"), ms: Date.now() - t0 };
+  };
+  try {
+    for (
+      const expected of [
+        () => Promise.resolve(true),
+        () => Promise.reject(new Error("the store is down")),
+        () => new Promise<boolean>(() => {}), // a store that never answers
+      ]
+    ) {
+      const late = await push(expected, 250);
+      assertEquals([late.status, late.retry], [503, "10"]);
+      assert(late.ms >= 250 && late.ms < 2_000, `${late.ms}ms`);
+    }
+    const none = await push(() => Promise.resolve(false), 60_000);
+    assertEquals([none.status, none.retry], [502, null]);
+    assert(none.ms < 2_000, `${none.ms}ms`);
+  } finally {
+    await Deno.remove(root, { recursive: true });
+  }
+});
+
+Deno.test("createEdge: an ingest that takes a delivery and dies over it is not sent it again", async () => {
+  const root = await Deno.makeTempDir();
+  await Deno.mkdir(legDir(root, "ingest"), { recursive: true });
+  const listener = Deno.listen({ transport: "unix", path: socketOf(root, "github", "ingest") });
+  let requests = 0;
+  const serving = (async () => {
+    for await (const conn of listener) {
+      const n = await conn.read(new Uint8Array(1_024)).catch(() => null);
+      if (n) requests++;
+      conn.close();
+    }
+  })();
+  try {
+    const res = await createEdge(root)(
+      new Request(`${BASE}/github/ingest`, { method: "POST", body: "{}" }),
+    );
+    assertEquals(res.status, 502);
+    assertStringIncludes(await res.text(), "took the request and did not answer");
+    assertEquals(requests, 1);
+  } finally {
+    listener.close();
+    await serving;
+    await Deno.remove(root, { recursive: true });
+  }
+});
+
+Deno.test("runs: a connection declared and enabled has a process, and one that only grants a credential has none", async () => {
+  const root = await Deno.makeTempDir();
+  await Deno.writeTextFile(
+    `${root}/config.yaml`,
+    "connections:\n  slack: {}\n  github:\n    enabled: false\n  token: {}\n  acme: {}\n",
+  );
+  const log = await (await openStore(root)).log();
+  try {
+    await applyFile(root, log);
+    const said: Record<string, boolean> = {};
+    for (const s of ["slack", "github", "token", "acme", "google"]) said[s] = await runs(root, s);
+    assertEquals(said, { slack: true, github: false, token: false, acme: true, google: false });
+  } finally {
+    await log.close();
     await Deno.remove(root, { recursive: true });
   }
 });
@@ -285,7 +401,10 @@ Deno.test("reached: an ingest names itself through the edge, and anything else i
   const root = await Deno.makeTempDir();
   await Deno.mkdir(`${root}/connectors/acme`, { recursive: true });
   const ingest = await serveIngest(root, "acme", () => new Response("posted"));
-  const edge = Deno.serve({ port: 0, onListen: () => {} }, createEdge(root, () => {}));
+  const edge = Deno.serve(
+    { port: 0, onListen: () => {} },
+    createEdge(root, () => {}, NOTHING_COMING),
+  );
   const base = `http://127.0.0.1:${(edge.addr as Deno.NetAddr).port}`;
   try {
     assertEquals(await reached(ingestAddress(base, "acme"), "acme"), null);

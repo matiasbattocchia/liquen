@@ -4171,9 +4171,13 @@ loudly, the same law as an unknown config key.
   WhatsApp's unit holds a third part when the org names no bridge: the whatsmeow bridge,
   started as the process's child, its lines tagged with the connection's, and ended with
   the process however the process ends (CONNECTORS §3).
-- **No dependency order, no readiness probes, no IPC.** The log is the bus; every process
-  tails it, so start order is irrelevant. A child finds the org the way every process does
-  (cwd walks up to `config.yaml`) and env rides through untouched (secrets only).
+- **One order, the door's, and no IPC.** The log is the bus; every process tails it, so
+  main and the connections start in any order. The edge takes connections before the
+  connections start (`raise`, src/start.ts), since a connection's start may be what makes
+  its service push: the whatsmeow bridge connects within a second. The wait is bounded
+  (`EDGE_WAIT_MS`), so an edge that does not come up keeps no connection down. A child
+  finds the org the way every process does (cwd walks up to `config.yaml`) and env rides
+  through untouched (secrets only).
 - **Death is loud in the run log and nowhere else.** Exits restart with doubling backoff (1s
   → 60s cap, forgiven after a healthy minute); the supervisor never opens the event log. The outer layer
   supervises `liquen start` itself: docker restart policy in the container (run with `--init` so
@@ -4233,21 +4237,24 @@ loudly, the same law as an unknown config key.
   families, when everything that dials it is on this machine — the org's own tunnel, a
   browser, the bridge — and on every interface when the `publicUrl` is answered by
   something the org does not run, a host's proxy or a platform's router (`listensOn`), so
-  the port is no door to the LAN unless it must be. Nothing at an ingest is a 502 naming
-  the socket; nothing at a door is a 410 telling the person no sign-in is open, since a
-  door stands only while one is, and a page reloaded after its sign-in finished meets it
-  closed. The doors DERIVE the address rather than ask for it — the portal
-  guides print it, Slack's manifest and GitHub's form carry it — and check it from the
-  internet in while a human is there to read the answer: every ingest names itself to a
-  `GET /`, so the fetched string says whether the tunnel is up, aimed at this port and in
-  front of this org. A subscription that records an address (Teams) is remade when the
-  address changes. With no `publicUrl` the org is reached on localhost only, and what
-  needs the internet to dial in — Graph's push, a member's Slack sign-in, a GitHub webhook
-  short of `gh webhook forward` — waits for the address to exist, said by the door.
+  the port is no door to the LAN unless it must be. A delivery for a connection the org
+  runs, whose ingest is not listening, is held until it does, up to `HOLD_MS`: a process
+  that is starting costs the service a wait, not a delivery. Past that the answer is a 503
+  with a `Retry-After`, and for a service the org runs no process for, a 502 naming the
+  socket, at once. Nothing at a door is a 410 telling the person no sign-in is open, since
+  a door stands only while one is, and a page reloaded after its sign-in finished meets it
+  closed. The doors DERIVE the address rather than ask for it — the portal guides print it,
+  Slack's manifest and GitHub's form carry it — and check it from the internet in while a
+  human is there to read the answer: every ingest names itself to a `GET /`, so the fetched
+  string says whether the tunnel is up, aimed at this port and in front of this org. A
+  subscription that records an address (Teams) is remade when the address changes. With no
+  `publicUrl` the org is reached on localhost only, and what needs the internet to dial in
+  — Graph's push, a member's Slack sign-in, a GitHub webhook short of `gh webhook forward`
+  — waits for the address to exist, said by the door.
 - **Artifacts stand beside the grammar.** `<base>/artifacts/<slug>` is what an agent
   published, and the edge hands every path under `/artifacts/` to
   `data/run/artifacts.sock`, which main serves, as it came (`artifactsSocket`). With main
-  down the edge answers 502, as it does for an ingest.
+  down the edge answers 502, at once.
 - **A crash comes back, a refusal does not.** `entry` picks the exit code by the same rule
   it picks the message: an `Error` the program modeled is a refusal and exits `REFUSAL`
   (2), the runtime's own is a fault and exits 1. The supervisor reads that code (`comesBack`, src/start.ts): a

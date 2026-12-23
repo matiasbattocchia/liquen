@@ -5,8 +5,9 @@
  * together — any of them dying takes the whole connection down and all come back
  * together. Half-alive (inbound flowing, outbound silently dead) is not a representable
  * state. The bridge starts first, so a door that waits for the ingest finds the bridge
- * answering too; what it posts before the ingest opens waits in its outbox. SIGTERM stops
- * every part the way main stops: no new work, drain what is in flight, exit.
+ * answering too; what it posts before the ingest opens, the edge holds until it does
+ * (edge.ts). SIGTERM stops every part the way main stops: no new work, drain what is in
+ * flight, exit.
  *
  * The body runs under `entry` (§9): a boot that cannot go on is a REFUSAL — a port already
  * held, a config the file got wrong — and the person reading the supervisor's lines is owed

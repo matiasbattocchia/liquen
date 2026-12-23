@@ -14,7 +14,7 @@ import { declareConnection } from "../roster.ts";
 import { openStore } from "../store/mod.ts";
 import type { Json } from "../types.ts";
 import { ingestUp } from "./serve.ts";
-import { socketOf } from "../edge.ts";
+import { edgeUp, socketOf } from "../edge.ts";
 import { reconciled } from "../reload.ts";
 
 /** Declare the service — `decided` is what the door earned — poke the running org, and
@@ -118,16 +118,8 @@ export async function waitIngest(
  *  is a consent spent on nothing. */
 export async function requireEdge(root: string, waitMs: number = INGEST_WAIT_MS): Promise<void> {
   const { port } = (await readConfig(root)).edge;
-  const up = async () => {
-    try {
-      (await Deno.connect({ hostname: "127.0.0.1", port })).close();
-      return true;
-    } catch {
-      return false;
-    }
-  };
   await awaited(
-    up,
+    () => edgeUp(port),
     `nothing is listening on :${port} — the edge is where the sign-in comes back ` +
       `(edge.port), and \`liquen start\` runs it. Start the org, then this door.`,
     `:${port}`,

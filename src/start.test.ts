@@ -6,6 +6,7 @@ import {
   type Kept,
   pause,
   plan,
+  raise,
   roster,
   specOf,
   startOnly,
@@ -81,6 +82,44 @@ Deno.test("roster: a declared connection with no run.ts is a boot error", () => 
   } finally {
     Deno.removeSync(tmp, { recursive: true });
   }
+});
+
+Deno.test("raise: the connections start once the edge is up, or is not coming, or is too late", async () => {
+  const proc = (name: string) => ({ name, argv: [name] });
+  const all = ["main", "slack", "acme", "edge", "tunnel"].map(proc);
+  const launched: string[] = [];
+  const launch = (p: { name: string }) => void launched.push(p.name);
+  const start = async (
+    procs: typeof all,
+    edge: { up: () => Promise<boolean>; over: () => boolean },
+    waitMs?: number,
+  ) => {
+    launched.length = 0;
+    return await raise(procs, launch, edge, waitMs);
+  };
+  const never = () => Promise.resolve(false);
+
+  // asked until it is up, with only the standing ones launched meanwhile
+  let asks = 0;
+  const seen: string[][] = [];
+  const up = () => {
+    seen.push([...launched]);
+    return Promise.resolve(++asks === 3);
+  };
+  assertEquals(await start(all, { up, over: () => false }), false);
+  assertEquals(seen, Array(3).fill(["main", "edge", "tunnel"]));
+  assertEquals(launched, ["main", "edge", "tunnel", "slack", "acme"]);
+
+  // an edge that refused is not waited for, and one that never comes keeps nothing down
+  assertEquals(await start(all, { up: never, over: () => true }, 60_000), false);
+  assertEquals(launched, ["main", "edge", "tunnel", "slack", "acme"]);
+  assertEquals(await start(all, { up: never, over: () => false }, 100), true);
+  assertEquals(launched, ["main", "edge", "tunnel", "slack", "acme"]);
+
+  // with no edge among them it stands already, and nobody asks
+  const unasked = () => Promise.reject(new Error("asked"));
+  assertEquals(await start([proc("slack")], { up: unasked, over: () => false }), false);
+  assertEquals(launched, ["slack"]);
 });
 
 /** An org's catalog: the starter's, with `connections` and `edge` as given. */

@@ -108,10 +108,13 @@ has, shipped or a folder under `connectors/`: any other name is a 404 the edge's
 names, and a socket under such a name in a leg's folder, or a link there in place of a
 socket, is removed as it appears and said. Those two folders are the edge's alone to
 forward into: nothing else is served there, and a socket the org keeps for itself lives
-beside them in `data/run`. A listener on a TCP port of its own is not behind the edge. An org's own sign-in door is `serveDoor` over a handler that
-answers `/start` and `/callback` by suffix, wrapped in `oneShot` so the door returns when
-the first callback lands; `doorAddress` reads the start link off the registered callback
-and says whether it is this machine's browser (`openBrowser`) or a link to send.
+beside them in `data/run`. A listener on a TCP port of its own is not behind the edge. A
+delivery that arrives while the connection is starting is held until its ingest listens,
+for a few seconds, and past them answered 503. An org's own sign-in door is `serveDoor`
+over a handler that answers `/start` and `/callback` by suffix, wrapped in `oneShot` so
+the door returns when the first callback lands; `doorAddress` reads the start link off the
+registered callback and says whether it is this machine's browser (`openBrowser`) or a
+link to send.
 
 A shipped service's sign-in is main's (`src/connect/signin.ts`), whoever asks for it: the
 `connect` tool, or a CLI door over main's socket (`signInHere`, door.ts). Each sign-in is a

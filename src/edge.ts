@@ -22,12 +22,18 @@
  * whole address, so a connector declares nothing to be reachable, and two orgs on one
  * machine never meet. The edge forwards each path to the socket the grammar names — an
  * ingest is a server rooted at `/`, so it is handed the path UNDER `/<service>/ingest`; a
- * door matches by suffix, so it is handed the path as it came. Nothing answering on an
- * ingest's socket is a 502 that names it, a service whose process is down; nothing at a
- * door is a 410 that tells the person no sign-in is open, since a door stands only while
- * one is; and a path outside the grammar is a 404. One more head stands beside the
- * grammar: `/artifacts/…`, what agents publish, goes to `data/run/artifacts.sock`, which
- * main serves, with the path as it came (`artifactsSocket`).
+ * door matches by suffix, so it is handed the path as it came. Nothing at a door is a 410
+ * that tells the person no sign-in is open, since a door stands only while one is; and a
+ * path outside the grammar is a 404. One more head stands beside the grammar:
+ * `/artifacts/…`, what agents publish, goes to `data/run/artifacts.sock`, which main
+ * serves, with the path as it came (`artifactsSocket`).
+ *
+ * An ingest whose process is starting is about to listen, and what a service pushes
+ * meanwhile may be sent only once. So the edge HOLDS a delivery for a connection the org
+ * runs, until the socket answers or `HOLD_MS` passes; past it the answer is a 503 with a
+ * `Retry-After`, which asks the service to send it again. The socket is dialed before the
+ * delivery goes, so a held one is forwarded once. A service the org runs no process for
+ * has nothing to wait for: a 502 that names the socket, at once.
  *
  * The edge forwards into the two leg folders and to the artifacts alone, so no path reaches
  * the org's own sockets beside them in `data/run` — main's, the run's, which answer
@@ -46,10 +52,11 @@
  * its own tunnel.
  */
 
-import { findRoot, type OrgConfig, orgFlag, SERVICE_NAME } from "./config.ts";
+import { enabledIn, findRoot, type OrgConfig, orgFlag, SERVICE_NAME } from "./config.ts";
 import { readConfig } from "./org.ts";
 import { entry } from "./entry.ts";
-import { connectorsOf } from "./connect/shipped.ts";
+import { connectorsOf, RUNNING, SHIPPED } from "./connect/shipped.ts";
+import { socketUp } from "./connect/serve.ts";
 import { runDir } from "./run.ts";
 
 /** This machine's edge, as a dialer on this host reaches it. */
@@ -137,11 +144,70 @@ export const SIGN_IN_CLOSED = "No sign-in is open here. If you just signed in, i
 export type Say = (line: string) => void;
 const toLog: Say = (line) => console.error(line);
 
-/** The forwarder over the org's sockets. */
-export function createEdge(root: string, say: Say = toLog): (req: Request) => Promise<Response> {
+/** Whether this machine's edge takes connections. */
+export async function edgeUp(port: number): Promise<boolean> {
+  try {
+    (await Deno.connect({ hostname: "127.0.0.1", port })).close();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** How long a delivery is held for an ingest that is starting: past what a connection takes
+ *  to boot, and under what a dialer waits for an answer (`REACH_TIMEOUT_MS` here). */
+const HOLD_MS = 8_000;
+const HOLD_POLL_MS = 100;
+/** When a delivery the hold ran out on is worth sending again, in seconds. */
+const RETRY_AFTER_S = 10;
+
+/** Whether the org runs a process for the service, as its store says now: a connection
+ *  declared and enabled, and not a shipped one that only grants a credential. */
+export async function runs(root: string, service: string): Promise<boolean> {
+  return enabledIn(await readConfig(root), service) &&
+    (RUNNING.includes(service) || !SHIPPED.includes(service));
+}
+
+/** Wait for an ingest's socket to answer: `up` when it does, `late` when `ms` passes first,
+ *  `none` as soon as `expected` says no process is coming. The store is asked beside the
+ *  wait, so one that is slow or down neither stretches it nor ends it. */
+async function awaitSocket(
+  path: string,
+  expected: () => Promise<boolean>,
+  ms: number,
+): Promise<"up" | "late" | "none"> {
+  if (await socketUp(path)) return "up";
+  const by = Date.now() + ms;
+  let coming = true;
+  expected().then((yes) => coming = yes, () => {});
+  while (coming && Date.now() < by) {
+    await new Promise((r) => setTimeout(r, HOLD_POLL_MS));
+    if (await socketUp(path)) return "up";
+  }
+  return coming ? "late" : "none";
+}
+
+/** The forwarder over the org's sockets. `expected` says whether a service has a process
+ *  to wait for, and `holdMs` how long. */
+export function createEdge(
+  root: string,
+  say: Say = toLog,
+  { expected = (service: string) => runs(root, service), holdMs = HOLD_MS } = {},
+): (req: Request) => Promise<Response> {
   // the names refused so far, each said once: a path anyone may send is no reason to fill
   // the log, and the count of them is bounded the same way
   const refused = new Set<string>();
+  // one read of the store at a time for each service, however many deliveries wait on it,
+  // since anyone may send one
+  const asking = new Map<string, Promise<boolean>>();
+  const coming = (service: string): Promise<boolean> => {
+    let ask = asking.get(service);
+    if (!ask) {
+      ask = expected(service).finally(() => asking.delete(service));
+      asking.set(service, ask);
+    }
+    return ask;
+  };
   const clients = new Map<string, Deno.HttpClient>();
   const clientFor = (path: string): Deno.HttpClient => {
     let c = clients.get(path);
@@ -172,6 +238,19 @@ export function createEdge(root: string, say: Say = toLog): (req: Request) => Pr
     // the body is read whole: a delivery is a document, and a stream would tie the
     // answer's fate to a connection the service never sees
     const body = req.method === "GET" || req.method === "HEAD" ? null : await req.arrayBuffer();
+    // the path under the org, not the machine's: an answer reaches the internet
+    const where = sock.slice(root.length + 1);
+    if (at?.leg === "ingest") {
+      const socket = await awaitSocket(sock, () => coming(at.service), holdMs);
+      if (socket !== "up") {
+        const res = text(
+          socket === "late" ? 503 : 502,
+          `${at.service}'s ingest is not listening (${where})`,
+        );
+        if (socket === "late") res.headers.set("retry-after", String(RETRY_AFTER_S));
+        return res;
+      }
+    }
     let res: Response;
     try {
       res = await fetch(`http://localhost${rest}${url.search}`, {
@@ -185,12 +264,10 @@ export function createEdge(root: string, say: Say = toLog): (req: Request) => Pr
       // a sign-in door stands only while one of its sign-ins is open: a reload of the page
       // that finished one, or a stale link, meets it closed, and the person reads why
       if (at?.leg === "oauth") return text(410, SIGN_IN_CLOSED);
-      // the path under the org, not the machine's: this answer reaches the internet
-      const where = sock.slice(root.length + 1);
       return text(
         502,
         at
-          ? `${at.service}'s ${at.leg} is not listening (${where})`
+          ? `${at.service}'s ingest took the request and did not answer (${where})`
           : `artifacts are not served (${where})`,
       );
     }
