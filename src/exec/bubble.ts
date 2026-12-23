@@ -16,7 +16,7 @@
  *                           key and nonces), storage/, the peers' folders, the org's .env,
  *                           the user's home and every PATH folder outside the system, and
  *                           of a package checkout all but what its tools run on (src/,
- *                           deno.json, deno.lock)
+ *                           deno.json, lock.json)
  * A key file that a folder the view shows holds — the vault's (`deployment.vaultKey`), the
  * org's .env under a stand that holds the org's folder — is laid over with an unreadable
  * file when it is there, and only then: a cover is made, never a file. A cover holds while
@@ -120,7 +120,7 @@ const TOOL_HOMES = [
 /** What the shims run on in a package checkout: its code and the config and lock that
  *  resolve its imports. The rest of the checkout, its .env and .git among it, is out of
  *  view. */
-const CHECKOUT = ["src", "deno.json", "deno.lock"];
+const CHECKOUT = ["src", "deno.json", "lock.json"];
 /** The holder: it says `ready` once the namespaces exist, then holds them open. */
 const HOLDER = ["/bin/sh", "-c", "echo ready && exec sleep infinity"];
 /** How long a holder is given to say `ready`. */

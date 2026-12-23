@@ -43,10 +43,15 @@
     "**/*.md"
   ],
   "nodeModulesDir": "auto",
+  "lock": {
+    "path": "lock.json",
+    "frozen": true
+  },
   "tasks": {
     "check": "deno fmt --check && deno lint && deno check src && deno task seed --check && deno task audit",
     "audit": "deno run -A --no-lock npm:eslint@9.39.5 --config audit/eslint.config.mjs src",
     "seed": "deno run -A audit/seed.ts",
+    "deps": "deno run -A --no-lock audit/deps.ts",
     "fix": "deno fmt && deno lint",
     "test": "deno test -A",
     "smoke": "deno test -A --env-file=.env src/transport/",
@@ -79,20 +84,21 @@
     "connect:microsoft": "deno run -A --env-file=.env src/connect/microsoft/connect.ts"
   },
   "fmt": {
-    "lineWidth": 100
+    "lineWidth": 100,
+    "exclude": ["lock.json"]
   },
   "imports": {
-    "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@^0.112.0",
+    "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@0.112.3",
     "@google/genai": "npm:@google/genai@2.22.0",
-    "@mtcute/deno": "jsr:@mtcute/deno@^0.32.8",
-    "@slack/types": "npm:@slack/types@^2",
-    "@slack/web-api": "npm:@slack/web-api@^7",
-    "@std/assert": "jsr:@std/assert@^1",
-    "@std/encoding": "jsr:@std/encoding@^1",
-    "@std/jsonc": "jsr:@std/jsonc@^1",
-    "@std/streams": "jsr:@std/streams@^1",
-    "@std/yaml": "jsr:@std/yaml@^1",
-    "postgres": "npm:postgres@^3.4.9",
-    "qrcode-terminal": "npm:qrcode-terminal@^0.12"
+    "@mtcute/deno": "jsr:@mtcute/deno@0.32.8",
+    "@slack/types": "npm:@slack/types@2.22.0",
+    "@slack/web-api": "npm:@slack/web-api@7.19.0",
+    "@std/assert": "jsr:@std/assert@1.0.12",
+    "@std/encoding": "jsr:@std/encoding@1.0.11",
+    "@std/jsonc": "jsr:@std/jsonc@1.0.2",
+    "@std/streams": "jsr:@std/streams@1.1.0",
+    "@std/yaml": "jsr:@std/yaml@1.3.0",
+    "postgres": "npm:postgres@3.4.9",
+    "qrcode-terminal": "npm:qrcode-terminal@0.12.0"
   }
 }

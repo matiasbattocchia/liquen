@@ -949,7 +949,7 @@ Deno.test({
   fn: () =>
     withBubble(async ({ run }) => {
       const pkg = new URL("../../", import.meta.url).pathname.replace(/\/$/, "");
-      assertEquals(await run(`ls -A ${pkg}`), "deno.json\ndeno.lock\nsrc");
+      assertEquals(await run(`ls -A ${pkg}`), "deno.json\nlock.json\nsrc");
       assertEquals(await run(`test -e ${pkg}/src/exec/bubble.ts && echo there`), "there");
       // and the shims run on it
       assertEquals(await run("echo hola > x.txt && aread x.txt"), "hola");
