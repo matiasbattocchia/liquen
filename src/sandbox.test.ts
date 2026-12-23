@@ -239,7 +239,8 @@ Deno.test({
       const theirs = (await run("a2", 'echo "$HTTPS_PROXY"')).match(/^http:\/\/a2:(\w{32})@/)![1];
       assert((await Deno.readTextFile(`${dir}/log/proxy.json`)).includes(theirs));
       // on a network of its own, the shell reaches a server of its own on its loopback
-      // without the proxy, which dials this machine's
+      // without the proxy, which dials this machine's. The server it kills is waited for: a
+      // call that ends before its job has gone says it left it running
       if (findPasta()) {
         assertEquals(await run("a1", 'echo "$NO_PROXY $no_proxy"'), `${LOCAL} ${LOCAL}`);
         assertEquals(
@@ -249,7 +250,7 @@ Deno.test({
               '() => new Response("mine"))\' >/dev/null 2>&1 & ' +
               "for i in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:8765/ && break; " +
               "sleep 0.1; done; curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/; " +
-              "kill %1",
+              "kill %1; wait %1 2>/dev/null || true",
           ),
           "200",
         );
