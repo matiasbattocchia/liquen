@@ -24,6 +24,7 @@ import { MIND } from "../../session.ts";
 import { STORAGE_SCHEME } from "../storage.ts";
 import { UNPREFIX } from "../connections.ts";
 import { DROP_THREAD, MAIL_GROUPS, MAIL_MAILBOXES, MAIL_THREADS } from "../events.ts";
+import { GITHUB_RAISE } from "../credentials.ts";
 import type { Db, Sql } from "./sql.ts";
 
 /** A text column: byte-ordered. */
@@ -727,7 +728,7 @@ END $d$;
 
 /** The version the DDL creates. A store found below it is raised in place, once, by the
  *  steps between; a store above it was made by a newer liquen, and this one refuses it. */
-export const VERSION = 9;
+export const VERSION = 10;
 
 /** `RAISE[v]` takes a store from version `v` to `v + 1`: the ALTERs the DDL's `IF NOT
  *  EXISTS` cannot express, run before the DDL so the views it replaces find their columns.
@@ -784,6 +785,16 @@ const RAISE: Record<number, (tx: Db) => Promise<void>> = {
         ALTER TABLE ${table} ADD CONSTRAINT ${table}_agent_id_fkey
           FOREIGN KEY (agent_id) REFERENCES agents (agent_id) ON DELETE CASCADE;`);
     }
+  },
+  // v10 — a GitHub grant spends on github.com too, where git's smart HTTP is (§9): its rows
+  // are raised to the hosts `GITHUB_RAISE` names
+  9: async (tx) => {
+    await tx.unsafe(
+      `UPDATE credentials SET extra = jsonb_set(extra, '{hosts}', $1::jsonb)
+        WHERE key LIKE 'github:%' AND key NOT LIKE 'github:app:%'
+          AND extra ->> 'env' = 'GH_TOKEN' AND extra -> 'hosts' = $2::jsonb`,
+      [JSON.stringify(GITHUB_RAISE.to), JSON.stringify(GITHUB_RAISE.from)],
+    );
   },
 };
 

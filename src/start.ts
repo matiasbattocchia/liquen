@@ -41,7 +41,10 @@
  * store between a boot and a reload; the outer layer (docker restart, systemd, the terminal) supervises `liquen start` itself.
  * SIGTERM fans out to the children, waits `STOP_TIMEOUT_MS`, then SIGKILLs. Main is asked
  * with SIGINT then, the signal that ends what the agents' commands left running; a reload
- * restarts it with SIGTERM, which leaves that running for the next main to adopt (§9).
+ * restarts it with SIGTERM, which leaves that running for the next main to adopt (§9). A
+ * main killed by that grace never reaches its own close, so once every process is down a
+ * stop ends the bubbles the org's records still name (exec/bubble.ts), and a restart
+ * leaves them.
  *
  * Every line a child writes arrives stamped — `YYYY-MM-DD HH:MM:SS [name] …` in the file,
  * the time alone on a terminal — so attribution is the harness's property, not a
@@ -82,6 +85,7 @@ import { serveSocket } from "./connect/serve.ts";
 import { openRunLog, RUN_LOG, type RunLog, sayConsole } from "./runlog.ts";
 import { runDir } from "./run.ts";
 import { running } from "./package.ts";
+import { endBubbles } from "./exec/bubble.ts";
 
 export const USAGE = `usage: liquen start [-D | --detach] [--dir <org>]
 
@@ -631,6 +635,12 @@ if (import.meta.main) {
     await finished;
     await asked.shutdown();
     if (restarting) lines.say(SUPERVISOR, "down for a restart");
+    // a stop ends the agents' bubbles: main ends them at its close, and these are the ones
+    // a main killed before it got there left
+    else if (halting) {
+      const ended = await endBubbles(dir);
+      if (ended) lines.say(SUPERVISOR, `ended ${ended} bubble(s) main left`);
+    }
     // every process is down and none was asked to be — each one refused
     if (!halting) {
       const refused = [...kept].filter(([, k]) => k.refused).map(([name]) => name);

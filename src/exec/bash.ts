@@ -138,7 +138,9 @@ export const JOB_PROBE_MS = 2_000;
  *  takes the rest of the burst with it. */
 const WATCH_SETTLE_MS = 50;
 
-function userSpaceEnv(binPath?: string): Record<string, string> {
+/** What every spawn is issued before `env`: the allowlist, and PATH, whose inherited half is
+ *  `bubblePath` in a bubble, the folders of it in view. */
+function userSpaceEnv(binPath?: string, bubblePath?: string): Record<string, string> {
   const env: Record<string, string> = { TERM: "dumb" };
   for (const name of ENV_ALLOWLIST) {
     const v = Deno.env.get(name);
@@ -147,7 +149,7 @@ function userSpaceEnv(binPath?: string): Record<string, string> {
   // the shims exec `deno` by name: the one that runs the harness is on the path, wherever
   // it was installed, ahead of whatever the box has
   const runtime = Deno.execPath().replace(/\/[^/]+$/, "");
-  const inherited = Deno.env.get("PATH") ?? "";
+  const inherited = bubblePath ?? Deno.env.get("PATH") ?? "";
   env.PATH = [binPath, runtime, inherited].filter(Boolean).join(":");
   return env;
 }
@@ -468,7 +470,10 @@ export function bashTool(opts: BashOptions): ExecTool {
       const { command } = call;
       const waitMs = call.wait !== undefined ? call.wait * 1000 : waitMsDefault;
       const wake = wakeOf(call.wake);
-      const env = { ...userSpaceEnv(opts.binPath), ...(await opts.env?.()) };
+      const env = {
+        ...userSpaceEnv(opts.binPath, opts.bubble?.path(state.cwd)),
+        ...(await opts.env?.()),
+      };
       if (opts.user) {
         // the identity trio follows the uid, not the harness process
         Object.assign(env, { HOME: opts.user.home, USER: opts.user.name, LOGNAME: opts.user.name });
@@ -928,13 +933,15 @@ export function denoDir(): Promise<string> {
 
 /** The harness's own tools, on disk where a shell can exec them: `aread`/`awrite`/`aedit`
  *  under `<dir>/system/bin`, each a shim running `bin/afs.ts` by the URL this package
- *  resolves it at, and `fetch` running `bin/fetch.ts` the same way. Laid on every boot —
- *  the shims are the package's, not the org's, and a package upgrade must reach them.
+ *  resolves it at, and `fetch` running `bin/fetch.ts` the same way; and `liquen-sign` under
+ *  `<dir>/system/libexec`, running `bin/sign.ts`, which git runs to sign a commit and
+ *  nothing puts on PATH. Laid on every boot — the shims are the package's, not the org's,
+ *  and a package upgrade must reach them.
  *
- *  `aread` reads a `storage://` uri through the agent's door: `$HOME/door.sock` in a
- *  bubble or a container, whose HOME is the agent's folder; else beside the agent's own
- *  `bin/` on its PATH, wherever the shell stands. The shim names that one socket to Deno
- *  and no other (`DOOR_FINDER`).
+ *  `aread` reads a `storage://` uri through the agent's door, and `liquen-sign` asks it for
+ *  a signature: `$HOME/door.sock` in a bubble or a container, whose HOME is the agent's
+ *  folder; else beside the agent's own `bin/` on its PATH, wherever the shell stands. The
+ *  shim names that one socket to Deno and no other (`DOOR_FINDER`).
  *
  *  A shim runs as the agent's uid, which has no module cache of its own and no way to fill
  *  one (the egress proxy does not front the registry, §9), so it reads THIS process's cache
@@ -961,11 +968,17 @@ if [ -z "$door" ]; then
   IFS=$ifs; set +f
 fi`;
 
+/** The program git signs with in an agent's shell (`gpg.ssh.program`, sandbox.ts): a shim
+ *  laid beside `system/bin`, not on PATH, since git alone runs it. */
+export const signerAt = (dir: string): string => `${dir}/system/libexec/liquen-sign`;
+
 async function layShims(dir: string): Promise<string> {
   const bin = `${dir}/system/bin`;
   await Deno.mkdir(bin, { recursive: true });
+  await Deno.mkdir(`${dir}/system/libexec`, { recursive: true });
   const afs = import.meta.resolve("../bin/afs.ts");
   const http = import.meta.resolve("../bin/fetch.ts");
+  const signer = import.meta.resolve("../bin/sign.ts");
   const warmed = (url: string) =>
     new Deno.Command("deno", { args: ["cache", url], stdout: "null", stderr: "piped" }).output()
       .then((o) => {
@@ -975,9 +988,8 @@ async function layShims(dir: string): Promise<string> {
           );
         }
       });
-  const [cache] = await Promise.all([denoDir(), warmed(afs), warmed(http)]);
-  const shim = async (name: string, line: string) => {
-    const path = `${bin}/${name}`;
+  const [cache] = await Promise.all([denoDir(), warmed(afs), warmed(http), warmed(signer)]);
+  const shim = async (name: string, line: string, path = `${bin}/${name}`) => {
     await Deno.writeTextFile(path, `#!/bin/sh\n${line}\n`);
     await Deno.chmod(path, 0o755);
   };
@@ -996,6 +1008,15 @@ async function layShims(dir: string): Promise<string> {
   await shim(
     "fetch",
     `exec env DENO_DIR='${cache}' deno run --cached-only --allow-net --allow-env --allow-read --allow-write '${http}' "$@"`,
+  );
+  await shim(
+    "liquen-sign",
+    `${DOOR_FINDER}\n` +
+      `if [ -n "$door" ]; then\n` +
+      `  exec ${run} --allow-net="unix:$door" '${signer}' --door "$door" "$@"\n` +
+      `fi\n` +
+      `exec ${run} '${signer}' "$@"`,
+    signerAt(dir),
   );
   return bin;
 }
@@ -1050,7 +1071,8 @@ export function shippedAt(dir: string): BinDir {
  *    `<dir>/shared/bin`          what the org installs for all its agents (`gws`).
  *    `<dir>/agents/<id>/bin`  what THIS agent installed for itself — its own folder, so a
  *                             binary it fetched is as private as its notes.
- *    the process's own PATH   inherited verbatim: the system underneath.
+ *    the process's own PATH   the system underneath: inherited verbatim, and in a bubble
+ *                             the folders of it the bubble shows.
  *  `env` (optional) is issued into every spawn — the egress proxy's handoff vars (§9).
  *  `openBubble` (optional) opens the agent's bubble on this ground: every spawn runs
  *  inside it.
@@ -1087,7 +1109,7 @@ export async function installExecGround(
   await sweepLogs(`${workspace}/.out`);
   const host = localHost();
   const command: Ground = async (argv, cwd) => {
-    const issued = { ...userSpaceEnv(binPath), ...(await env?.()) };
+    const issued = { ...userSpaceEnv(binPath, bubble?.path(cwd)), ...(await env?.()) };
     if (user) Object.assign(issued, { HOME: user.home, USER: user.name, LOGNAME: user.name });
     if (bubble) Object.assign(issued, { HOME: workspace, TMPDIR: "/tmp" });
     return {

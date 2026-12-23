@@ -179,6 +179,8 @@ export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export const PRESENCE_LEVELS: readonly PresenceLevel[] = ["off", "waiting", "tools"];
 /** The model providers a transport exists for (transport/mod.ts); `provider: null` ⇒ the first. */
 export const PROVIDERS = ["anthropic", "google"] as const;
+/** The networks a bubble may be on (`deployment.network`). */
+export const NETWORKS = ["own", "host"] as const;
 export type ProviderName = (typeof PROVIDERS)[number];
 export const ACTIONS: readonly PolicyAction[] = ["allow", "ask", "deny"];
 
@@ -203,6 +205,7 @@ export interface AgentDefaults {
   warmHours: number; // the mind's cache (§5): kept warm this long after its last call
   presence: PresenceLevel; // what a surface hears of the mind at work (§9)
   mind: boolean; // false ⇒ no session runs (§4): a member with no agent, or an agent paused
+  sign: boolean; // its git commits signed by a key of its own the vault holds (§9)
 }
 
 /** The decision model (§2), the `decision` section. */
@@ -254,6 +257,7 @@ export interface OrgConfig {
     vaultKey: string | null; // null ⇒ the vault in plaintext; a Cloud KMS key's name or a key file ⇒ sealed
     sandbox: string | null; // null ⇒ shells on this machine; "bwrap" ⇒ in bubbles; a URL ⇒ that gateway's
     mounts: string[]; // more of this machine a bubble shows, read-only unless `:rw`
+    network: "own" | "host"; // a bubble's network: its own through pasta, or this machine's
     sandboxSleepMinutes: number; // a gateway sandbox's life after its last bash call
   };
   shared: {
@@ -422,8 +426,8 @@ const DEPLOYMENT: Entry[] = [
     value: null,
     doc: 'where the agents\' shells run: null ⇒ this machine, as you; "bwrap" ⇒ this ' +
       "machine, each agent in a bubble of its own (bubblewrap, the recommended way on " +
-      "Linux) that sees its own folder, the shared floor and the system, and reaches the " +
-      "network as this machine does; the URL of a Cloudflare sandbox gateway " +
+      "Linux) that sees its own folder, the shared floor and the system, on the network " +
+      "deployment.network names; the URL of a Cloudflare sandbox gateway " +
       "(sandbox/cloudflare in the package) ⇒ one sandbox per agent there, its bearer token " +
       "read from SANDBOX_API_KEY; needs docs: database, since the sandbox cannot reach files " +
       "on this machine",
@@ -431,13 +435,32 @@ const DEPLOYMENT: Entry[] = [
   {
     key: "mounts",
     value: [],
-    doc: 'more of this machine a bubble (sandbox "bwrap") shows, each an absolute path or ' +
-      'one under ~/, read-only unless it ends in ":rw" ("~/code/repo:rw"): a tool installed ' +
-      "in your home shows only its PATH folder, so one that runs on files beside it needs " +
-      'its own: mise ("~/.local/share/mise"), nvm ("~/.nvm"), uv ("~/.local/share/uv"). A ' +
-      "shim finds its tool from HOME, which in a bubble is the agent's folder, so the tools " +
-      "need their own folders on PATH (mise activate does that). Every agent sees what is " +
-      "named; none may hold the org's folder or lie in it",
+    doc: 'more of this machine for a bubble (sandbox "bwrap") to show, each an absolute path ' +
+      'or one under ~/, read-only unless it ends in ":rw" ("~/code/repo:rw"). Of your PATH a ' +
+      "bubble shows the system's folders alone (/usr, /opt), and the deno that runs liquen: " +
+      'tools and logins are added here. A tool, by its PATH folder ("~/.local/bin") or, when ' +
+      'it runs on files beside it, by its whole folder ("~/.local/share/mise" for what mise ' +
+      "installs; its shims also need mise itself and ~/.config/mise). The boot names the PATH " +
+      "folders left out, each as the entry that shows it. A login, by the folder its CLI " +
+      'keeps it in ("~/.config/gh"): one under ~/ is also at that place in each agent\'s ' +
+      "HOME, its own folder, where the CLI looks, unless the agent has one of its own there. " +
+      "A login in the system's keyring, gh's by default, is not in its folder (`gh auth login " +
+      "--insecure-storage` keeps it there), and a CLI that renews its login on disk needs " +
+      '":rw". Name one tool\'s folder rather than all of ~/.config, which holds every login ' +
+      "kept there: every agent can read what is named here, including while it handles " +
+      "messages from outside. No entry may hold the org's folder or lie in it",
+  },
+  {
+    key: "network",
+    value: "own",
+    doc: 'the network a bubble (sandbox "bwrap") is on: "own" ⇒ one of its own, made by ' +
+      "pasta (install the passt package), which reaches the internet and the other machines " +
+      "of your network, and no service of this machine (a database, a dev server, another " +
+      'org), directly or through the egress proxy; "host" ⇒ this machine\'s own, so the ' +
+      "agents reach those services as you do. Without pasta every bubble is on this " +
+      'machine\'s network, as with "host", until passt is installed and the org restarted: ' +
+      "the boot and `liquen status` say so. A harness running as root gives its agents " +
+      "users, not bubbles, and a gateway's sandboxes are its own: neither reads it",
   },
   {
     key: "sandboxSleepMinutes",
@@ -651,6 +674,16 @@ const AGENT: Entry[] = [
     doc: "whether a session runs for the agent; false PAUSES it — its rows still land in " +
       "the log and are owed when it comes back. Here, false pauses every agent that does " +
       "not say otherwise: the org's doors stay up, its minds do not",
+  },
+  {
+    key: "sign",
+    value: false,
+    doc: "the git commits the agent makes in its shells are signed (ssh) with a key of its " +
+      "own, made when this turns on and kept in the vault, which its shell never holds; a " +
+      "tag is signed when the agent asks (git tag -s). `liquen status` prints the key's " +
+      "public half: register it as a signing key on the account the agent pushes as, since " +
+      "until then a host marks the commits Unverified, which is why this is off by default. " +
+      "Shells on this machine only",
   },
 ];
 
@@ -1415,6 +1448,12 @@ function validateDeployment(where: OrgConfig["deployment"], path: string): void 
   }
   const mounts = checkMounts(where.mounts);
   if (mounts) throw new Error(`${path}: deployment.mounts ${mounts}`);
+  const network = checkNetwork(where.network);
+  if (network) {
+    throw new Error(
+      `${path}: deployment.network ${network} (got ${JSON.stringify(where.network)})`,
+    );
+  }
   const vaultKey = checkVaultKey(where.vaultKey);
   if (vaultKey) {
     throw new Error(
@@ -1515,6 +1554,11 @@ export function checkSandbox(v: unknown, docs: unknown): string | null {
     : 'needs deployment.docs: "database" — a sandbox cannot reach files here';
 }
 
+/** What `deployment.network` may hold: `own` or `host`. A complaint, or null when fine. */
+export function checkNetwork(v: unknown): string | null {
+  return NETWORKS.includes(v as typeof NETWORKS[number]) ? null : 'must be "own" or "host"';
+}
+
 /** What `deployment.mounts` may hold: absolute paths, or paths under `~/`, each perhaps ending
  *  in `:rw`. A complaint, or null when fine. Whether one touches the org's folder is the
  *  bubble's to say. */
@@ -1581,6 +1625,9 @@ function validateAgent(a: Partial<AgentDefaults>, path: string): void {
   }
   if (a.mind !== undefined && typeof a.mind !== "boolean") {
     throw new Error(`${path}: mind must be true or false`);
+  }
+  if (a.sign !== undefined && typeof a.sign !== "boolean") {
+    throw new Error(`${path}: sign must be true or false`);
   }
   if (a.tools != null) {
     const ok = Array.isArray(a.tools) &&

@@ -55,6 +55,7 @@ import {
 } from "./runner.ts";
 import type { Log, UsageRow } from "./store/log.ts";
 import { databaseOf, storeAt } from "./store/mod.ts";
+import { isKmsKey, keyPath } from "./store/seal.ts";
 import { type Clock, tick } from "./tick.ts";
 import { retain, retainedLine, RETENTION_EVERY_MS } from "./retention.ts";
 import { reportSends, resumeUnended, shellUpdate, updateDraft } from "./late.ts";
@@ -62,7 +63,7 @@ import { enroll, route } from "./route.ts";
 import type { ConnectionRow } from "./store/connections.ts";
 import type { AgentRow } from "./store/agents.ts";
 import { bringSystemDocs, type Brought, seedAgent, seedOrg } from "./store/seed.ts";
-import { packageManifest } from "./package.ts";
+import { VERSION } from "./package.ts";
 import {
   checkProvider,
   leaveOwed,
@@ -100,7 +101,7 @@ import { collect } from "./store/storage.ts";
 import type { Cause, Delta, Event, EventId, PresenceLevel } from "./types.ts";
 import { checkToolDocs } from "./tooldoc.ts";
 import { type BashInput, bashShape } from "./exec/bash.ts";
-import { partialToolHomes } from "./exec/bubble.ts";
+import { degradedNetwork, pathNotice, shownFolder } from "./exec/bubble.ts";
 import { DOC_TOOLS } from "./exec/docs.ts";
 import {
   DEFAULT_BACKLOG_HOURS,
@@ -146,6 +147,7 @@ import { artifactsSocket } from "./edge.ts";
 import { bridgeSend } from "./connect/whatsapp/dispatch.ts";
 import { serveSocket } from "./connect/serve.ts";
 import { classifyFloors, ensureUser, requireTools, sealSystem } from "./users.ts";
+import { createSecrets } from "./secrets.ts";
 
 /** How many rows of a session's room the turn's line reads back at a time: a turn is a
  *  few rows per step, and the walk pages further when one runs longer. */
@@ -296,8 +298,7 @@ export async function start(
   await seedOrg(docs.bed);
   const brought = await bringSystemDocs(docs.bed, log);
   sayBrought(brought);
-  const release = (await packageManifest()).version;
-  if (release) await log.setManifest({ release });
+  await log.setManifest({ release: VERSION });
   // the sign-ins main can hold, one flow per service: what the `connect` tool offers
   const flows: Record<string, SignInFlow> = {
     google: googleSignIn,
@@ -371,10 +372,29 @@ export async function start(
   const transportOf = transports({ anthropic: config.apiKey, keyOf: vaultKeys(creds) });
   const transportFor = (agentId: string): ModelTransport =>
     overrides.transport ?? transportOf(providerOf(providerFor(agentId)), agentId);
+  // the secrets service (§9, secrets.ts): what the root side does with a secret the vault
+  // holds for an agent, asked for by name through the agent's door. It signs, for an agent
+  // whose `sign` is on, with a key of its own, made when signing turns on so its public half
+  // can be registered before the agent's first commit. A key that cannot be made now (a
+  // closed vault) is said, and made at the next ask
+  const secrets = createSecrets({
+    creds,
+    signs: (agentId) => !inCode.has(agentId) && settingsOf(org, agentId).sign,
+  });
+  const signingKey = (agentId: string) =>
+    secrets.signingKey(agentId).catch((err) => {
+      console.error(
+        `[sign] ${agentId}: no signing key yet: ${err instanceof Error ? err.message : err}`,
+      );
+      return null;
+    });
   // the exec plane (§9): one provider owns the proxy, the grounds and the shells; main
   // holds only the provider, and every session's exec, ambient and files come from it —
   // this machine's, bare or in bubbles, or the sandbox gateway's the catalog names
   const bubble = catalog()?.deployment.sandbox === "bwrap";
+  const vaultKey = deployment.vaultKey && !isKmsKey(deployment.vaultKey)
+    ? keyPath(deployment.vaultKey)
+    : null;
   const remote = bubble ? null : catalog()?.deployment.sandbox ?? null;
   const updating = new Set<Promise<void>>();
   const planeOptions = {
@@ -404,8 +424,13 @@ export async function start(
       store,
       bubble,
       mounts: catalog()?.deployment.mounts,
+      network: catalog()?.deployment.network,
+      // the vault's key file, when the knob names one: no bubble reads it
+      hidden: vaultKey ? [vaultKey] : [],
       // read at each call, so a change of `export` reaches the next command
       exports: (agentId) => inCode.has(agentId) ? [] : settingsOf(org, agentId).export,
+      // …and so does `sign`: the key git is issued, when the agent signs
+      signingKey: (agentId) => secrets.signingKey(agentId),
       ...planeOptions,
     });
   // an agent's ground: the writes that converge, each safe to make again. The provider
@@ -425,6 +450,7 @@ export async function start(
     await seedAgent(docs.bed, agentId);
     await ensureUser(dir, agentId);
     await sandbox.add(agentId);
+    await signingKey(agentId);
   };
   for (const row of running()) await ground(row);
   // everything boot lays in `system/` is laid: the harness's docs are read-only to all
@@ -435,10 +461,23 @@ export async function start(
         "bubble of its own that sees its folder, the shared floor and the system",
     );
   }
-  for (const home of bubble ? partialToolHomes(catalog()?.deployment.mounts ?? []) : []) {
+  // a bubble that asked for a network of its own and cannot have one is on this machine's,
+  // which the boot says loudly
+  const shared = bubble ? degradedNetwork(catalog()?.deployment.network) : null;
+  if (shared) console.error(`[exec] DEGRADED: ${shared}`);
+  // the programs the agents have of this machine's, and what to name for the rest
+  const onPath = bubble ? await pathNotice({ dir, mounts: catalog()?.deployment.mounts }) : [];
+  for (const said of onPath) console.error(`[exec] ${said}`);
+  // a cover over the vault's key holds until a rename replaces the file, so the key
+  // belongs where no bubble looks
+  const keyIn = bubble && vaultKey
+    ? await shownFolder(vaultKey, { dir, mounts: catalog()?.deployment.mounts })
+    : null;
+  if (keyIn) {
     console.error(
-      `[exec] a bubble shows ${home} only by its PATH folders: deployment.mounts ` +
-        `["${home}"] shows it whole, so the tools there run`,
+      `[vault] deployment.vaultKey ${vaultKey} lies in ${keyIn}, which every bubble shows: ` +
+        "each covers it, and ends when the file is replaced under the cover; move the key " +
+        "to a folder no bubble shows",
     );
   }
   // a command the last run answered async and never told the end of is followed on where
@@ -840,6 +879,7 @@ export async function start(
         tune: (session, settings) => tune(agentId, session, settings),
         spend: (turns) => log.spend({ agentId, turns }),
         storage,
+        secret: (name, input) => secrets.operate(agentId, name, input),
       };
     }
     // a PAUSED agent (`mind: false`, §4): the door still opens on its rooms — a tail reads
@@ -851,6 +891,7 @@ export async function start(
       port: (sessionId: string) => Promise.resolve(scoped(log, policyOf(agentId, sessionId))),
       spend: (turns) => log.spend({ agentId, turns }),
       storage,
+      secret: (name, input) => secrets.operate(agentId, name, input),
     };
   };
   // presence (§9): the same two facts the doors serve, written as a `delta` event in the
@@ -972,6 +1013,7 @@ export async function start(
         return `${agentId} up`;
       }
       retune(row);
+      await signingKey(agentId);
       return `${agentId} changed`;
     });
     reconciling = turn.catch(() => {});

@@ -2,10 +2,12 @@
  * store/seed.ts — the docs a release lays in an org, and brings to it again (§8, §9).
  *
  * The templates are REAL files in `src/seed/` — readable and editable by the developer
- * before any deployment, shadcn-style; this module copies them into the org's docs,
- * wherever those live (§9 layout: `system/` · `shared/` · `agents/<name>/` on files, the
- * same scopes as rows of the docs table). They come in two kinds, told apart by whose
- * words they are once laid:
+ * before any deployment, shadcn-style — and code: `deno task seed` writes them into
+ * `seed/texts.ts`, which this module imports, so whatever holds the package's modules (an
+ * image, an org's module cache) holds its docs, and no start fetches one. This module
+ * copies them into the org's docs, wherever those live (§9 layout: `system/` · `shared/` ·
+ * `agents/<name>/` on files, the same scopes as rows of the docs table). They come in two
+ * kinds, told apart by whose words they are once laid:
  *
  *   scaffolds     the org's from the moment they are laid, and no release touches them
  *                 again: `shared/instructions.md` and `shared/memories.md` (`seedOrg`,
@@ -47,22 +49,22 @@
  * Folders are convention only in the data root — discovery is recursive there and kind
  * rides in frontmatter (§8). The org and agent templates are flat (`organization.md`,
  * `agent.md`, `memories.md`): their home has an id segment no template can name.
- *
- * `deno compile` note: embed the templates with `--include src/seed`.
  */
 
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import type { DocScope } from "./docs.ts";
+import { TEXTS } from "../seed/texts.ts";
 import { asRoot } from "../users.ts";
 
 const { O_CREAT, O_DIRECTORY, O_NOFOLLOW, O_RDONLY, O_TRUNC, O_WRONLY } = constants;
 
-const TEMPLATES = new URL("../seed/", import.meta.url);
-
-// fetched, not read: the templates are where the package is — a checkout's files or the
-// registry's URLs — and fetch answers for both
-const read = (rel: string) => fetch(new URL(rel, TEMPLATES)).then((r) => r.text());
+/** A template's text, by its path under `src/seed/`. */
+function template(path: string): string {
+  const text = TEXTS[path];
+  if (text === undefined) throw new Error(`src/seed/texts.ts holds no ${path}`);
+  return text;
+}
 
 /** Where a scaffold is laid: files under a data root, or rows of the docs table. A doc is
  *  named as the table keys it — the scope, the owner (an agent's id, empty for the org's
@@ -227,15 +229,15 @@ export async function hashOf(text: string): Promise<string> {
 /** The org's half of the scaffolds: what every agent in this deployment reads, its to
  *  write. */
 export async function seedOrg(bed: Seedbed): Promise<void> {
-  await bed.lay("shared", "", "instructions", await read("organization.md"));
-  await bed.lay("shared", "", "memories", await read("memories.md"));
+  await bed.lay("shared", "", "instructions", template("organization.md"));
+  await bed.lay("shared", "", "memories", template("memories.md"));
 }
 
 /** One agent's scaffolds: the persona to write and the memories to keep, which lay the
  *  home — its workspace — on files. A person alone (§4) has no home and gets none. */
 export async function seedAgent(bed: Seedbed, agentId: string): Promise<void> {
-  await bed.lay("agent", agentId, "instructions", await read("agent.md"));
-  await bed.lay("agent", agentId, "memories", await read("memories.md"));
+  await bed.lay("agent", agentId, "instructions", template("agent.md"));
+  await bed.lay("agent", agentId, "memories", template("memories.md"));
 }
 
 /** The manifest, as the store keeps it (`store/agents.ts`). */
@@ -253,7 +255,7 @@ export async function seedSkill(
   name: string,
 ): Promise<boolean> {
   const doc = `skills/${name}`;
-  const text = await read(templateOf(doc));
+  const text = template(templateOf(doc));
   const wrote = await bed.lay("system", "", doc, text);
   if (wrote) await manifest.setManifest({ [keyOf(doc)]: await hashOf(text) });
   return wrote;
@@ -308,7 +310,7 @@ export async function bringSystemDocs(
   const held = async (doc: string) => await bed.text("system", "", doc);
   if (!manifest) {
     for (const doc of SYSTEM_DOCS) {
-      if (await bed.lay("system", "", doc, await read(templateOf(doc)))) out.laid.push(doc);
+      if (await bed.lay("system", "", doc, template(templateOf(doc)))) out.laid.push(doc);
     }
     return out;
   }
@@ -327,7 +329,7 @@ export async function bringSystemDocs(
     }
   }
   for (const doc of [...SYSTEM_DOCS, ...DOOR_SKILLS]) {
-    const now = await read(templateOf(doc));
+    const now = template(templateOf(doc));
     const release = await hashOf(now);
     const row = rows[keyOf(doc)];
     const file = await held(doc);

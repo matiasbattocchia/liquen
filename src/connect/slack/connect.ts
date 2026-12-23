@@ -39,6 +39,7 @@
  * (`withScopes`), so what the app may do is a knob and lives in one place.
  */
 
+import MANIFEST from "../../seed/slack-manifest.json" with { type: "json" };
 import { helpFlag } from "../help.ts";
 import type { AuthTestResponse } from "@slack/web-api";
 import type { Appender } from "../../store/log.ts";
@@ -572,9 +573,7 @@ if (import.meta.main) {
       const pastes = flags.has("bot") || flags.has("user");
       const callback = edge.publicUrl === null ? undefined : callbackAddress(edge, "slack");
       const url = manifestUrl(withScopes(
-        // fetched, not read: run from the registry the module's URL is https:, which
-        // readTextFile refuses; fetch takes a file: URL from a checkout as well
-        await (await fetch(new URL("../../seed/slack-manifest.json", import.meta.url))).json(),
+        MANIFEST,
         { bot: botScopes, user: userScopes },
         callback,
       ));

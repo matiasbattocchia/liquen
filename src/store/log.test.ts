@@ -7,6 +7,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { DatabaseSync } from "node:sqlite";
 import { type Log, openLog } from "./log.ts";
+import { CREDENTIALS_DDL } from "./credentials.ts";
 import type { Draft, MessageEvent } from "../types.ts";
 import { logSuite } from "./suite/log.ts";
 import { sqlite } from "./suite/mod.ts";
@@ -314,7 +315,7 @@ Deno.test("migrate v17: a log that armed wakes in a table opens without it", asy
     );
     assertEquals(
       again.prepare("SELECT value FROM manifest WHERE key = 'schema'").get(),
-      { value: "18" },
+      { value: "19" },
     );
   } finally {
     again.close();
@@ -377,7 +378,7 @@ Deno.test("migrate v18: a store whose version the engine kept takes the manifest
       principals: ["ana"],
       since: "2026-11-01T00:00:00.000Z", // the floor its settings held: the prompt's history stays put
     }]);
-    assertEquals((await log.manifest()).schema, "18");
+    assertEquals((await log.manifest()).schema, "19");
     assertEquals(await log.config(), []); // the settings are the file's to set again at this boot
     assertEquals((await log.connections()).map((c) => c.address), ["T1", "T1:U1"]);
     assertEquals((await log.memberships()).map((m) => m.agentId), ["ana"]);
@@ -394,6 +395,56 @@ Deno.test("migrate v18: a store whose version the engine kept takes the manifest
     assertEquals(
       again.prepare("SELECT key FROM credentials ORDER BY key").all(),
       [{ key: "slack:T1:org" }],
+    );
+  } finally {
+    again.close();
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("migrate v19: a grant the GitHub connector wrote spends on github.com too; any other row stays as it was", async () => {
+  const dir = await Deno.makeTempDir();
+  const first = await openLog(dir);
+  await first.close();
+  const api = '["api.github.com","uploads.github.com"]';
+  const db = new DatabaseSync(`${dir}/log.db`);
+  db.exec(
+    `${CREDENTIALS_DDL}
+     INSERT INTO agents (agent_id, mind, created_at, updated_at) VALUES ('ana', 'mind@ana', 't', 't');
+     INSERT INTO credentials (key, value, agent_id, extra, created_at, updated_at) VALUES
+       ('github:org', '{}', NULL,
+        '{"app_id":"1","installation_id":"2","env":"GH_TOKEN","hosts":${api}}', 't', 't'),
+       ('github:ana', '{"token":"t"}', 'ana', '{"login":"ana","env":"GH_TOKEN","hosts":${api}}', 't', 't'),
+       ('github:app:1', '{"private_key":"k"}', NULL, '{"hosts":${api}}', 't', 't'),
+       ('github:bob', '{"token":"t"}', NULL, '{"env":"GH_TOKEN","hosts":["api.github.com"]}', 't', 't'),
+       ('token:gh', '{"token":"t"}', NULL, '{"env":"GH_TOKEN","hosts":${api}}', 't', 't'),
+       ('slack:T1:org', '{"token":"o"}', NULL, NULL, 't', 't');
+     UPDATE manifest SET value = '18' WHERE key = 'schema';`,
+  );
+  db.close();
+
+  const log = await openLog(dir); // reopening IS the migration
+  await log.close();
+  const again = new DatabaseSync(`${dir}/log.db`);
+  try {
+    const git = '["github.com","api.github.com","uploads.github.com"]';
+    assertEquals(
+      again.prepare("SELECT key, extra FROM credentials ORDER BY key").all().map((r) => ({ ...r })),
+      [
+        { key: "github:ana", extra: `{"login":"ana","env":"GH_TOKEN","hosts":${git}}` },
+        { key: "github:app:1", extra: `{"hosts":${api}}` },
+        { key: "github:bob", extra: '{"env":"GH_TOKEN","hosts":["api.github.com"]}' },
+        {
+          key: "github:org",
+          extra: `{"app_id":"1","installation_id":"2","env":"GH_TOKEN","hosts":${git}}`,
+        },
+        { key: "slack:T1:org", extra: null },
+        { key: "token:gh", extra: `{"env":"GH_TOKEN","hosts":${api}}` },
+      ],
+    );
+    assertEquals(
+      again.prepare("SELECT value FROM manifest WHERE key = 'schema'").get(),
+      { value: "19" },
     );
   } finally {
     again.close();

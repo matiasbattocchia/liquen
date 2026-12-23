@@ -2,8 +2,9 @@
  * sandbox.ts — the exec plane as one provider (DESIGN §9).
  *
  * Everything an agent's shell needs to exist is exec: the egress proxy that fronts its
- * credentials, the trust bundle its tools verify against, the ground it stands on (its
- * folder, the PATH cascade, its uid), and the shell each session opens there. One provider
+ * credentials, the trust bundle its tools verify against, the git config that signs its
+ * commits through its door when it signs (secrets.ts), the ground it stands on (its folder,
+ * the PATH cascade, its uid), and the shell each session opens there. One provider
  * owns all of it, and main holds only the provider: `sandbox.forAgent(id).session(sid)` is
  * where a session's `exec`, `ambient`, `stand`, `reap` and `files` come from, and `close`
  * ends or leaves every shell's jobs and stops the proxy. The proxy travels with bash because
@@ -17,6 +18,7 @@ import {
   type GroundCommand,
   installExecGround,
   shippedAt,
+  signerAt,
 } from "./exec/bash.ts";
 import type { ShellUpdate } from "./exec/jobs.ts";
 import { type Files, localFiles } from "./store/media.ts";
@@ -24,7 +26,7 @@ import type { Store } from "./store/mod.ts";
 import { VaultClosed } from "./store/sealed.ts";
 import type { Storage } from "./store/storage.ts";
 import { createGrantBroker, frontedFor, hostAllowed } from "./proxy/grants.ts";
-import { openCA } from "./proxy/ca.ts";
+import { keptOutOfView, openCA } from "./proxy/ca.ts";
 import { defaultAudit, type Proxy, type ProxyDeps, sentinelOf, startProxy } from "./proxy/proxy.ts";
 import { timingSafeEqual } from "node:crypto";
 import { sessionAddress } from "./session.ts";
@@ -37,7 +39,8 @@ import {
   sandboxIdOf,
 } from "./exec/gateway.ts";
 import { DEFAULT_SANDBOX_SLEEP_MINUTES } from "./config.ts";
-import { openBubble } from "./exec/bubble.ts";
+import { findPasta, openBubble } from "./exec/bubble.ts";
+import { offThisMachine } from "./proxy/machine.ts";
 
 /** One session's place in the sandbox: its shell (where it stands, what it left running),
  *  the agent's folder on this ground, and the files port its references resolve through. */
@@ -110,6 +113,15 @@ export interface LocalSandboxOptions {
   bubble?: boolean;
   /** The `deployment.mounts` knob: more of the machine a bubble shows. */
   mounts?: string[];
+  /** Key files no bubble shows, though a folder it shows may hold them: the vault's. */
+  hidden?: string[];
+  /** The `deployment.network` knob: each bubble on a network of its own, which reaches this
+   *  machine at the proxy's port alone, or on this machine's. */
+  network?: "own" | "host";
+  /** An agent's public signing key when its commits are signed (the `sign` setting,
+   *  secrets.ts), else null: asked at each call, so signing turned on reaches the next
+   *  command. */
+  signingKey?: (agentId: string) => Promise<string | null>;
 }
 
 /** The local provider: subprocesses on this machine, ONE GROUND PER AGENT, ONE SHELL PER
@@ -132,11 +144,18 @@ export async function openLocalSandbox(
     tell,
     bubble,
     mounts = [],
+    hidden = [],
+    network = "own",
+    signingKey,
   }: LocalSandboxOptions,
 ): Promise<Sandbox> {
+  // bubbles on networks of their own, where pasta can give them one: the proxy is then
+  // their one way to this machine, and keeps the rest of it out of their reach
+  const pasta = findPasta();
+  const own = !!bubble && network === "own" && pasta !== null;
   // the egress proxy (§9): front every credential row that declares an env var — user
   // space gets the placeholder + proxy env, never a real credential
-  const proxy = await installProxy(dir, store);
+  const proxy = await installProxy(dir, store, own ? offThisMachine : undefined);
   const storage = store.storage();
   const grounds = new Map<string, ExecGround>();
   const add = async (agentId: string) => {
@@ -148,12 +167,21 @@ export async function openLocalSandbox(
           return v === undefined ? [] : [[name, v]];
         }),
       );
-    const userEnv = async () => ({
-      ...exported(),
-      ...(await proxy.env(agentId)),
-      ...orgEnv(locale?.(), timezone?.()),
-    });
-    const bubbled = bubble ? () => openBubble({ dir, agentId, mounts }) : undefined;
+    // a closed vault signs nothing, as it fronts nothing: the shell commits unsigned
+    const signing = async () => {
+      const key = await signingKey?.(agentId).catch(() => null);
+      return key ? signingConfig(key, signerAt(dir)) : [];
+    };
+    const userEnv = async () => {
+      const { vars, git } = await proxy.env(agentId);
+      return withGitConfig(
+        { ...exported(), ...vars, ...orgEnv(locale?.(), timezone?.()) },
+        [...git, ...await signing()],
+      );
+    };
+    const bubbled = bubble
+      ? () => openBubble({ dir, agentId, mounts, hidden, network, proxyPort: proxy.port, pasta })
+      : undefined;
     grounds.set(agentId, await installExecGround(dir, agentId, userEnv, bashWaitMs, bubbled));
   };
   for (const agentId of agents) await add(agentId);
@@ -341,7 +369,10 @@ export function openCloudflareSandbox(
  *  at it by HTTPS_PROXY and by HTTP_PROXY in both cases (curl reads plain HTTP's only
  *  lowercase), with nothing left out: the proxy dials loopback as readily as the world, so
  *  a grant naming a local service is spent there too, and a client that reads no proxy
- *  setting goes straight out. The proxy terminates only the authorities a fronted
+ *  setting goes straight out. Bubbles on networks of their own are the exception: the proxy
+ *  is their one way to this machine, so it refuses this machine to them (`route`,
+ *  proxy/machine.ts), as their network does, and their loopback is their own, so a request
+ *  to it skips the proxy (`NO_PROXY`) and reaches the agent's own servers. The proxy terminates only the authorities a fronted
  *  grant binds (where a placeholder can ride and the swap has to see plaintext) and
  *  bridges every other tunnel blind, so the world answers with its own certificates.
  *  The trust file user space is handed is the system
@@ -353,12 +384,63 @@ export function openCloudflareSandbox(
  *  `frontedFor` — the agent's own, else the org's, never a peer's. The proxy URL names the
  *  agent by a nonce of its own, so the agent and the variable pick exactly one grant, and
  *  every audit line's agent is the caller. Node's `fetch` reads the proxy settings only
- *  under `NODE_USE_ENV_PROXY`, so the shells carry it. */
+ *  under `NODE_USE_ENV_PROXY`, so the shells carry it. git asks for a credential only once
+ *  challenged, and asks a helper, never the environment: an agent fronted a grant for a
+ *  git host (`GIT_HOSTS`) is issued a helper for that host in git's own config list, and
+ *  the helper answers with the placeholder, which the proxy reads out of git's Basic
+ *  header like any other. */
 interface ProxyHandle {
-  env: (agentId: string) => Promise<Record<string, string>>;
+  /** The port it listens on, on this machine's loopback. */
+  port: number;
+  /** What an agent's shells are issued: the variables, and the entries of git's config
+   *  list (`withGitConfig`). */
+  env: (agentId: string) => Promise<{ vars: Record<string, string>; git: [string, string][] }>;
   /** An agent's nonce, gone: nothing it left running reaches the proxy as it. */
   forget(agentId: string): Promise<void>;
   close(): Promise<void>;
+}
+
+/** The git hosts a grant can answer for, each by the variable a grant for it is fronted
+ *  under and the user the host takes a token as. */
+const GIT_HOSTS = [{ host: "github.com", env: "GH_TOKEN", username: "x-access-token" }];
+
+/** A git credential helper: it answers `get` with `username` and whatever `$<name>` holds
+ *  as git runs it (the placeholder), and stores and erases nothing. */
+const gitHelper = (username: string, name: string): string =>
+  `!f() { if [ "$1" = get ]; then printf 'username=${username}\\npassword=%s\\n' "$${name}"; fi; }; f`;
+
+/** `env` with `entries` added to git's config list — `GIT_CONFIG_COUNT` pairs of
+ *  `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`, which git reads after every config file
+ *  — after the ones `env` already carries (an agent's `export` may hand it some), so a list
+ *  of its own keeps its entries, and an empty `credential.helper` in any file, which clears
+ *  the helpers read before it, comes before these. A count git would refuse is left as it
+ *  is, for git to say. */
+export function withGitConfig(
+  env: Record<string, string>,
+  entries: [string, string][],
+): Record<string, string> {
+  const n = Number(env.GIT_CONFIG_COUNT ?? 0);
+  if (!entries.length || !Number.isInteger(n) || n < 0) return env;
+  const out: Record<string, string> = { ...env, GIT_CONFIG_COUNT: String(n + entries.length) };
+  entries.forEach(([key, value], i) => {
+    out[`GIT_CONFIG_KEY_${n + i}`] = key;
+    out[`GIT_CONFIG_VALUE_${n + i}`] = value;
+  });
+  return out;
+}
+
+/** git's config list for an agent whose commits are signed: ssh signatures by the key
+ *  `publicKey` names, a literal (`key::`), which git hands `program` as a file, and every
+ *  commit signed. A tag is signed when the agent asks (`git tag -s`), so a plain
+ *  `git tag <name>` stays a lightweight tag. `program` signs through the agent's door
+ *  (bin/sign.ts), so the private key stays in the vault. */
+export function signingConfig(publicKey: string, program: string): [string, string][] {
+  return [
+    ["gpg.format", "ssh"],
+    ["user.signingkey", `key::${publicKey}`],
+    ["gpg.ssh.program", program],
+    ["commit.gpgsign", "true"],
+  ];
 }
 
 // where a Linux system keeps its CA bundle, by distribution; the first that exists is it
@@ -393,19 +475,23 @@ async function writeTrustBundle(dir: string, caPath: string): Promise<string> {
   return out;
 }
 
-/** What the proxy keeps across restarts, beside the CA: the port it listens on and each
- *  agent's nonce, so a job that outlives the harness reaches the next one at the address
- *  it was handed. Readable by the harness alone: a nonce is what lets a connection in. */
+/** What the proxy keeps across restarts, beside the CA's key: the port it listens on and
+ *  each agent's nonce, so a job that outlives the harness reaches the next one at the
+ *  address it was handed. Out of every shell's view and readable by the harness alone
+ *  (`keptOutOfView`): a nonce is what lets a connection in, as its agent. */
 interface ProxyState {
   port?: number;
   nonces: Record<string, string>;
 }
 
-const PROXY_STATE = "system/proxy.json";
+const PROXY_STATE = "proxy.json";
 
-async function readProxyState(dir: string): Promise<ProxyState> {
+/** The loopback names a shell on a network of its own reaches without the proxy. */
+const LOOPBACK = "localhost,127.0.0.1,::1";
+
+async function readProxyState(path: string): Promise<ProxyState> {
   try {
-    const s = JSON.parse(await Deno.readTextFile(`${dir}/${PROXY_STATE}`));
+    const s = JSON.parse(await Deno.readTextFile(path));
     return {
       ...(typeof s.port === "number" ? { port: s.port } : {}),
       nonces: s.nonces && typeof s.nonces === "object" ? s.nonces : {},
@@ -415,10 +501,10 @@ async function readProxyState(dir: string): Promise<ProxyState> {
   }
 }
 
-async function writeProxyState(dir: string, state: ProxyState): Promise<void> {
-  const tmp = `${dir}/${PROXY_STATE}.tmp`;
+async function writeProxyState(path: string, state: ProxyState): Promise<void> {
+  const tmp = `${path}.tmp`;
   await Deno.writeTextFile(tmp, JSON.stringify(state), { mode: 0o600 });
-  await Deno.rename(tmp, `${dir}/${PROXY_STATE}`);
+  await Deno.rename(tmp, path);
 }
 
 /** Whether two nonces are the same, in time that tells nothing of where they differ. */
@@ -427,7 +513,11 @@ function sameNonce(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-async function installProxy(dir: string, store: Store): Promise<ProxyHandle> {
+async function installProxy(
+  dir: string,
+  store: Store,
+  route?: ProxyDeps["route"],
+): Promise<ProxyHandle> {
   const creds = await store.vault();
   const log = await store.log();
   const broker = createGrantBroker({ creds });
@@ -444,9 +534,10 @@ async function installProxy(dir: string, store: Store): Promise<ProxyHandle> {
     }
   };
   let fronted = await read();
-  const state = await readProxyState(dir);
+  const kept = await keptOutOfView(dir, PROXY_STATE);
+  const state = await readProxyState(kept);
   let saving = Promise.resolve();
-  const save = () => saving = saving.then(() => writeProxyState(dir, state));
+  const save = () => saving = saving.then(() => writeProxyState(kept, state));
   const deps: ProxyDeps = {
     ca,
     broker,
@@ -474,6 +565,7 @@ async function installProxy(dir: string, store: Store): Promise<ProxyHandle> {
           typeof h === "string" && /:\d+$/.test(h) && hostAllowed([h], authority)
         )
       ),
+    ...(route ? { route } : {}),
   };
   // the port it held before, while nothing else does
   let proxy: Proxy;
@@ -490,16 +582,22 @@ async function installProxy(dir: string, store: Store): Promise<ProxyHandle> {
   const bundle = await writeTrustBundle(dir, proxy.caPath);
   const base: Record<string, string> = {
     NODE_USE_ENV_PROXY: "1", // node's own fetch and http read the proxy settings
-    SSL_CERT_FILE: bundle, // OpenSSL-based tools: curl, git, wget, Go
+    SSL_CERT_FILE: bundle, // OpenSSL-based tools: curl, wget, Go
+    // git: its libcurl is built with a CA path of its own and never reads SSL_CERT_FILE
+    GIT_SSL_CAINFO: bundle,
     REQUESTS_CA_BUNDLE: bundle, // python requests, and pip through it
     PIP_CERT: bundle,
     NODE_EXTRA_CA_CERTS: proxy.caPath, // node adds to its own roots — the CA alone suffices
     DENO_CERT: proxy.caPath, // so does deno
+    // on a network of its own the loopback is the bubble's, where the agent's own servers
+    // answer, and the proxy's is this machine's: a loopback request goes straight
+    ...(route ? { NO_PROXY: LOOPBACK, no_proxy: LOOPBACK } : {}),
   };
   // what each agent was last fronted, so the line is said when it changes
   const said = new Map<string, string>();
   console.error(`egress proxy on :${proxy.port}`);
   return {
+    port: proxy.port,
     env: async (agentId) => {
       fronted = await read();
       if (!Object.hasOwn(state.nonces, agentId)) {
@@ -517,12 +615,20 @@ async function installProxy(dir: string, store: Store): Promise<ProxyHandle> {
       };
       const mine = frontedFor(fronted, agentId);
       for (const r of mine) env[r.extra!.env as string] = sentinelOf(r.extra!.env as string);
+      // a helper only where the agent's grant can be spent: a placeholder under the host's
+      // variable, its hosts admitting that host. Elsewhere git asks no helper of ours, and
+      // a repo it may read unasked (a public one) is read the same either way
+      const git = GIT_HOSTS.flatMap(({ host, env: name, username }): [string, string][] =>
+        mine.some((r) => r.extra!.env === name && hostAllowed(r.extra!.hosts, host))
+          ? [[`credential.https://${host}.helper`, gitHelper(username, name)]]
+          : []
+      );
       const keys = mine.map((r) => r.key).join(", ");
       if (keys !== (said.get(agentId) ?? "")) {
         console.error(`[proxy] ${agentId} fronted: ${keys || "nothing"}`);
       }
       said.set(agentId, keys);
-      return env;
+      return { vars: env, git };
     },
     async forget(agentId) {
       said.delete(agentId);

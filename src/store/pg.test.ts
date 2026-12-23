@@ -219,6 +219,11 @@ if (url === undefined) {
           VALUES ('ana', 'mind@ana', 'claude-x', '{"since":"2026-11-01T00:00:00.000Z"}', 't', 't');
         INSERT INTO rules (agent_id, tool, action, updated_at)
           VALUES ('ana', 'send', 'allow', 't'), ('gone', 'send', 'allow', 't');
+        INSERT INTO credentials (key, value, extra, created_at, updated_at) VALUES
+          ('github:org', '{}', '{"env":"GH_TOKEN","hosts":["api.github.com","uploads.github.com"]}',
+           't', 't'),
+          ('token:gh', '{}', '{"env":"GH_TOKEN","hosts":["api.github.com","uploads.github.com"]}',
+           't', 't');
         CREATE TABLE schema_version (version integer NOT NULL);
         INSERT INTO schema_version (version) VALUES (0);
         DELETE FROM manifest WHERE key = 'schema';`);
@@ -267,6 +272,17 @@ if (url === undefined) {
         await raised.remember({ agentId: "ghost", tool: "send", action: "allow" });
       });
       await raised.close();
+      // the raise to v10: a grant the GitHub connector wrote spends on github.com too, and a
+      // row written any other way stays as it was
+      assertEquals(
+        (await sql.unsafe(
+          "SELECT key, extra ->> 'hosts' AS hosts FROM credentials ORDER BY key",
+        )).map((r) => ({ key: r.key, hosts: JSON.parse(r.hosts) })),
+        [
+          { key: "github:org", hosts: ["github.com", "api.github.com", "uploads.github.com"] },
+          { key: "token:gh", hosts: ["api.github.com", "uploads.github.com"] },
+        ],
+      );
       await sql.unsafe("UPDATE manifest SET value = $1::text WHERE key = 'schema'", [
         String(VERSION + 1),
       ]);

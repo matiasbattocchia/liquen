@@ -36,8 +36,8 @@
  * has nothing to wait for: a 502 that names the socket, at once.
  *
  * The edge forwards into the two leg folders and to the artifacts alone, so no path reaches
- * the org's own sockets beside them in `data/run` — main's, the run's, which answer
- * whoever reaches them. And it forwards only for a connector the org has
+ * the org's own sockets beside them in `data/run` — main's, the run's, the principal's
+ * doors, which answer whoever reaches them. And it forwards only for a connector the org has
  * (`connectorsOf`: the shipped ones and its own under `connectors/`): any other name is a
  * 404, and the edge's log says so the first time it is asked. The folders are kept to
  * that too (`keepLegs`): anything in one that is not a socket named for a connector — a

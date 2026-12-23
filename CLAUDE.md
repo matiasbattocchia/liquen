@@ -54,7 +54,9 @@ Write the positive property. If the rejected design is genuinely worth recording
   Connector minutiae and incident reports live here, never in `DESIGN.md`.
 - `RENDER.md` — every tag and line the model reads, by skill, and whether the system
   instructions describe it. A change to what `render.ts` emits updates it.
-- Agent-facing instructions are the templates in `src/seed/`. A running org holds its live
+- Agent-facing instructions are the templates in `src/seed/`. The package reads them from
+  `src/seed/texts.ts`, a module `deno task seed` writes from the markdown: run it after an
+  edit there, or `deno task check` fails. A running org holds its live
   copies under `data/system/` (`instructions/`, `tools/`, `skills/`), brought by boot and
   by `liquen update` against the manifest its store keeps: a copy the org left as a
   release had it follows the template, and one the org edited or deleted stays its own

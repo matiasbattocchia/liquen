@@ -8,6 +8,7 @@ import {
   orgFlag,
   orgOf,
   readFile,
+  settingsOf,
   starterConfig,
 } from "./config.ts";
 import { applyFile, connectorConfig as knobs } from "./org.ts";
@@ -546,6 +547,27 @@ Deno.test("shared.agents.presence: waiting by default, an entry's override, and 
   });
 });
 
+Deno.test("shared.agents.sign: off by default, on for the agent whose entry says so, and a boolean", async () => {
+  await withDir(async (root) => {
+    await Deno.writeTextFile(`${root}/config.yaml`, materialize(starterConfig()));
+    assertEquals((await readConfig(root)).shared.agents.sign, false);
+
+    await Deno.writeTextFile(
+      `${root}/config.yaml`,
+      JSON.stringify({ agents: { ana: { sign: true }, sol: {} } }),
+    );
+    const cfg = await readConfig(root);
+    assertEquals(settingsOf(cfg, "ana").sign, true);
+    assertEquals(settingsOf(cfg, "sol").sign, false);
+
+    await Deno.writeTextFile(
+      `${root}/config.yaml`,
+      JSON.stringify({ agents: { ana: { sign: "yes" } } }),
+    );
+    await assertRejects(() => readConfig(root), Error, "sign must be true or false");
+  });
+});
+
 Deno.test('deployment.database: "sqlite" or a Postgres URL without its password — the secret rides PGPASSWORD', async () => {
   await withDir(async (root) => {
     const write = (database: unknown) =>
@@ -650,6 +672,21 @@ Deno.test("deployment.sandboxSleepMinutes: whole minutes, 10 unless said", async
   });
 });
 
+Deno.test("deployment.network: a bubble's own unless said, or this machine's", async () => {
+  await withDir(async (root) => {
+    const write = (network: unknown) =>
+      Deno.writeTextFile(`${root}/config.yaml`, JSON.stringify({ deployment: { network } }));
+    await Deno.writeTextFile(`${root}/config.yaml`, "{}");
+    assertEquals((await readConfig(root)).deployment.network, "own");
+    await write("host");
+    assertEquals((await readConfig(root)).deployment.network, "host");
+    for (const bad of ["none", "bridge", null, true]) {
+      await write(bad);
+      await assertRejects(() => readConfig(root), Error, 'deployment.network must be "own"');
+    }
+  });
+});
+
 Deno.test("keepRecent: below compactAt, or a checkpoint has nothing to cover", async () => {
   await withDir(async (root) => {
     const write = (body: Record<string, unknown>) =>
@@ -699,7 +736,7 @@ Deno.test("deployment: where the parts live is its own section, and the machiner
   await withDir(async (root) => {
     const write = (body: unknown) =>
       Deno.writeTextFile(`${root}/config.yaml`, JSON.stringify(body));
-    for (const key of ["database", "docs", "sandbox", "mounts", "sandboxSleepMinutes"]) {
+    for (const key of ["database", "docs", "sandbox", "mounts", "network", "sandboxSleepMinutes"]) {
       await write({ system: { [key]: null } });
       await assertRejects(() => readConfig(root), Error, `unknown key "system.${key}"`);
     }

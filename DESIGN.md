@@ -2804,7 +2804,9 @@ longer there matches nothing.
   readable (it is also the trust artifact), every step idempotent. `liquen init` is the
   deterministic core the skill invokes. The core is the package `@liquen/liquen`, named in the org's
   `deno.jsonc` (a checkout stands in through Deno's `links`), kept
-  **template-ready** — seeds live as real files under `src/seed/` (the system ones in the tree they install into, `system/<kind>/<name>.md`; the rest flat, `<scope>-<name>.md`), copied
+  **template-ready** — seeds live as real files under `src/seed/` (the system ones in the tree they install into, `system/<kind>/<name>.md`; the rest flat, `<scope>-<name>.md`), which the
+  package carries as code (`seed/texts.ts`, written from them by `deno task seed`), so what
+  caches an org's modules holds its docs too and a start fetches none; copied
   into the data root BY THE DOOR THAT NAMES THE THING: `liquen init` lays the org's half
   (`system/`, `shared/`) with the catalog, `liquen agent` lays that agent's
   (`agents/<name>/`) with its row, and boot lays whatever is still missing — an agent the
@@ -2820,7 +2822,7 @@ longer there matches nothing.
   SYSTEM DOC is the release's, brought to the org again by every boot and every
   `liquen update` against the manifest the store keeps, so one the org left alone follows
   the release and one it edited or deleted is its own until it says otherwise. The Docker image is the *deploy* artifact of whichever mode
-  (`deno compile --include src/seed`), not the dev artifact. **Isolation is per
+  (`deno compile`), not the dev artifact. **Isolation is per
   folder**: all state lives under the project dir (log, locks, docs, keys) — N inits =
   N unrelated orgs, co-runnable on one machine; never write global state. **Deno-less
   envs**: `deno compile` (cross-target) ships self-contained binaries — operator-mode
@@ -2896,7 +2898,10 @@ longer there matches nothing.
     behalf. What ends the jobs is an explicit order: `liquen stop` (or a ctrl-c of
     `liquen start`) asks main with **SIGINT**, which kills every job, each told final, so
     the agent learns at its next turn what was killed; a restart asks with **SIGTERM**,
-    which stops following and leaves them running (`main.stop({ jobs })`). An abort kills
+    which stops following and leaves them running (`main.stop({ jobs })`). A main the
+    supervisor's grace kills before its close never ends them; for bubbles the stop holds
+    anyway: once every process is down, the supervisor of a stopped run and `liquen stop`
+    end every bubble the org's records still name, and what runs in it. An abort kills
     the call's whole group (a runaway foreground drags its children down, not just bash).
     Nothing caps a job's age: it is visible in the ambient block, with its kill handle, for
     as long as it runs.
@@ -3047,13 +3052,16 @@ truncation discipline and edit engine, Claude Code's timeout and workspace disci
   silently in a `;` chain; env/venv state does NOT persist either). The background jobs in
   the ambient block are listed by their live processes (first member's command line, its pid,
   the group when there are more), never by the call that launched them.
-  An interface's `message` carries the directory it was typed from, and the session's
+  An interface's `tail` carries the directory it was attached from, and the session's
   shell starts THERE while that connection lives — the principal's shell and the agent's
-  stand in the same place — returning to the workspace when it hangs up. A place the
+  stand in the same place — returning to the workspace when it hangs up. That place is
+  the principal's to name: only the principal's door takes one outside the agent's
+  folder, `shared/` and `system/` (the door, below). A place the
   shell cannot stand in (gone, or closed to its uid) is said once and the next call starts
   from the workspace. The `.out` spool stays in the workspace wherever the shell stands, so
   a spill never lands in a repo the agent walked into. PATH is prefixed with the scope cascade in binary form — `{dir}/system/bin` · `{dir}/org/bin` ·
-  `{dir}/agents/<id>/bin` — ahead of the process's inherited PATH. stdout+stderr
+  `{dir}/agents/<id>/bin` — ahead of the process's inherited PATH (in a bubble, the folders
+  of it the bubble shows). stdout+stderr
   merged in arrival order. **Default wait 120s**: the turn holds its lock that long at
   most, and a command still running then answers async and runs on as a job (§9,
   background processes).
@@ -3184,12 +3192,31 @@ the agent's **scoped** port (§6), so even the boundary writes under visibility.
 in; the door stamps `agent` from the path it serves. Under the container split each
 `agents/<name>/` is owned by that agent's unix user, so *connecting* proves you may —
 filesystem permissions are the authenticator, no peer-credential syscall needed. Locally
-one user owns everything and the door is convention, like the rest of the exec plane.
-Under Postgres the door gives way to RLS — the script client is unchanged.
+one user owns everything: a bubble's view holds the agent's own folder and no peer's, so a
+bubbled shell reaches its own door alone, and a bare shell reaches every door, where the
+door is convention, like the rest of the exec plane. Under Postgres the door gives way to
+RLS — the script client is unchanged. The same identity is the whole of the door's one
+call on the root side, the `secret` op: an operation of the secrets service (below, "The
+secrets service"), done for the socket's agent with a secret its shell never holds, and
+naming no session.
+
+**Where a session stands is the principal's.** main serves each agent's door on a second
+socket, `run/doors/<name>.sock` (`principalDoor`), in the harness's own `run/`: 0700, the
+org's user's, absent from every bubble's view, so wherever the exec plane fences an
+agent's shell, that shell does not reach it. Both sockets speak every op for the same agent
+and differ in one: a `tail`'s `cwd`. On the principal's socket it is wherever the principal
+stands; on the agent's own it must lie in the agent's folder, `shared/` or `system/` — what
+every exec plane already shows the agent — and any other place refuses the tail before the
+shell moves, on a paused agent's door as on a running one's. So a session's view widens
+only to a place its principal stood it in. A bare shell reaches `run/` as it reaches
+everything, and there the line is convention, like the rest of the exec plane; a gateway's
+sandbox reaches neither socket, and its shells stand in the sandbox's workspace whoever
+names a place.
 
 **The door is also the attach seam.** An interface — the REPL, a one-turn CLI, whatever
-else — never holds a log handle: it speaks to its agent through the same socket, which
-serves five ops: `call` (above), `message` (the principal's half of the complex, no
+else — never holds a log handle: it speaks to its agent through the principal's socket
+(the agent's own when that one cannot be reached, as from inside the agent's sandbox),
+which serves five ops: `call` (above), `message` (the principal's half of the complex, no
 `turn_id`), `control` (the principal's hard stop, typed — `cancel` cuts the session's
 running turn, §2), `permission_response` (a gate answered: the principal's line, read
 against the open cards by the same rule the mirror reads a surface's by), and `tail` (the agent's scoped
@@ -3652,13 +3679,17 @@ true for exec (kernel handles it), false for control (only harness/human authori
   3. *Egress proxy with header injection (MITM CA)* — **the one rung, for everything,
      live** (`src/proxy/`, mandatory at start): every shell, bare or in its bubble, is
      issued `HTTPS_PROXY` and `HTTP_PROXY` (both cases of the latter, since curl reads
-     plain HTTP's only lowercase) with nothing left out of them, and a
-     trust file — the system's roots followed by the liquen CA, minted once per install
-     under `data/system/`: nothing trusts it but the children we hand it to, so
+     plain HTTP's only lowercase) with nothing left out of them — but in a bubble on a
+     network of its own, whose loopback is its own and the proxy's this machine's, so
+     `NO_PROXY` names loopback there — and a
+     trust file — the system's roots followed by the liquen CA, minted once per install,
+     its certificate under `data/system/` and its key under `data/log/`, which no shell
+     sees: nothing trusts it but the children we hand it to, so
      it is plumbing that makes a tool accept our proxy, not a credential. The file is
      handed under every name the common clients read a bundle by (`SSL_CERT_FILE`,
-     `REQUESTS_CA_BUNDLE`, `PIP_CERT`; `NODE_EXTRA_CA_CERTS` and `DENO_CERT` get the CA
-     alone, each runtime adding it to its own roots) + a placeholder naming its
+     `GIT_SSL_CAINFO` — git's libcurl is built with a CA path of its own and never reads
+     `SSL_CERT_FILE` — `REQUESTS_CA_BUNDLE`, `PIP_CERT`; `NODE_EXTRA_CA_CERTS` and
+     `DENO_CERT` get the CA alone, each runtime adding it to its own roots) + a placeholder naming its
      variable (`GH_TOKEN=sentinel-GH_TOKEN`). **The proxy knows the agent from the
      connection**: each agent's shells are handed `http://<agent>:<nonce>@127.0.0.1:<port>`,
      which the common clients send as `Proxy-Authorization` on a CONNECT and on each plain
@@ -3666,8 +3697,10 @@ true for exec (kernel handles it), false for control (only harness/human authori
      `reqwest`, npm, and Node's `fetch` under `NODE_USE_ENV_PROXY`, which the shells
      carry). A connection without the agent's own nonce is answered `407`, so a process
      outside the agents' shells reaches neither a grant nor a tunnel. The nonce and the
-     port are kept beside the CA (`data/system/proxy.json`), so a job that outlives the
-     harness reaches the next one at the address it was handed. The agent and the
+     port are kept beside the CA's key (`data/log/proxy.json`), so a job that outlives the
+     harness reaches the next one at the address it was handed, and no shell reads a
+     peer's nonce there; a `ca.key` or `proxy.json` an org keeps under `data/system/` is
+     moved there when the proxy starts. The agent and the
      variable pick the grant: `frontedFor` fronts at most one row per variable for an
      agent — its own when it holds exactly one, the org's when it holds none and the org
      exactly one, the order its model keys take (`vaultKeys`): a member who connects a key
@@ -3692,9 +3725,11 @@ true for exec (kernel handles it), false for control (only harness/human authori
      tunnel terminates. A grant may also declare paths (`extra.paths`): the token is then
      spent only on requests under them, by whole segments, so one key that opens every
      tenant of an API can be held to one tenant's `/organization/<id>/`; a path the origin
-     could read as another (a dot segment, an escaped separator) is refused, not read. The sandbox never holds token material, binary-agnostic (git included): the
+     could read as another (a dot segment, an escaped separator) is refused, not read. The sandbox never holds token material, binary-agnostic: the
      swap is a substitution over header values (the placeholder is the marker, not any
-     particular header), so a new tool costs no proxy change — its connect door declares
+     particular header; an `Authorization: Basic` value is read decoded and encoded again,
+     since Basic is an encoding — a scheme that signs over the token, SigV4, stays
+     broker-side), so a new tool costs no proxy change — its connect door declares
      the placeholder's env var and the grant's hosts on the vault row (`extra.env`,
      `extra.hosts`; for a service with no connector, the shipped `token` door writes the
      row from a paste — the tool column of the §4 grid, one row and nothing else), main
@@ -3703,10 +3738,28 @@ true for exec (kernel handles it), false for control (only harness/human authori
      the org's, never a peer's (`frontedFor`), and the audit's agent is the connection's
      — and the swap refuses any dial outside the declaration (so a placeholder can't be
      aimed at an echo endpoint to read the token back). A host in the declaration may carry a port, which then binds that port alone,
-     so a grant can name a local service (`localhost:8080`). The proxy fronts credentials
-     and fences nothing: it dials what it is asked, this machine's loopback included, and
-     what an agent reaches is its sandbox's to say (bare: everything; a bubble: below; a
-     container: its network's policy). A dial that fails says why, as its status line's
+     so a grant can name a local service (`localhost:8080`). **git over HTTPS** needs each
+     piece in git's own terms: it trusts the bundle by `GIT_SSL_CAINFO`; it sends a
+     credential only once challenged, takes it only from a credential helper, never from
+     the environment, and sends it as Basic (`x-access-token:<token>`, the one form
+     GitHub's smart HTTP reads); and it speaks to the repo's host, not the API's. So a grant
+     for a git host names that host (the GitHub connector's rows name `github.com` beside
+     the API's), and an agent fronted such a grant is issued a helper for that host in
+     git's config list, after any list its `export` hands it (`GIT_CONFIG_COUNT`, read
+     after every config file, so an empty `credential.helper` in one clears nothing of
+     it), which answers `get` with the placeholder; the proxy reads it out of the Basic
+     header like any other (`GIT_HOSTS`, `sandbox.ts`). The proxy terminates an authority
+     for every agent once any fronted grant names it, so an agent fronted no GitHub grant
+     meets the liquen leaf on `github.com` too, and clones a public repo through the same
+     bundle. The proxy fronts credentials
+     and fences nothing of the world: it dials what it is asked, and what an agent reaches
+     is its sandbox's to say (bare: everything; a bubble: below; a container: its network's
+     policy). This machine is the one fence, for bubbles on networks of their own: the
+     proxy is their one way to it, so it refuses it to them as their network does
+     (`proxy/machine.ts`: a name resolved once, refused when an address is this machine's —
+     loopback, the unspecified address, any of its interfaces' — and the address checked
+     the one dialed where the proxy dials itself); elsewhere it dials this machine's loopback
+     as readily as the world. A dial that fails or is refused says why, as its status line's
      phrase and its body, and is audited like a request. The terminated plaintext is where
      further policy (method/path) would attach.
      Not the nicest (CA to manage, cert-pinning
@@ -3760,6 +3813,73 @@ true for exec (kernel handles it), false for control (only harness/human authori
   today; `--allow-net=<apis> --deny-read=<secrets>` bounds a harness compromise) — orthogonal to
   sandboxing the agent, which is the container/UID/egress layer.
 
+### The secrets service (the root side does the work, the agent never holds the secret)
+
+The root side is a secrets service: the vault holds the secrets, sealed at rest when
+`deployment.vaultKey` names a key, and main does work WITH one on an agent's behalf,
+answering with what the work made and never with the secret. The egress proxy is the
+first shape of it, the secret spent on a request the agent sends: the token is swapped in
+on the way out, and the shell holds a placeholder. The second shape is a **named
+operation**, the secret spent on bytes the agent hands over: the door's `secret` op,
+`{op: "secret", name, input}` → `{ok, output}`, answered by `secrets.ts` from its table of
+operations. The proxy stays the proxy; a new operation is a row of that table and a client
+that asks for it.
+
+- **Whose it is: the socket's.** The agent an operation is done for is the one whose door
+  was asked; nothing in the request names an agent. That is exactly as strong as the door
+  is where the shell runs. As root (the container), `agents/<name>/` is the agent's user's,
+  0700, and `door.sock` its own, 0600: a peer's uid cannot connect at all. In a bubble the
+  view holds the agent's own folder and no peer's, so a bubbled shell reaches its own door
+  alone. A bare shell (one user owns everything) reaches every agent's door, and there the
+  boundary is convention, as it is for the proxy, whose nonces a bare shell can read in a
+  peer's `/proc/<pid>/environ` or in `log/proxy.json`. A gateway's sandbox reaches no
+  door: its shells are offered no operation.
+- **The first operation signs.** Some repositories take signed commits alone, so an agent
+  that commits there needs a key, and the key must stay out of its shell the way a token
+  does. Each agent signs with an **Ed25519 key of its own**, a vault row (`sign:<agent>`)
+  owned by the agent, so its removal takes it: the private key (PKCS #8) a secret field,
+  sealed like every other, the public key in the row's `extra`, which is never sealed and
+  which `liquen status` prints (`signing` in `--json`). That public half is what gets
+  registered as a signing key on the account the agent pushes as.
+- **git signs through the door.** An agent that signs is issued, in git's config list after
+  the credential helper's and any its `export` hands it, `gpg.format=ssh`,
+  `user.signingkey=key::<its public key>`, `gpg.ssh.program=<data>/system/libexec/liquen-sign`
+  and `commit.gpgsign=true`: every commit is signed, and a tag when the agent asks
+  (`git tag -s`), so a plain `git tag <name>` stays the lightweight tag it always was. With
+  a `key::` literal git runs
+  `<program> -Y sign -n git -f <a temp file holding the key> -U <buffer file>` and reads the
+  armored signature from `<buffer file>.sig` (git 2.47, the pods', and 2.55 do exactly
+  this). `liquen-sign` is a shim laid at every boot beside `system/bin` and off PATH, since
+  git alone runs it; it runs `bin/sign.ts` on the harness's module cache, as `aread` does,
+  and finds the agent's door the way `aread` does. It sends the buffer ITSELF, the
+  namespace and the key to the door, and writes back what main answers: the signature
+  OpenSSH's PROTOCOL.sshsig defines, sha512, byte for byte the one `ssh-keygen -Y sign`
+  makes with the same key, which nothing in the image has to provide (the pods have git
+  and no OpenSSH). The verbs that check a signature (`verify`, `find-principals`,
+  `check-novalidate`, which git runs only once `gpg.ssh.allowedSignersFile` is set) are
+  refused at once, naming ssh-keygen as what checks one.
+- **The root side holds the guardrails**, never the client: the agent's `sign` is on; the
+  namespace is `git`; the payload is at most `SIGN_MOST_BYTES` (1 MiB) and is a commit, a
+  tag or a push certificate; a key the request names is the agent's. Every signature and
+  every refusal is a line in the run log with the agent and what was signed — the object's
+  kind, the headers that say what it is (a commit's tree, parents, author and committer; a
+  tag's object, type, name and tagger) and its subject line:
+  `[sign] a1 signed a commit · tree … · parent … · author … · committer … · "the subject"`.
+  That is why the client sends the object and not its hash. The run log is the signatures'
+  only record, and it is bounded (past `RUN_LOG_CAP` its older half is let go), so an old
+  signature's line can be gone: the record is for watching what an agent signs, and the
+  commits themselves carry their signatures.
+- **Who signs is the org's choice, per agent, off by default** (`sign`, a `shared.agents`
+  key an `agents.<name>` entry sets): a host marks a commit signed by a key it does not know
+  Unverified, which reads worse than an unsigned one, so an agent signs only once the org
+  says so. The key is made when signing turns on for the agent — at its ground on boot, and
+  at the reconcile after the reload that turned it on — so its public half can be read and
+  registered before the agent's first commit, and the literal git is issued has a key to
+  name. Turning signing off keeps the key, so turning it on again needs no new
+  registration. A vault that is closed signs nothing, as it fronts nothing: the shell is
+  issued no signing config and commits unsigned, and the key is made at the next ask after
+  it opens.
+
 ### Deployment tiers & DX (two knobs, graceful degradation)
 
 Every deployment is a point in two orthogonal knobs — **sandbox provider** (isolation) × **store
@@ -3798,32 +3918,89 @@ a process group the harness spawned, probes and kills, and its job's group is wr
 outside, where the number is the one the harness knows. The bare shell stays the default;
 the boot says so on Linux, once per run.
 
-- **The view is the data classification**, enforced by mounts: the system read-only, the
-  agent's folder writable and its `HOME`, `shared/` writable, `system/` read-only,
-  everything else absent (`log/`, `storage/`, the peers, the org's `.env`, the user's
-  home). No bubble or container mounts the store: `aread storage://…` reads a kept object
+- **The view is the data classification**, enforced by mounts: the system read-only
+  (`/usr`, `/etc`, `/opt`), the agent's folder writable and its `HOME`, `shared/` writable,
+  `system/` read-only, everything else absent (`log/` with the vault, the egress CA's key
+  and every agent's proxy nonce; `storage/`, the peers, the org's `.env`, the user's home
+  and what is installed in it). What the shims run on is shown where the system does not
+  hold it: the deno that runs the harness, the program and not its folder, and the module
+  cache, both read-only. Of a package checkout the view shows what its tools run on
+  (`src/`, `deno.json`, `deno.lock`), never the checkout's root, its `.env` and `.git`
+  among it. A secret is kept out of view by its
+  folder wherever it can be: a key file a folder the view shows holds — the vault's
+  (`deployment.vaultKey`), the org's `.env` under a stand that holds the org's folder — is
+  covered with an unreadable file when it is there, and only then, so no cover makes a
+  file. A cover holds while the file under it is the one there: a rename that replaces the
+  file (an editor's save, `sed -i`) uncovers it, and a file made after the bubble opened
+  was never covered. So every call checks each cover in the bubble's own view, and a watch
+  on the key files' folders checks at once; a bubble whose cover is gone ends, its jobs
+  with it, and the next call opens one that covers what is there. Between the replacement
+  and the watch's word a process in the bubble could read the file; the boot names a vault
+  key in a folder every bubble shows, so it can be moved out of view.
+  No bubble or container mounts the store: `aread storage://…` reads a kept object
   through the agent's door, and `--to` lands it for a program that needs the bytes (ffmpeg,
-  a transcriber). A session that stands elsewhere (`liquen cli` attached from a repo)
-  gets a bubble whose view adds that directory, writable, with the classification laid
-  over it again.
+  a transcriber). A session its principal stands elsewhere (`liquen cli` attached from a
+  repo, through the principal's door) gets a bubble whose view adds that directory,
+  writable, with the classification laid over it again; the agent's own door names no
+  place outside the view, so the view widens only where the principal stood.
+- **The org shows more by naming it** (`deployment.mounts`): each entry a path of this
+  machine, read-only unless it ends in `:rw`, never one that holds the org's folder or lies
+  in it. A PATH folder outside the system's is in view when an entry is it or holds it, and
+  the PATH a shell is issued is the harness's without the folders its view leaves out. The
+  boot prints both halves: the PATH folders a bubble shows, and the ones left out, each as
+  the entry that shows it, which for a tool that runs on files beside its PATH folder
+  (mise, nvm, uv, the Google Cloud SDK, Homebrew) is the tool's whole folder.
+  A mount that lies in the user's home is also laid at the same place in the agent's
+  folder, which is its shells' `HOME`, so a CLI finds the login it keeps (`~/.config/gh`)
+  where it looks; a PATH folder is not, since PATH finds it and the agent's own installs go
+  to the same place (`~/.local/bin`). What the agent has of its own there stays, and the
+  run log says the mount is at its own path alone. A mount lies on something, so bubblewrap
+  makes an empty folder or file in the agent's folder, all that this machine sees of it:
+  the harness records each before it is made (`log/bubbles/<agent>/places`) and takes it
+  away, still empty, when no bubble needs it: at a stop, or once the org names it no more.
+  Every agent can read what a mount shows, also while it answers someone outside the org,
+  so an entry names one tool's folder and not the one that holds every login.
 - **The processes are the bubble's own**: its own pid, IPC and UTS namespaces, so the
   harness and its peers are not in a shell's process table, and the environment is the
   one bash issues.
-- **The network is the machine's.** A bubble fences files, processes and the environment;
-  its shells reach the world, this machine's loopback and the egress proxy as a bare shell
-  does, a server the agent runs on loopback answers on this machine, and a grant naming a
-  local service is spent there through the proxy. Its abstract unix sockets are the
-  machine's too, since they belong to the network namespace.
+- **The network is the bubble's own** (`deployment.network: "own"`, the default): a
+  network namespace whose way out is pasta (the passt package), with nothing of this
+  machine in reach but the egress proxy. `unshare` makes the namespace around bubblewrap, in
+  a user namespace of the harness user's, since bubblewrap's own nested one holds no
+  capability over it; pasta attaches to bubblewrap's first process, configures the
+  namespace from this machine's interface, forwards no port either way but the proxy's,
+  out to this machine's loopback, so `HTTPS_PROXY`'s address answers inside, and maps no
+  address of the namespace to this machine. pasta dials from this machine what the
+  namespace sends, so each of this machine's own addresses (a container bridge's, a VPN's)
+  is made unreachable inside (`ip`, iproute2), and one that appears later is at the next
+  call. DNS is pasta's: the bubble's resolver file names one address, which pasta answers
+  from this machine's resolver, a loopback one (systemd-resolved's) included. The proxy,
+  the one way to this machine, refuses this machine to such a bubble, so a grant naming a
+  local service is spent only by agents on `"host"`; the bubble's loopback is its own, so
+  its shells are issued `NO_PROXY` for it, and a server an agent runs there answers them. pasta's life is the bubble's: it ends
+  within a second of bubblewrap's first process, whoever ends that, an adopted bubble keeps
+  its pasta, and a bubble's end kills it too. The proxy's port is part of a bubble's
+  identity, since pasta forwards that one: the proxy keeps its port across restarts unless
+  another process took it, and a bubble opened for another port is not adopted. Abstract
+  unix sockets belong to the network namespace, so this machine's are out of reach too.
+  `"host"` puts the bubbles on this machine's network, for an org whose agents should reach
+  its services: they reach the world, this machine's loopback and the proxy as a bare
+  shell does, a server an agent runs on loopback answers on this machine, and a grant
+  naming a local service is spent there through the proxy. Where pasta is missing, or
+  cannot attach to one bubble, that bubble is on this machine's network: the boot (and
+  `liquen status`) says so loudly, naming the package, and so does a missing `ip`. A root
+  harness's per-agent users and a gateway's sandboxes are not bubbles: the knob is theirs
+  to ignore.
 - **A bubble outlives the harness**, as its jobs do: each is recorded under
   `log/bubbles/<agent>/`, and the next harness adopts the one whose view (and holder) it
   would open itself. One opened by another version stays while a job runs in it and ends
-  once none does; `liquen stop` ends them all.
-- **What it asks of the machine**: Linux, bubblewrap and util-linux, and a harness that is
-  not root (the per-agent users of a root harness are the other way to enforce the same
-  classification). A tool installed under the user's home is visible by its PATH
-  directory alone; `deployment.mounts` shows more of the machine, read-only unless an entry
-  ends in `:rw`, never the org's folder, and the boot names a tool folder PATH reaches
-  into that no mount shows whole (mise, nvm, uv).
+  once none does. A stop ends them all, by their records once main is down, so a main
+  killed before its close (a turn wedged past the supervisor's grace) leaves none; a
+  restart and a reload leave them.
+- **What it asks of the machine**: Linux, bubblewrap and util-linux (2.38 or later, for
+  `unshare --map-current-user` and `nsenter --keep-caps`), pasta and iproute2 for a network
+  of its own, and a harness that is not root (the per-agent users of a root harness are the other way to enforce the same
+  classification).
 
 ### How a process ends when it cannot go on
 
@@ -3861,16 +4038,21 @@ The Docker layout, concretely — one volume, one project, root supervising:
 ```
 /app/                        the project, baked into the image: config.yaml (what the
                              org declares, git-tracked) · connectors/ · processors/ ·
-                             entrypoint.sh — /app/data is a symlink to /data
-/data/                       the single volume: the org's living state
-  log/                       root:root 0700 — the substrate; no agent reads it directly
+                             entrypoint.sh
+/app/data/                   the single volume, mounted where the project addresses it:
+                             the org's living state
+  log/                       root:root 0700 — the substrate, the vault, the egress CA's
+                             key and the proxy's nonces; no agent reads it directly
   shared/                    root:agents — the shared floor: folders 2775, files g+rw,
                              and a default ACL giving the group rwX
-  system/                    read-only for everyone — the harness's docs; ca.key, the
-                             egress CA's key, root's alone, 0600
+  system/                    read-only for everyone — the harness's docs and the egress
+                             CA's certificate
   agents/<name>/             <name>:agents 0700 — personal, invisible to peers
-/home/<name> → /data/agents/<name>    $HOME IS the workspace
+/home/<name> → /app/data/agents/<name>    $HOME IS the workspace
 ```
+
+The volume is mounted where the project addresses its data root: Deno's SQLite (2.9.7 on)
+opens no database whose path passes through a symlink, and the log is a database.
 
 A harness running as root gives Linux to its agents itself (`src/users.ts`): boot makes
 the `agents` group, then each agent's user, then the owners — a container's `/etc/passwd`
@@ -3884,8 +4066,9 @@ anything is laid on them and makes `system/` read-only once everything is; the s
 recursive, so a boot also mends ownership that drifted. The image holds the tools it runs
 (`groupadd`, `useradd`, `userdel`, `chown`, `chmod`, `setfacl`), and boot refuses, naming
 the tool, when one is missing. Off root — a laptop, bare or in bubbles — there is no user
-to make and none of it runs. The entrypoint links `/app/data` to the volume, does what is
-the org's own, and execs `liquen start`; bash spawns drop to the agent's own uid
+to make and none of it runs. The entrypoint runs under tini, process 1, which reaps the
+orphans an agent's commands leave; it does what is the org's own and execs
+`liquen start`; bash spawns drop to the agent's own uid
 (exec/bash.ts), so the kernel enforces the classification above. So does the git line of
 the ambient block: a repo's config names commands git runs, and the agent writes the
 config of any repo it stands in. What the HARNESS creates
@@ -3897,8 +4080,15 @@ the folder's whenever it lands, before boot hands the folder to the agent or aft
 owner and group are read off the folder, since the user may not be made yet, and a link
 there is never written through. Only the owner is set: a new doc has the default mode and
 a rewritten one keeps its own, since what an agent is to read and never edit is laid in
-`system/`, never in its folder or `shared/`. The image carries no state and no secret: `.dockerignore` keeps `data/` and `.env` out of `COPY`, and the
-entrypoint's `/app/data` link refuses a populated folder in its place.
+`system/`, never in its folder or `shared/`. The image carries no state and no secret: `.dockerignore` keeps `data/` and `.env` out of `COPY`, so nothing of the
+image's lies under the volume mounted at `/app/data`. Its module cache holds, at the
+release the org's lock pins, the modules the org runs by their URL, which no import
+reaches: main and the edge, each connection's `run.ts` and `config.ts`, the connect doors,
+the shims' modules and the exports the tasks name, listed off the release's own manifest.
+The docs a boot lays and the release's `deno.json` come with them, as modules main imports,
+so a container starts with the registry out of reach.
+`liquen` on its PATH is the org's `deno task`, so `docker exec <container> liquen <task>`
+runs one in the org.
 
 Local (dev, one user — same shape, no enforcement): `<root>/data/{log/, system/,
 shared/, agents/<name>/}` (the vault is a table in `log/log.db`) — `agents/<name>/` plays `/home/<agent>`. **An agent is a row
@@ -4046,12 +4236,14 @@ sqlite is SQLite in `data/log`, a Postgres URL is a schema of that database, its
 `PGPASSWORD` · docs — filesystem, or database, the table of that database, either engine ·
 vaultKey — what seals the vault at rest, a Cloud KMS key or a key file, null for nothing (§4) ·
 sandbox — this machine bare or in bubbles,
-or a gateway, which needs the docs in the database · mounts · sandboxSleepMinutes),
+or a gateway, which needs the docs in the database · mounts · network — a bubble's own,
+through pasta, or this machine's · sandboxSleepMinutes),
 `shared`
 (what every agent shares: timezone · locale ·
 backlogHours — the clock is the ORG's alone, one deployment one wall time — plus
 `shared.agents`, the defaults every agent inherits: model · effort · maxTokens · the
-window, compactAt · keepRecent · provider · tools · rules · the attention knobs · presence,
+window, compactAt · keepRecent · provider · tools · rules · the attention knobs · presence
+· sign, whether its git commits are signed by a key of its own (the secrets service),
 and `shared.connections`, the defaults every connection inherits: crowd · busy, the crowd
 rule of §2's silencing marks, each overridden by a `connections.<name>` subsection, which
 also lists the rooms it always reads, `follow`), `processors` (media→text commands, §5), `agents`
@@ -4180,9 +4372,11 @@ loudly, the same law as an unknown config key.
   through untouched (secrets only).
 - **Death is loud in the run log and nowhere else.** Exits restart with doubling backoff (1s
   → 60s cap, forgiven after a healthy minute); the supervisor never opens the event log. The outer layer
-  supervises `liquen start` itself: docker restart policy in the container (run with `--init` so
-  reparented grandchildren are reaped), the terminal locally. SIGTERM fans out to the
-  children, waits `system.stopTimeoutMs`, then SIGKILLs.
+  supervises `liquen start` itself: docker restart policy in the container, the terminal
+  locally. The supervisor waits only for the children it spawned, so the scaffold's image
+  runs tini as process 1, which reaps every grandchild reparented to it: none lingers as a
+  zombie holding its group alive. SIGTERM fans out to the children, waits
+  `system.stopTimeoutMs`, then SIGKILLs.
 - **Every child line arrives stamped** — `HH:MM:SS [name] …`, stdout/stderr split preserved
   (stdout is data, stderr is diagnostics) — so attribution is the harness's property, not a
   convention each service must remember: panics and stack traces land tagged too. The run
@@ -4206,7 +4400,9 @@ loudly, the same law as an unknown config key.
   whichever process makes the folder first makes it so, and the first to open an older
   org's narrows what it finds. No agent needs it: a door lives in the agent's own folder
   and the egress proxy is a TCP port. The consequence is the operator's: whoever runs a
-  `liquen` command on an org is the user the org runs as, root where root runs it.
+  `liquen` command on an org is the user the org runs as, root where root runs it. The
+  principal's doors are here too (`run/doors/`), which is what makes the place an attach
+  names the principal's alone (§9, the door).
 - **One port, and the connectors listen where they live.** The org binds one port,
   `edge.port`, and nothing else: every connector serves its ingest on a Unix socket under
   the org's own folder, `data/run/ingest/<service>.sock`, and main serves a sign-in door on
@@ -4309,7 +4505,8 @@ loudly, the same law as an unknown config key.
     a wait for that lock to come free — the process actually gone, not merely asked, which
     is what makes `liquen stop && liquen start` safe to say in one breath. A holder that
     will not go is named, never escalated: SIGKILLing a wedged supervisor orphans whatever
-    still holds its ports.
+    still holds its ports. Once every role is down, it ends the agents' bubbles the org's
+    records still name.
 - **`liquen update` is the org's version, not the harness's.** The org's `deno.jsonc` pins
   the package and its lock names the exact version every task runs, so updating is one
   `deno outdated --update --latest --min-dep-age 0 @liquen/liquen` against that manifest

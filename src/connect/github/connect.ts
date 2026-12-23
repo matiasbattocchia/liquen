@@ -30,7 +30,8 @@
  * the vault holds one, else `github:org`. The same rows feed the egress proxy: each door
  * writes the proxy declaration (`extra.env` + `extra.hosts`, below) onto its row, and main
  * fronts the org identity (else a lone user grant) as a GH_TOKEN placeholder spendable
- * only toward GitHub — an agent's `gh` works with no real credential in user space (§9).
+ * only toward GitHub — an agent's `gh`, and its `git` over HTTPS through the credential
+ * helper main issues beside the placeholder, work with no real credential in user space (§9).
  *
  * Arg (user door): the principal (default: the OS username). Env: none.
  */
@@ -62,9 +63,11 @@ export const APP_PREFIX = "github:app:";
 export const ORG_KEY = "github:org";
 /** The grant's proxy declaration (§9), written onto every identity row this connector
  *  mints: the env var main fronts the placeholder under (gh reads GH_TOKEN), and the only
- *  hosts the token may be spent toward (the swap refuses any other dial). */
+ *  hosts the token may be spent toward (the swap refuses any other dial): git's smart HTTP
+ *  on github.com, the API, and its uploads. A row that names the two API hosts alone is
+ *  raised to these as the store opens (store/log.ts v19, store/pg/schema.ts v10). */
 export const GRANT_ENV = "GH_TOKEN";
-export const GRANT_HOSTS = ["api.github.com", "uploads.github.com"];
+export const GRANT_HOSTS = ["github.com", "api.github.com", "uploads.github.com"];
 
 /* ── the app door: the App's credentials into the vault ──────────────────────────────── */
 

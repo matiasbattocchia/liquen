@@ -24,7 +24,8 @@
  * sees a log; and xi itself never subscribes: the tail belongs to main.
  */
 
-import { type Inputs, inputsOf, packageVersion, sameInputs } from "./inputs.ts";
+import { type Inputs, inputsOf, sameInputs } from "./inputs.ts";
+import { VERSION } from "./package.ts";
 import type {
   Action,
   AlarmEvent,
@@ -1646,7 +1647,7 @@ async function think(
       tools,
       ...(bins ? { bins } : {}),
       settings: settingsOf(config),
-      version: await packageVersion(),
+      version: VERSION,
     })
     : undefined;
   const stamped = stampsOf(ports.log);

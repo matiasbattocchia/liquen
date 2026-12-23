@@ -6,10 +6,4 @@
 # What is the org's own to do before it runs goes here, above the last line.
 set -eu
 
-# the single volume: the project addresses ./data, the container mounts /data. The link
-# replaces an empty folder and refuses a populated one — state baked into the image would
-# otherwise shadow the volume.
-rmdir /app/data 2>/dev/null || true
-ln -sfnT /data /app/data
-
 exec deno task start

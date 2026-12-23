@@ -105,6 +105,29 @@ Deno.test("seed installs the cascade; list inlines the always-layers and indexes
   }
 });
 
+Deno.test("the docs are the package's own modules: laying them reads no file of it and no network", async () => {
+  const root = await Deno.makeTempDir();
+  try {
+    const seed = JSON.stringify(new URL("./seed.ts", import.meta.url).href);
+    await Deno.writeTextFile(
+      `${root}/lay.ts`,
+      `import { bringSystemDocs, onFiles, seedAgent, seedOrg } from ${seed};
+       const bed = onFiles(${JSON.stringify(root)});
+       await seedOrg(bed);
+       await seedAgent(bed, "alter");
+       console.log((await bringSystemDocs(bed)).laid.length);`,
+    );
+    const only = [`--allow-read=${root}`, `--allow-write=${root}`, "--allow-sys", "--no-prompt"];
+    const out = await new Deno.Command(Deno.execPath(), {
+      args: ["run", "--no-config", ...only, `${root}/lay.ts`],
+    }).output();
+    assert(out.success, new TextDecoder().decode(out.stderr));
+    assert(Number(new TextDecoder().decode(out.stdout)) > 0);
+  } finally {
+    await Deno.remove(root, { recursive: true });
+  }
+});
+
 Deno.test("a scaffold is the org's once laid: an edit is kept, an emptied one stays empty", async () => {
   const root = await Deno.makeTempDir();
   try {

@@ -162,17 +162,9 @@ Deno.test("liquen update: each choice names its docs, as they lie under data/sys
   assertThrows(() => parseUpdateArgs(["--tasks"]), Error, "unknown argument --tasks");
 });
 
-Deno.test("the release's commands are its manifest's exports, by subpath", async () => {
-  const commands = (await packageCommands())!;
+Deno.test("the release's commands are its manifest's exports, by subpath", () => {
+  const commands = packageCommands();
   assert(commands.includes("log"));
   assert(commands.includes("start"));
   assert(!commands.includes(""));
-});
-
-Deno.test("a checkout's release is its deno.json: the version and the exports", async () => {
-  const { read } = await import("./package.ts");
-  const manifest = (await import("../deno.json", { with: { type: "json" } })).default;
-  const here = await read(new URL("./update.ts", import.meta.url).href);
-  assertEquals(here.version, manifest.version);
-  assertEquals(here.exports, manifest.exports);
 });

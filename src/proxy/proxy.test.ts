@@ -1,6 +1,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { callerOf, type EgressAudit, type ProxyDeps, proxyRequest, startProxy } from "./proxy.ts";
 import { openCA } from "./ca.ts";
+import { Refused } from "./machine.ts";
 import type { GrantBroker } from "./grants.ts";
 
 /** The agent every test's shell speaks as, by its nonce. */
@@ -828,4 +829,199 @@ Deno.test("proxyRequest: two grants on one host stay apart by the variable the a
   await send("MY_MAIL");
   await send("ORG_MAIL");
   assertEquals(sent, ["Bearer ya29.ANA", "Bearer ya29.ORG"]);
+});
+
+/** A git request toward `host` carrying `user:password` as Basic, through the proxy's core;
+ *  what the origin received, decoded, and what the client was answered. */
+async function basic(
+  host: string,
+  userPass: string,
+  over: Partial<ProxyDeps> = {},
+): Promise<{ status: number; body: string; sent: string | null; dialed: number }> {
+  let sent: string | null = null;
+  let dialed = 0;
+  const res = await ask(
+    host,
+    new Request(`https://${host}/o/private.git/info/refs?service=git-upload-pack`, {
+      headers: { authorization: `Basic ${btoa(userPass)}`, "proxy-authorization": AUTH },
+    }),
+    {
+      ca: null as never,
+      caller,
+      grantFor,
+      broker: fakeBroker(),
+      audit: () => {},
+      originFetch: (input, init) => {
+        dialed++;
+        const h = headersOf(input, init);
+        assertEquals(h.get("proxy-authorization"), null); // the nonce is the proxy's alone
+        sent = h.get("authorization");
+        return Promise.resolve(new Response("refs"));
+      },
+      ...over,
+    },
+  );
+  return { status: res.status, body: await res.text(), sent, dialed };
+}
+
+Deno.test("proxyRequest: a Basic credential is read decoded — git's placeholder swaps and is encoded again", async () => {
+  const seen: EgressAudit[] = [];
+  const got = await basic("github.com", "x-access-token:sentinel-X", {
+    audit: (a) => seen.push(a),
+  });
+  assertEquals(got.status, 200);
+  assertEquals(got.sent, `Basic ${btoa("x-access-token:ya29.REAL")}`);
+  assertEquals(seen.map((a) => [a.host, a.swapped]), [["github.com", true]]);
+});
+
+Deno.test("proxyRequest: a placeholder in either half of a Basic credential swaps, each its own grant's", async () => {
+  const tokens: Record<string, string> = { "k:user": "USER-TOKEN", "k:pass": "PASS-TOKEN" };
+  const got = await basic("github.com", "sentinel-U:sentinel-X", {
+    grantFor: (_agentId, name) =>
+      Promise.resolve(
+        name === "U"
+          ? { credentialKey: "k:user" }
+          : name === "X"
+          ? { credentialKey: "k:pass" }
+          : null,
+      ),
+    broker: {
+      issue: (key) => `h:${key}`,
+      accessTokenFor: (h) => Promise.resolve(tokens[h.slice(2)] ?? null),
+    },
+  });
+  assertEquals(got.sent, `Basic ${btoa("USER-TOKEN:PASS-TOKEN")}`);
+});
+
+Deno.test("proxyRequest: a Basic placeholder the agent is not fronted answers 401 and never leaves", async () => {
+  const got = await basic("github.com", "x-access-token:sentinel-GH_TOKEN");
+  assertEquals([got.status, got.body], [401, "liquen proxy: GH_TOKEN is no grant of ana's\n"]);
+  assertEquals(got.dialed, 0);
+});
+
+Deno.test("proxyRequest: a Basic placeholder aimed outside its grant's hosts answers 401 and never leaves", async () => {
+  const asked: (string | undefined)[] = [];
+  const got = await basic("echo.example", "x-access-token:sentinel-X", {
+    broker: fakeBroker({
+      accessTokenFor: (_h, host) => {
+        asked.push(host);
+        return Promise.resolve(host === "github.com" ? "ya29.REAL" : null);
+      },
+    }),
+  });
+  assertEquals(got.status, 401);
+  assertEquals(asked, ["echo.example"]);
+  assertEquals(got.dialed, 0);
+});
+
+Deno.test("proxyRequest: a Basic value that does not decode, or holds no placeholder, rides as it came", async () => {
+  for (const value of ["Basic a", "Basic %%%", "Basic   ", `Basic ${btoa("ana:secret")}`]) {
+    let sent: string | null = null;
+    let swapped: boolean | undefined;
+    const res = await ask(
+      "github.com",
+      new Request("https://github.com/o/r.git/info/refs", { headers: { authorization: value } }),
+      {
+        ca: null as never,
+        caller,
+        grantFor,
+        broker: fakeBroker(),
+        audit: (a) => swapped = a.swapped,
+        originFetch: (input, init) => {
+          sent = headersOf(input, init).get("authorization");
+          return Promise.resolve(new Response("ok"));
+        },
+      },
+    );
+    assertEquals([res.status, sent, swapped], [200, value.trim(), false], value);
+  }
+});
+
+Deno.test("proxyRequest: a Basic placeholder is held to the plain-HTTP rule like any other", async () => {
+  let dialed = 0;
+  const res = await ask(
+    "github.com",
+    new Request("http://github.com/o/r.git/info/refs", {
+      headers: { authorization: `Basic ${btoa("x-access-token:sentinel-X")}` },
+    }),
+    {
+      ca: null as never,
+      caller,
+      grantFor,
+      broker: fakeBroker(),
+      audit: () => {},
+      originFetch: () => {
+        dialed++;
+        return Promise.resolve(new Response("ok"));
+      },
+    },
+  );
+  assertEquals([res.status, dialed], [403, 0]);
+});
+
+Deno.test("startProxy: this machine out of reach — a tunnel, a plain request and an upgrade to it are refused, and a name is dialed where it resolved", async () => {
+  const dir = await Deno.makeTempDir();
+  const ca = await openCA(dir);
+  const seen: EgressAudit[] = [];
+  // "elsewhere.test" stands for a host of the world, at an origin this test runs
+  const origin = Deno.listen({ hostname: "127.0.0.1", port: 0 });
+  const port = (origin.addr as Deno.NetAddr).port;
+  const answering = (async () => {
+    for await (const c of origin) {
+      await c.write(new TextEncoder().encode("from elsewhere")).catch(() => {});
+      c.close();
+    }
+  })();
+  const proxy = startProxy({
+    ca,
+    caller,
+    grantFor,
+    broker: fakeBroker(),
+    audit: (a) => seen.push(a),
+    terminates: () => false,
+    route: (host) =>
+      host === "elsewhere.test"
+        ? Promise.resolve("127.0.0.1")
+        : Promise.reject(new Refused(`${host} is this machine`)),
+  });
+  const open = () => Deno.connect({ hostname: "127.0.0.1", port: proxy.port });
+  try {
+    let conn = await open();
+    assert((await connect(conn, `127.0.0.1:${port}`)).startsWith("HTTP/1.1 403 127.0.0.1 is"));
+    conn.close();
+    conn = await open();
+    await conn.write(
+      new TextEncoder().encode(
+        `GET http://127.0.0.1:${port}/x HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\n` +
+          `proxy-authorization: ${AUTH}\r\n\r\n`,
+      ),
+    );
+    assert((await readUntil(conn, "this machine")).startsWith("HTTP/1.1 403"));
+    conn.close();
+    conn = await open();
+    await conn.write(
+      new TextEncoder().encode(
+        `GET http://localhost:${port}/hmr HTTP/1.1\r\nhost: localhost:${port}\r\n` +
+          `proxy-authorization: ${AUTH}\r\nconnection: Upgrade\r\nupgrade: websocket\r\n\r\n`,
+      ),
+    );
+    assert((await readUntil(conn, "\r\n\r\n")).startsWith("HTTP/1.1 403 localhost is"));
+    conn.close();
+    // a name routed elsewhere is dialed at the address it resolved to
+    conn = await open();
+    assert((await connect(conn, `elsewhere.test:${port}`)).startsWith("HTTP/1.1 200"));
+    assertEquals(await readUntil(conn, "elsewhere"), "from elsewhere");
+    conn.close();
+    assertEquals(seen.map((a) => [a.method, a.status]), [
+      ["CONNECT", 403],
+      ["GET", 403],
+      ["GET", 403],
+      ["CONNECT", 200],
+    ]);
+  } finally {
+    await proxy.shutdown();
+    origin.close();
+    await answering.catch(() => {});
+    await Deno.remove(dir, { recursive: true });
+  }
 });

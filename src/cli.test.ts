@@ -1,6 +1,7 @@
 import { assertEquals, assertStringIncludes } from "@std/assert";
 import { start } from "./raise.ts";
 import { canned, scripted } from "./testing.ts";
+import type { ToolResultEvent } from "./types.ts";
 
 Deno.test({
   name:
@@ -53,6 +54,51 @@ Deno.test({
     } finally {
       await main.stop();
       await Deno.remove(root, { recursive: true });
+    }
+  },
+});
+
+Deno.test({
+  name: "liquen cli: the agent's shell stands in the folder its principal attached from",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    const root = await Deno.makeTempDir();
+    const here = await Deno.realPath(await Deno.makeTempDir({ prefix: "mu-here-" }));
+    await Deno.writeTextFile(
+      `${root}/config.yaml`,
+      "shared:\n  agents:\n    model: claude-x\n    maxTokens: 1024\nagents:\n  ana: {}\n",
+    );
+    const { transport } = scripted([
+      canned([{ kind: "tool_use", name: "bash", input: { command: "pwd" } }], "tool_use"),
+      canned([{ kind: "assistant", text: "acá" }], "end_turn"),
+    ]);
+    const main = await start({ dir: `${root}/data`, root, debounceMs: 0 }, { transport });
+    try {
+      const out = await new Deno.Command(Deno.execPath(), {
+        args: [
+          "run",
+          "-A",
+          new URL("./cli.ts", import.meta.url).pathname,
+          "--dir",
+          root,
+          "--agent",
+          "ana",
+          "--timeout",
+          "20",
+          "¿dónde estás?",
+        ],
+        cwd: here, // outside the org, and outside every folder the agent has
+        stdout: "piped",
+        stderr: "piped",
+      }).output();
+      assertEquals(out.code, 0, new TextDecoder().decode(out.stderr));
+      const [result] = await main.log.read({ types: ["tool_result"] }) as ToolResultEvent[];
+      assertEquals(String(result.parts[0].data.output).trim(), here);
+    } finally {
+      await main.stop();
+      await Deno.remove(root, { recursive: true });
+      await Deno.remove(here, { recursive: true });
     }
   },
 });

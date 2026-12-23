@@ -7,8 +7,10 @@
  * beside the system's. `SSL_CERT_FILE` replaces a tool's trust store, so the shell gets a
  * bundle of the system roots and this CA (`writeTrustBundle` in `sandbox.ts`); node and deno
  * add `caPath` to their own roots. A tool reaches every host as the machine does, and the
- * proxy answers for the ones it fronts. The CA private key never leaves the broker side
- * (mode 600, never issued into an env).
+ * proxy answers for the ones it fronts. The CA private key never leaves the broker side: it
+ * lies under the data root's `log/`, mode 600, which no shell's view holds and no agent's
+ * user may enter, and it is never issued into an env. The certificate lies under `system/`,
+ * where every shell reads it.
  *
  * Leaves are minted lazily per host and cached — a handful over a process's life (the Google
  * REST hosts). openssl does the X.509 work: no pure-JS cert builder, no third-party dep.
@@ -35,11 +37,36 @@ async function sh(args: string[]): Promise<void> {
   }
 }
 
-/** A fresh root: key and certificate made in a scratch folder beside the pair, then renamed
+/** `from` moved to `to`: renamed, or copied and removed where a rename cannot reach. */
+async function move(from: string, to: string): Promise<void> {
+  try {
+    await Deno.rename(from, to);
+  } catch (err) {
+    if (err instanceof Deno.errors.NotFound) throw err;
+    await Deno.copyFile(from, to);
+    await Deno.remove(from);
+  }
+}
+
+/** Where the proxy keeps `name`, a secret of its own: under the data root's `log/`, which no
+ *  shell's view holds and no agent's user may enter. A `system/<name>`, which every shell
+ *  reads, is moved there, over whatever `log/` holds: what wrote it there wrote it last. */
+export async function keptOutOfView(dir: string, name: string): Promise<string> {
+  const at = `${dir}/log/${name}`;
+  await Deno.mkdir(`${dir}/log`, { recursive: true });
+  try {
+    await move(`${dir}/system/${name}`, at);
+  } catch (err) {
+    if (!(err instanceof Deno.errors.NotFound)) throw err;
+  }
+  return at;
+}
+
+/** A fresh root: key and certificate made in a scratch folder beside the key, then moved
  *  into place, the key first, so a reader never finds a certificate whose key is still
  *  being written. */
 async function mintRoot(dir: string, caPath: string, caKey: string): Promise<void> {
-  const tmp = await Deno.makeTempDir({ dir: `${dir}/system`, prefix: ".ca-" });
+  const tmp = await Deno.makeTempDir({ dir: `${dir}/log`, prefix: ".ca-" });
   try {
     await sh([
       "req",
@@ -63,21 +90,21 @@ async function mintRoot(dir: string, caPath: string, caKey: string): Promise<voi
     await Deno.chmod(`${tmp}/ca.key`, 0o600);
     await Deno.chmod(`${tmp}/ca.pem`, 0o644);
     await Deno.rename(`${tmp}/ca.key`, caKey);
-    await Deno.rename(`${tmp}/ca.pem`, caPath);
+    await move(`${tmp}/ca.pem`, caPath);
   } finally {
     await Deno.remove(tmp, { recursive: true }).catch(() => {});
   }
 }
 
-/** Open the CA under the data root's `system/`, minting the pair where it is not whole.
- *  Each install holds a root of its own, so a key read off one org signs for no other;
- *  nothing trusts it except the children we hand `SSL_CERT_FILE`, so its whole job is
- *  making a tool dial our proxy instead of the host. openssl signs against files and
- *  `SSL_CERT_FILE` names one. */
+/** Open the CA, its certificate under the data root's `system/` and its key under `log/`
+ *  (`keptOutOfView`), minting the pair where it is not whole. Each install holds a root of
+ *  its own, so a key read off one org signs for no other; nothing trusts it except the
+ *  children we hand `SSL_CERT_FILE`, so its whole job is making a tool dial our proxy
+ *  instead of the host. openssl signs against files and `SSL_CERT_FILE` names one. */
 export async function openCA(dir: string): Promise<CA> {
   const caPath = `${dir}/system/ca.pem`;
-  const caKey = `${dir}/system/ca.key`;
   await Deno.mkdir(`${dir}/system`, { recursive: true });
+  const caKey = await keptOutOfView(dir, "ca.key");
   const has = (path: string) => Deno.stat(path).then(() => true, () => false);
   if (!(await has(caPath) && await has(caKey))) await mintRoot(dir, caPath, caKey);
 

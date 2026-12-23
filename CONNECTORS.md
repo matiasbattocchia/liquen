@@ -175,8 +175,13 @@ no event, because a tool credential is capability, not identity. A connector tha
 provisions such tokens (an agent's own, minted by the service it fronts) writes them by
 the door's own path: `connectToken(store, args, token)` from `@liquen/liquen/connector`
 checks the declaration and the roster, probes when asked, writes the row and says what
-`frontedFor` will make of it; `src/connect/token/grant.ts`. A handle a tool base64s
-or signs over (Basic, SigV4) can't ride this path; such schemes belong broker-side.
+`frontedFor` will make of it; `src/connect/token/grant.ts`. A handle a tool sends as
+Basic rides it, read decoded; one a tool signs over (SigV4) can't, and such schemes belong
+broker-side. git takes a credential from a helper alone, never from the environment: an
+agent fronted a grant for a git host is issued one for that host, and the grant names the
+host git speaks to (`github.com` for the GitHub connector's rows, beside the API's);
+`GIT_HOSTS` in `src/sandbox.ts` lists the git hosts, each with its variable and the user
+the host takes a token as.
 The model key is not a tool credential and is never fronted: `liquen connect ai <provider>
 [--agent <id>]` (`src/connect/ai/connect.ts`) writes `ai:<provider>` or
 `ai:<provider>:<agent>`, which main's transport reads at every call (DESIGN §4).

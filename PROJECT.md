@@ -1263,7 +1263,7 @@ contract beyond `cwd: root`. What remains: spawn main + one child per `connectio
 (`Deno.execPath() run -A <run.ts>`, env untouched), respawn on exit with doubling backoff
 (1s → 60s, forgiven after a healthy minute), SIGTERM fan-out with `system.stopTimeoutMs`
 then SIGKILL. Death is loud on stderr and nowhere else; the outer layer (docker restart,
-`--init` for reaping, the terminal) supervises `liquen start` itself.
+the image's tini as process 1 for reaping, the terminal) supervises `liquen start` itself.
 
 Two decisions shaped it beyond the loop:
 
@@ -7986,6 +7986,531 @@ which keeps the store's field-by-field merge. An ADC file of type `external_acco
 (workload identity federation off GCP) is refused; the metadata server and a user's or a
 service account's file are read. A connector started on its own, outside `liquen start`,
 is not seen by `unseal`'s check that the org is stopped.
+
+### git over HTTPS never worked through the proxy (2026-12-18) — FIXED
+
+DESIGN §9 said the sandbox held no token "binary-agnostic (git included)", and `gh` did
+work, but `git clone` of a private GitHub repo from an agent's shell failed three ways at
+once. git's libcurl is built with a CA path of its own and never reads `SSL_CERT_FILE`, so
+on any host the proxy terminated git failed TLS (`unable to get local issuer
+certificate`) where curl and gh accepted the same leaf. The GitHub grant named
+`api.github.com` and `uploads.github.com` only, so `github.com`, where git's smart HTTP
+is, was bridged blind and GitHub got the placeholder. And git sends a credential as Basic
+(`x-access-token:sentinel-GH_TOKEN`, base64'd), the only form GitHub's smart HTTP reads,
+where the swap looked for `sentinel-` in raw header values and base64 never spells it;
+git also takes a credential from a helper alone, and pods have git and no gh to be one.
+
+Now the shells are issued `GIT_SSL_CAINFO`, the same bundle; the GitHub connector's rows
+name `github.com` first, and the store raises the rows it wrote before (`github:` less its
+apps, under `GH_TOKEN`, naming the two API hosts exactly) at the next open, SQLite v19 and
+Postgres v10, leaving a row whose hosts were written any other way (a `token` door's) as it
+was; the proxy reads an `Authorization: Basic` value decoded, swaps either half under the
+same grant rules, and encodes it again; and an agent fronted `GH_TOKEN` with `github.com`
+in its hosts is issued a helper for `https://github.com` in git's config list
+(`GIT_CONFIG_COUNT`, after any list the agent exports), answering `get` with
+`x-access-token` and `$GH_TOKEN`. The CA and the hosts land together: the proxy terminates
+`github.com` for every agent once any row names it, and git without the bundle would fail
+there, public repos included. An end-to-end test in `sandbox.test.ts` runs real git and gh
+in an agent's shell against `git http-backend` behind the real proxy: clone, push,
+submodules, `gh repo clone`, a chunked push, a public clone by an agent with no grant, and a
+host no grant names. It passes too in the turtle-agents pod image, whose Debian git runs on
+libcurl-gnutls (no gh there, so that case is skipped), when the container has an init.
+
+Open: without one it does not. The pods `exec` `liquen start` as PID 1, which reaps no
+orphan, and a `git clone` over HTTP(S) that fails (refused, unauthenticated, unreachable)
+exits leaving a child `git` unreaped: it stays a zombie in the job's group, so the bash
+tool answers "left running" for an end that never comes. An init in the image
+(`tini`) or `shareProcessNamespace` reaps it. Git LFS is untried (its batch API is on `github.com` and asks the same helper; its
+objects come from hosts no grant names, bridged blind). A tool that reads neither bundle
+variable, nor the system roots through OpenSSL (a binary with roots compiled in), now meets
+the liquen leaf on `github.com` as it already did on the API hosts. A store raised to v19 or
+v10 is refused by an older liquen, as every raise is. A `token` row an operator declared
+for GitHub names the hosts given at `liquen connect token`, and needs `github.com` added
+there for git.
+
+### An agent signs its commits, and the key stays in the vault (2026-12-20) — LANDED
+
+Agents push to GitHub through the proxy, and some repositories take signed commits alone, so
+an agent's commits were rejected there at push. The key has to stay out of the agent's
+shell the way the token does. The root side was already a secrets service in all but name
+(the vault holds the secrets, the proxy spends tokens for the agent); it now answers named
+operations through the door's `secret` op (`secrets.ts`), and its first is `sign`.
+
+Each agent whose `sign` is on (a `shared.agents` key, off by default) has an Ed25519 key
+of its own, the vault row `sign:<agent>`: the private key a secret field, sealed like the
+rest, and the public key in `extra`, which `liquen status` prints. main makes it when
+signing turns on, at boot or at the reload's reconcile, so its public half can be
+registered before the agent's first commit. The agent's shells are issued, in git's config
+list, `gpg.format=ssh`, `user.signingkey=key::<its key>`, `commit.gpgsign`, and
+`gpg.ssh.program` pointing at `liquen-sign`, a shim under `system/libexec` (off PATH)
+running `bin/sign.ts`. Every commit is signed; a tag only when the agent asks
+(`git tag -s`), so a plain `git tag <name>` stays lightweight and needs no message. git hands it what it hands ssh-keygen,
+`-Y sign -n git -f <key file> -U <buffer>` (checked on git 2.47, the pods', and 2.55); it
+sends the buffer itself to the agent's door, and main signs: PROTOCOL.sshsig, sha512, byte
+for byte what `ssh-keygen -Y sign` makes with the same key, so the pods need no OpenSSH.
+The root side signs only for an agent whose `sign` is on, only in namespace `git`, only a
+commit, a tag or a push certificate of at most 1 MiB, and only with the agent's own key,
+and says every signature and refusal in the run log with the object's headers and subject.
+The run log is the one record of what was signed, with no table in the store, and it is
+bounded: past its cap its older half is let go, signature lines with it. That loss is
+accepted; the commits carry their own signatures.
+The checking verbs are refused at once. Who may ask is the door's identity: as root a peer's
+uid cannot connect to another agent's door, a bubble shows its agent no peer's door, and a
+bare shell reaches every door, as it reaches every proxy nonce.
+
+Tests: the signature against ssh-keygen's own for the same key and message; the
+guardrails; a sealed vault; and an end-to-end run of a running org in which real git
+commits, amends and a `git tag -s` in an agent's shell, `git verify-commit`,
+`git verify-tag` and `ssh-keygen -Y verify` accept the signatures, a plain `git tag` stays
+lightweight and an annotated one unsigned, `git log --show-signature` is refused without a wait, and an agent
+with signing off is refused by its own door. It runs bare, in a bubble, and in the
+turtle-agents pod image (`29bf6cc7d`, git 2.47, no ssh-keygen) as root, each agent its own
+user, where a peer's shell cannot reach the door and the signature is checked by a reading
+of the format made apart from the writer; a commit and a tag signed in that image verify
+with ssh-keygen on the host. No schema change: to roll back to 0.1.85, take `sign` out of
+`config.yaml`, which that release refuses as an unknown key; the store's `sign` rows and
+the `sign:` vault rows are inert to it.
+
+Open: registering the public half on the member's GitHub account is the Sonar GitHub
+gateway's work, and until it is done a signed commit shows Unverified. Follow-up: key
+rotation has no command, and waits for that gateway, which will register keys; until then a
+key goes only by its row's removal by hand (`connect --remove` takes connector rows alone),
+after which main makes a new one. A gateway sandbox's shells get no signer.
+
+### A bubble read every agent's proxy nonce and the egress CA's key (2026-12-21) — FIXED
+
+Every bubble shows `data/system/`, read-only, and the proxy kept two secrets there:
+`proxy.json`, its port and every agent's nonce, and `ca.key`, the liquen CA's private key.
+A nonce is the password an agent's `Proxy-Authorization` carries, so a shell that read the
+file reached the proxy as any other agent and spent that agent's grants, and one that read
+the key could mint a leaf every agent's shell trusts. Both were 0600, which keeps them from
+the agents' users of a root harness and from no bubble: its shells run as the harness's own
+uid. A root harness let them out another way: a file an agent names to attach is read by
+the harness, as root, anywhere under the agent's folder, `shared/` or `system/`, so a
+`send` could carry either away.
+
+Laying an unreadable file over each in the bubble, as the org's `.env` is laid over in a
+bubble standing in the org's folder, does not hold. bwrap lays nothing over a file that is
+not there under a read-only folder: `--ro-bind-try` forgives a missing source and never a
+missing target, and the bubble fails to open (`Can't create file …: Read-only file
+system`). And the harness writes `proxy.json` by renaming a scratch file over it, which
+detaches a mount another namespace holds on the file it replaces: a bubble read the new
+state, every nonce in it, from the first nonce issued after it opened.
+
+Both secrets, and the scratch files they are written through, now lie in `data/log/` beside
+the vault (`keptOutOfView` in `ca.ts`): no bubble shows it, no attach reaches it, and an
+agent's user of a root harness cannot enter it. The certificate and the trust bundle stay in
+`system/`. The proxy's start moves an org's `system/ca.key` and `system/proxy.json` there,
+the CA and every nonce as they were, so a job that outlived the harness reaches the next
+one as before. A bubble also lays an unreadable file over the key files a folder in its view
+may hold: the vault's (`deployment.vaultKey`), and the `.env` of the package checkout an org
+links to, which the bubble shows whole. It lays one only over a file that is there as the
+bubble opens, since bwrap would make the file where it is not.
+
+Tests: a bubbled shell spends its grant over TLS through the proxy, trusting the liquen leaf
+through the bundle, and nothing under the data root in its view holds a peer's nonce or a
+private key (the same test finds both files on the code before); the move keeps the CA and
+the address a restarted harness answers at; a key file in a mount reads as nothing, and one
+missing from a read-only mount or a writable one opens the bubble and makes no file. By hand,
+a throwaway org in bubbles, first on 0.1.85: an agent's shell read the other's nonce in
+`system/proxy.json` and reached the proxy as it; then on this change, the same org moved
+both files to `log/` with the CA and the nonces unchanged, the shell found neither nonce nor
+key, read nothing of the vault's key file in its mount, and reached a fronted host over TLS
+(the liquen CA's leaf) and an unfronted one through a tunnel.
+
+Open: an unreadable file laid over a key holds while that file is the one there, so a key
+file or `.env` replaced by a rename (an editor's save, `sed -i`) shows through in a bubble
+opened before.
+
+### The scaffold's image had no init (2026-12-20) — FIXED
+
+The scaffold's Dockerfile ran the entrypoint as process 1, and with it `deno task start`.
+Linux hands every orphan to process 1, and neither `deno task` nor `liquen start` waits for
+any process but its own children, so an orphan an agent's command left (the child `git` of
+a failed clone, above) stayed a zombie, kept its process group alive, and the bash tool
+answered "left running". The image now runs `/tini -- ./entrypoint.sh`: tini, which every
+Deno base image ships at `/tini` (their own entrypoint runs it), is process 1 and reaps
+them. `docker stop` still reaches `liquen start`, which stops its processes as before. An
+org's Dockerfile is its own from `liquen init` on, so an org scaffolded earlier takes the
+line by hand.
+
+### The scaffold's org did not boot on Deno 2.9.7 (2026-12-21) — FIXED
+
+The scaffold mounted the volume at `/data` and its entrypoint linked `/app/data` to it. From
+Deno 2.9.7 on, `node:sqlite` will not open a database whose path passes through a symlink,
+a linked folder or a linked file alike (`unable to open database file`), while `Deno.open`
+through the same link still works. liquen adds no check of its own there: `liquen start`
+opens `<root>/data/log/log.db` as the path reads (only main resolves its data root to the
+real path), so an org built on `denoland/deno:latest` (2.9.8) died at that first open. The image now declares
+`VOLUME /app/data` and the run mounts the volume there (`-v ./data:/app/data`), with no link;
+the entrypoint is down to `exec deno task start`, and an agent's home is
+`/home/<name> → /app/data/agents/<name>`. turtle-agents mounted at `/app/data` already. An
+org scaffolded earlier moves its mount and drops the two lines of its entrypoint by hand.
+
+### The scaffold's image has python3, rg and fd (2026-12-21) — LANDED
+
+An agent reaches for python3 to read a file or a JSON answer, and DESIGN.md's exec plane
+already said the image ships `rg` and `fd`, which the bash tool's description points at;
+the scaffold's image had none of them. It now installs `python3`, `ripgrep` and `fd-find`,
+with `/usr/local/bin/fd` linked to Debian's `fdfind`, as turtle-agents' image does. Its apt
+layer grows from 105 MB to 156 MB. Each runs in an agent's shell as the agent's own user.
+
+### The scaffold's image caches what the org runs by URL, and has `liquen` (2026-12-21) — LANDED
+
+`deno install` caches the graph the org's imports reach, which left out what liquen runs by
+its URL: `liquen start` spawns each connection's `run.ts`, boot warms the shims' modules
+(`bin/afs.ts`, `bin/fetch.ts`, `bin/html.ts`) once an agent's ground is laid, and
+`liquen connect` runs its door's `connect.ts`. Each of them was fetched from jsr.io when
+first run in a container. The image now reads the locked version off `deno.lock`, lists
+off that release's `_meta.json` every export and every `src/main.ts`, `src/edge.ts`,
+`src/connect/<service>/{run,connect,config}.ts` and `src/bin/*.ts`, and caches them, so the
+list follows the release with no names in the template. `/usr/local/bin/liquen` runs
+`@liquen/liquen/liquen` with `/app/deno.jsonc`, so `docker exec <container> liquen status`
+works where the exec lands, as in turtle-agents' image.
+
+Built from the scaffold on denoland/deno:2.9.8 at 0.1.85: with the network cut, 37 of the
+49 listed modules loaded before and all 49 after; making an agent in a running container
+fetched `bin/afs.ts`, `bin/fetch.ts` and `bin/html.ts` before and nothing after. The cache
+layer grows from 64.8 MB to 81.6 MB; with the tools above, the image goes from 373 MB to
+436 MB.
+
+### Where a session stands is the principal's to say (2026-12-21) — FIXED
+
+A `tail`'s `cwd` is where the session's shell stands while the attach lives, so that the
+agent works where its principal does (§9). The door took it from any connection, and the
+agent's door is in the agent's folder, where its own commands reach it: the choice of a
+place was the agent's as much as the principal's, and in a bubble a place outside the view
+is a wider view.
+
+main now serves each agent's door on a second socket, `run/doors/<name>.sock`
+(`principalDoor`): `run/` is 0700, the org's user's, and in no bubble's view. Both speak
+every op. On the agent's own a `cwd` must lie in the agent's folder, `shared/` or
+`system/`, read with its `..` resolved, and any other place refuses the tail before the
+shell moves, on a paused agent's door as on a running one's. `liquen cli`, `liquen repl`
+and `liquen log tail` attach on the principal's socket, and on the agent's own when that
+one cannot be reached, as from inside the agent's sandbox, where a `cwd` is the agent's
+own place anyway. By mode: in a bubble this is what keeps the view the agent's; as root,
+a place was already tried as the agent's uid, and the principal's socket is root's alone,
+which is who `docker exec … liquen cli` runs as; bare, the agent's uid is the org's and
+reaches `run/`, so the line is convention there, like the rest of a bare shell; a
+gateway's sandbox reaches neither socket and stands in its workspace whatever is named.
+
+Weighed and left: telling a connection from inside the sandbox by its peer (credentials,
+pid namespace) needs `SO_PEERCRED`, which Deno's unix sockets do not expose; a token the
+principal reads out of `log/` would put a secret on the wire for what a socket's location
+already proves, as it proves the agent for every door.
+
+Tests: on the agent's own socket a place outside its folder, `shared/` and `system/` is
+refused however it is spelled and the shell is never stood, one in `shared/` is stood, and
+the principal's socket stands a session anywhere, running or paused; in a bubble, a tail
+sent from inside on the agent's door naming a folder outside is refused, the shell stays
+home and the folder out of view, and the same folder named on the principal's door is
+where the next call runs; `liquen cli` run from a folder outside the org gets the agent's
+`pwd` there; the principal's socket is 0600 in a 0700 folder.
+
+### `liquen stop` left an org's bubbles running (2026-12-21) — FIXED
+
+On an org started with `liquen start -D`, `liquen stop` left both of its bubbles, the
+agent's own and the one a `liquen cli` session stood in, and every job in them. The stop
+took the right path: the supervisor asks main with SIGINT, the signal whose close ends the
+jobs and the bubbles. But it SIGKILLs main `STOP_TIMEOUT_MS` after asking, and main spends
+up to that same bound settling a turn in flight before it reaches the sandbox's close. With
+a turn waiting on its model, main died first, and the bubbles, each in a session of its own
+so that a restart's next harness can adopt it, stayed as a restart would leave them.
+Reproduced on a throwaway org with a turn hung on a model endpoint that never answers.
+
+The grace stays as it is (the comment on `STOP_TIMEOUT_MS` says why). Instead a stop's end of
+the bubbles no longer rests on main living through its close: once every process of a
+stopped run is down, the supervisor ends every bubble the org's records still name
+(`endBubbles`, exec/bubble.ts), and says how many it ended in the run log, and `liquen stop`
+does the same once every role is down, which also clears bubbles a crashed run left. A
+restart (SIGHUP) and a reload's restart of main (SIGTERM) leave them for the next main,
+which adopts them as before.
+
+Tests: `endBubbles` ends the agent's bubble and a wider one a session stood in, each with
+its job, after the harness left them, and removes their records; an org started with `-D`
+whose main is stopped (SIGSTOP), so the grace kills it before its close, keeps no bubble
+after `liquen stop`, and the run log says the supervisor ended it (the same test fails on
+the code before). By hand on a throwaway org: a stop with a turn in flight, in daemon mode
+and at a ctrl-c of a foreground run, leaves no bubble; a `liquen restart` keeps the same
+bubble, adopted by the next main.
+
+Open: an agent's bare-shell jobs (no bubble) of a main the grace kills keep running until
+the next main adopts them, since nothing but main's close ends them.
+
+### A cover over a secret held only until a rename (2026-12-21) — FIXED
+
+The entry on the proxy's nonces left this open: a bubble covers a key file with
+`/dev/null`, and a mount on a file holds while that file is the one there. A rename that
+replaces it (an editor's save, `sed -i`, write-and-rename) detaches the mount in every other
+namespace, and the bubble sees the new file. The org's `.env` cover had a second fault:
+`--ro-bind-try /dev/null <root>/.env` under a stand that holds the org's folder made an
+empty `.env` on this machine when the org had none, since bwrap makes the file it lays a
+mount on, and that stand is a writable bind of the folder.
+
+The rule now is to keep a secret out of view by its folder, and to cover a file only where
+its folder has to be shown:
+
+- **A package checkout shows what its tools run on.** A bubble bound a linked checkout
+  whole, `.env` and `.git` included, and covered its `.env`. It binds `src/`, `deno.json`
+  and `deno.lock` now, and nothing else of it. Checked in a bubble: without `deno.json` the
+  shims' bare imports do not resolve, and without the lock Deno sets up the npm packages
+  the config names on every call; with the three, `aread`, `fetch` and `liquen-sign` run
+  as before. A file bind keeps the file it was laid on, so the inodes of the two files are
+  part of the view's identity: a checkout whose config or lock was replaced (a pull, a
+  `deno add`) is another view, and its bubble is not adopted.
+- **The org's `.env`, under a stand that holds the org's folder**, is the one cover a
+  view cannot do without, since showing the org's code is what the stand is for. It is
+  covered when it is there, and a missing one is left missing. Every call checks each of
+  its bubble's covers, through the holder's root (`/proc/<holder>/root`), and a watch on
+  the key files' folders checks every bubble at once. A bubble whose cover is gone, or
+  whose key file was made after it opened, ends with its jobs, says so in the run log, and
+  the next call opens one that covers what is there.
+- **The vault's key file** keeps its cover as a second line, under the same checks, and the
+  boot names it (`[vault] deployment.vaultKey … lies in …`) when it lies in a folder every
+  bubble shows: the system, the tools' folders and PATH, the org's mounts, any agent's
+  folder, `shared/`, `system/`.
+
+Laying the cover again inside the running bubble was tried first and cannot work without a
+helper of our own: with `--dev`, bwrap makes its namespaces in a user namespace that maps
+root, mounts devpts there, and then moves the sandbox into a nested one, so the bubble's
+mount namespace belongs to a user namespace no process remains in. A process that enters
+the holder's has every capability there and none over those mounts (`mount(2)` answers
+EPERM), and `mount(8)` refuses any caller that is not root besides. Ending the bubble is
+what is left.
+
+The trade-off: between the replacement and the watch's check, milliseconds while a harness
+runs, a process in the bubble could read the file; with no harness running (a restart) the
+window lasts until the next harness checks the bubble as it adopts it. And the jobs of a
+bubble whose cover went end with it: a stood session's, for an edit of the org's `.env`, or
+an agent's own, for a rotation of a vault key kept in a folder it shows.
+
+Tests: a bubble lists `deno.json`, `deno.lock` and `src` at the checkout's root, and the
+shims run; a stand in an org with no `.env` makes none; a `.env` renamed into place ends
+the stood bubble and its job with no call made, and the next call reads nothing of it,
+nor of one made after the bubble opened; `shownFolder` names the folder a bubble shows a
+path in, and none for the data root's state or a checkout's root.
+
+Open: a record left by a harness before this change names no covers, so its bubble is
+checked only once a harness adopts it.
+
+### A bubble has a network of its own, through pasta (2026-12-21) — LANDED
+
+Decided with the user: a bubble shared this machine's network, so its shells reached every
+service on the machine's loopback (a database, a dev server, another org's edge). Now each
+bubble gets a network of its own by default, with pasta (the passt package) as its way to
+the internet, and `deployment.network: "host"` keeps the shared network for an org whose
+agents should reach local services.
+
+- **The namespace and pasta.** `unshare --user --map-current-user --net` makes the network
+  namespace around bubblewrap, in a user namespace of the harness user's. It cannot be
+  bubblewrap's own: with `--dev`, bubblewrap makes its namespaces in a user namespace that
+  maps root and moves the sandbox into a nested one, so nothing that enters the sandbox's
+  user namespace holds a capability over its network (or its mounts). pasta attaches to
+  bubblewrap's first process from outside (`pasta --config-net … <pid>`), joins that user
+  namespace and the network one, configures the interface from this machine's, and forks
+  into the background with a pid file. Every forward is explicit, since pasta forwards
+  every bound port in both directions unless told: `-t none -u none -U none`, and `-T
+  <proxy port>` alone, which carries the shells' `HTTPS_PROXY` address to the proxy on this
+  machine's loopback. `--no-map-gw` keeps the gateway address from meaning this machine.
+  A call enters the network namespace with the rest (`nsenter -n`).
+- **This machine's other addresses.** pasta dials from this machine whatever the namespace
+  sends, so a service of this machine's that listens on every address answered at each of
+  its other addresses (a Docker bridge's, tailscale's); only the main interface's address
+  is the namespace's own. Each of this machine's addresses is made unreachable inside the
+  namespace (`ip route replace unreachable`, entered through the outer user namespace), and
+  a call that finds an address that came since (a container network brought up, a VPN)
+  fences it too. Checked by hand on this laptop: before, a bubble reached a wildcard
+  listener at every bridge and tailscale address.
+- **The proxy is the one way to this machine**, so for such an org it refuses this machine
+  as the network does (`proxy/machine.ts`): a name is resolved once by the system's
+  resolver, refused (403, the reason as the phrase) when any address is loopback, the
+  unspecified one, or an interface's, and the address checked is the one dialed for a
+  bridged tunnel and an upgrade. A name that resolves to nothing is dialed as named and
+  fails there. A grant naming a local service (`--hosts localhost:8080`) is spent only by
+  an org on `"host"`, and the refusal says so. The bubble's loopback is its own, so its
+  shells are issued `NO_PROXY` (and `no_proxy`) for `localhost`, `127.0.0.1` and `::1`:
+  without it a shell's request to a server it runs itself (the `publish` tool tells it to
+  try one at `127.0.0.1:8000`) went to the proxy, which dials this machine's loopback.
+- **DNS.** The bubble's resolver file names `169.254.1.1`, which pasta answers
+  (`--dns-forward`) from this machine's first nameserver, a loopback one included
+  (systemd-resolved's `127.0.0.53`), following that file's changes. The file is laid over
+  `/etc/resolv.conf`, or where its link leads when that is outside the view. A bubble on
+  this machine's network resolved no name at all on a machine whose `/etc/resolv.conf`
+  links to `/run/systemd/resolve/stub-resolv.conf`, since no bubble shows `/run`; it now
+  gets a copy of the machine's file laid there.
+- **Lifetime.** pasta ends within a second of the process it attached to, whoever ends the
+  bubble, and a bubble's end (`close("end")`, a stop's `endBubbles`, an idle one left for
+  another view) kills it too, by its recorded pid and start. An adopted bubble keeps its
+  pasta. The proxy's port is part of a bubble's identity, since pasta forwards that one:
+  the proxy keeps its port across restarts unless another process took it, and then the
+  bubble is not adopted and ends once no job runs in it. A bubble's record is named by its
+  place and its view now: one left for another view at the same place had the same file,
+  and its end deleted the record of the bubble that replaced it, which no stop could then
+  find.
+- **Degrade, never refuse.** With no pasta, every bubble is on this machine's network, and
+  the boot says `[exec] DEGRADED: …`, naming the package, as `liquen status` does in a
+  `bubbles` section; with no `ip`, the boot and status say this machine's other addresses
+  stay in reach. A bubble pasta cannot attach to (or `unshare` cannot make a namespace
+  for) is opened on this machine's network, says so in the run log, and `liquen status`
+  names its agent.
+- **Scope.** A root harness's per-agent users and a gateway's sandboxes are not bubbles and
+  read no `deployment.network`. The scaffold's image and turtle-agents' run a root harness,
+  so neither needs passt or iproute2.
+
+What changes for an agent on the default: a server it runs on its bubble's loopback is no
+longer reached from this machine, since nothing is forwarded in; `deployment.network:
+"host"` is the way back.
+
+Tests: a config takes `own` (the default) or `host` and refuses anything else; with
+pasta on the machine, a bubble reaches the proxy's port and nothing else of this machine's
+loopback, nor a wildcard listener at any of its other IPv4 addresses (the test fails with
+the fence taken out), its resolver names pasta's address, and it resolves a name this
+machine resolves; a shell the sandbox issues the proxy reaches a server it runs on its own
+loopback; without pasta, or with a pasta that refuses (`/bin/false`), the bubble
+is on this machine's network; pasta is adopted with its bubble, ends with it at another
+proxy port and at an end, and goes within seconds when the bubble's first process is
+killed from outside; the proxy refuses a tunnel, a plain request and an upgrade to this
+machine, audited, and dials a name at the address it resolved to; `ofThisMachine` and
+`offThisMachine` on literals, `localhost`, an interface's address and a name that does not
+resolve. End to end on a throwaway org with a local HTTP server on a random loopback port
+(pasta 2026_12_04, systemd-resolved): by default, a shell in the agent's bubble with the
+proxy settings it is issued got the proxy's refusal for the server, could not connect to
+it directly, fetched `https://example.com` through the proxy (200) and resolved names;
+with `network: host` it reached the server both ways; no pasta or bubble outlived the
+stops.
+
+Open: the proxy checks a name once and pins the address only where it dials itself; a
+request it serves through `fetch` (a terminated tunnel, plain HTTP) is resolved again
+there, so a name whose answer changes between the two reaches what the second answer
+names. An address that appears on this machine is reachable from a bubble until its next
+call fences it. A pasta that dies before its bubble leaves the bubble with no network
+until it ends; nothing attaches a new one. A resolver file laid over a regular
+`/etc/resolv.conf` is dropped by a rename of that file (a network manager's), which then
+shows the machine's own, so DNS stays up only where that names a non-loopback server.
+
+### A bubble shows the system's PATH, and what the org names (2026-12-22) — LANDED
+
+Decided with the user: "stricter by default". A bubble showed every PATH folder `liquen
+start` inherited, so on a developer's laptop every agent had what was installed in the
+home (`~/.local/bin`, `~/.cargo/bin`, the Google Cloud SDK, mise's tools), and a tool that
+runs on files beside its PATH folder was in view and did not run. Now a bubble shows the
+system's folders (`/usr`, `/etc`, `/opt`), what the shims run on and the org's own folders by
+the classification, and `deployment.mounts` is the one way to show more. No knob was added.
+
+- **The deno alone, not its folder.** The shims need the deno that runs the harness, which
+  may be installed among the user's own programs (`~/.local/bin`, `~/.deno/bin`), so the
+  program is bound by itself. A file bind keeps the file it was laid on, so the inode of
+  every file a view binds is part of its identity: after a `deno upgrade` the bubble is not
+  adopted.
+- **The shell's PATH is the view's.** It is the inherited one without the folders the view
+  leaves out, worked out for where the shell stands: a session its principal stood in a
+  folder has the PATH folders under it. deno puts a folder of the module cache on its own
+  PATH when there is no `node` on it (`node_compat_bin`, a `node` that is deno), and that
+  one is in view, as the cache is. `nsenter` is run by the path it has on this machine's
+  PATH, since the one a shell is issued may not hold it.
+- **The boot says both halves**, in two lines: the PATH folders a bubble shows, and the ones
+  it leaves out, each as the `deployment.mounts` entry that shows it. For a tool that runs
+  on files beside its PATH folder the entry is the tool's whole folder, also where a mount
+  shows the PATH folder alone, which takes the place of the notice about mise, nvm and uv;
+  the Google Cloud SDK and Homebrew are on that list too. A folder that is not there or is
+  empty is not named, nor one of the org's own (`node_modules/.bin`), which no mount may
+  name.
+- **An entry is read as the folder it is.** The check that no mount holds the org's folder
+  compared the text, so `~/`, with its slash, passed it for an org in the home, and every
+  bubble read `data/log/`. Entries are normalized before they are compared, and `~/` and `/`
+  are refused like any folder that holds the org.
+
+What an org in bubbles notices: a program its agents ran from the home is "command not
+found" until its folder is named, and the first boot opens new bubbles; one of the version
+before that holds a running job keeps the wider view until that job ends.
+
+Tests: a program under a home on PATH is not in view, not found and not on the shell's PATH,
+and every folder on that PATH exists; named, it runs, and so does one that reads a file
+beside its PATH folder; a harness run by a deno copied beside another program shows the deno
+alone, its shims run, and the boot lines say so; a bubble left with a mount is not adopted
+without it; the boot lines with some folders left out, with all of them mounted and with
+none outside the system. By hand: a bubble opened by the code before, with
+`~/.cargo/bin` in view, is ended and not adopted by this one, at the same package path.
+
+### A login the org mounts is where its CLI looks (2026-12-22) — LANDED
+
+Asked by the user: adding a config folder to `deployment.mounts` should let an agent use a
+CLI with the user's login. In a bubble `HOME` is the agent's folder, so `gh` looked in
+`agents/<id>/.config/gh` and never at the mounted `/home/<user>/.config/gh`.
+
+A mount in the user's home is now laid at the same place in the agent's folder too, with the
+same mode. What was weighed:
+
+- **What it lies on.** Every mount needs a folder or a file under it, and the agent's folder
+  is a bind of this machine's, so one is made there: bubblewrap makes it, inside the
+  bubble's own view, where a link of the agent's leads nowhere the agent could not write
+  itself. This machine sees an empty `.config/gh`, never the login, so a `send` cannot
+  attach it. The places are recorded before they are made, and go when the bubbles end (a
+  stop, an agent removed), when the org names the mount no more, or at the next start after
+  a crash; one the agent or a person put something in is left, and so is a parent the agent
+  has filled since. A link in the agent's folder on this machine would have been simpler,
+  and would have led every host-side reader of that folder to the login.
+- **The agent's own stays.** Where the agent has anything at the place, even an empty
+  folder, the mount is at its own path alone, and the run log says which folder to move
+  away. An agent that ran `gh` before has a `.config/gh` of its own.
+- **Not a PATH folder.** Its programs are found on PATH, and laid read-only at the agent's
+  `~/.local/bin` it would refuse the agent's own `pip install --user`.
+- **Key files are covered at both places**: the vault's key in a mounted folder shows in the
+  agent's home as well, and the checks of a cover follow each place it is seen at.
+
+Tests: a CLI that reads `$HOME/.config/fakecli/token` prints the user's from a bubble, cannot
+write there, and with `:rw` writes to the user's folder; the agent's folder on this machine
+holds an empty folder meanwhile and nothing after, but what the agent wrote beside it; the
+agent's own login wins; a link at `.config` is neither followed nor cleaned through; the
+bubble is adopted with its places by the next harness, and they go when the entry does, or
+at `endBubbles`; a file mount; a covered key. By hand, a throwaway mise and a `node` of its
+own behind a shim: `~/.local/bin` and `~/.local/share/mise` find no version, and with
+`~/.config/mise` the shim runs.
+
+Open: a login the desktop's keyring holds is in no folder, and no bubble reaches the keyring;
+the comment on `mounts` says so for `gh`. A mount that is one file (`~/.netrc`) keeps the
+file it was laid on, so one replaced by a rename shows as it was until the org restarts.
+A place left by a crash stays, empty, until the next start or stop.
+
+### An installed org did not start without jsr.io (2026-12-23) — FIXED
+
+A start read two things of the package with `fetch`, which no module cache serves, so an org
+that runs off the registry needed jsr.io at every boot:
+
+- **The seed docs.** `seedOrg` and `bringSystemDocs` fetched each template before weighing it
+  against what the org has, so an org with all its docs in place needed them too. With the
+  network cut, main exited with `fetch failed` and the supervisor restarted it in a loop.
+- **The release's version.** `liquen start` awaited the release's `_meta.json` for the line it
+  prints, and main again for the manifest's row. A refused connection degraded to `liquen ?`;
+  one that never answers held each of them until the system gave up. With jsr.io's name on an
+  address that drops packets, the supervisor waited 2m13s before it launched anything and
+  main 2m15s more.
+
+Both are modules now. `deno task seed` (`audit/seed.ts`) writes the markdown of `src/seed/`
+into `src/seed/texts.ts`, which `store/seed.ts` imports; `deno task check` and CI fail when
+the two are out of step. The markdown stays what a person edits, and stays in the published
+package. `package.ts` imports `deno.json`, and the Slack door its app manifest, as JSON. So
+nothing of the docs is left to fail at a start, and there is no fallback to the org's own.
+`liquen init` and `liquen update` still fetch the scaffold's files, which no start reads.
+
+Text imports (`with { type: "text" }`) would have needed no generated file. JSR's analysis
+refused a package that uses them until jsr-io/jsr#1535 (2026-08-27), which `deno publish
+--dry-run` does not show, and Deno runs them without a flag only from 2.8.0. `install.sh`
+takes any Deno 2, and liquen runs on one without them: on 2.7.14 `liquen init` and the tests
+of the store, the config, main and start pass.
+
+Tests: laying every doc runs in a process that may read nothing of the package and reach no
+network (it fails on the code before). By hand, as an installed package: the tree packed by
+`deno publish` for a local stand-in answering as jsr.io, an org made by that package's
+`liquen init`, and its scaffolded Dockerfile, unchanged, built on denoland/deno:2.9.8. With
+`docker run --network none`, a new org and one with its docs and an agent both loop on
+`fetch failed` before; after, both start, name their version, and an agent made in the
+running container comes up. With jsr.io dropping packets the org starts in a second.
+
+Open: boot warms the shims' modules (`bin/afs.ts`, `bin/fetch.ts`, `bin/sign.ts`) with `deno
+cache`, and one missing from the cache stops main. The scaffold's image holds them; an image
+that lists its modules by hand has to name them.
 
 ### The edge holds what arrives while a connection starts (2026-12-23) — LANDED
 

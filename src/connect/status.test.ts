@@ -3,6 +3,7 @@ import { statusOf } from "./status.ts";
 import { openLog } from "../store/log.ts";
 import { openCredentials } from "../store/credentials.ts";
 import type { Draft } from "../types.ts";
+import { createSecrets, signingKeyOf } from "../secrets.ts";
 
 const room = {
   service: "local" as const,
@@ -75,6 +76,34 @@ Deno.test("status --json: the org's facts, and each agent's turns — running, t
     assertEquals(s.turns[0].running?.id, "t2");
     assertEquals(s.turns[0].running?.opened_by, 'message from matias "y?"');
     await lease.release();
+  } finally {
+    await creds.close();
+    await log.close();
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("status: each agent that signs, or did, with its key's public half and never its private one", async () => {
+  const dir = await Deno.makeTempDir();
+  const log = await openLog(`${dir}/log`);
+  const creds = await openCredentials(dir);
+  try {
+    await log.putAgents(["ana", "bo", "cy"].map((a) => ({ agentId: a, mind: `mind@${a}` })));
+    await log.setConfig([
+      { scope: "agents.ana", key: "sign", value: true },
+      { scope: "agents.bo", key: "sign", value: true },
+    ]);
+    const secrets = createSecrets({ creds, signs: (a) => a !== "bo", say: () => {} });
+    const ana = (await secrets.signingKey("ana"))!;
+    const cy = (await secrets.signingKey("cy"))!; // signed once, and since turned off
+    const s = await statusOf(log, creds);
+    assertEquals(s.signing, [
+      { agent: "ana", on: true, key: ana },
+      { agent: "bo", on: true }, // on, and main has not made its key yet
+      { agent: "cy", on: false, key: cy },
+    ]);
+    const priv = (await creds.get(signingKeyOf("ana")))!.value.private_key;
+    assertEquals(JSON.stringify(s).includes(priv), false);
   } finally {
     await creds.close();
     await log.close();

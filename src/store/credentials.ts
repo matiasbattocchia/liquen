@@ -108,6 +108,16 @@ export const CREDENTIALS_DDL = `CREATE TABLE IF NOT EXISTS credentials (
   updated_at TEXT NOT NULL
 );`;
 
+/** A GitHub grant's hosts (connect/github/connect.ts `GRANT_HOSTS`) as the raise to SQLite's
+ *  v19 and Postgres's v10 finds and leaves them: a row the GitHub connector wrote (`github:`
+ *  less its apps, fronted as `GH_TOKEN`) naming the API hosts alone names git's host as
+ *  well. Literal, since a raise moves a store to what one version declared. A row whose
+ *  hosts were written any other way is left as it was. */
+export const GITHUB_RAISE = {
+  from: ["api.github.com", "uploads.github.com"],
+  to: ["github.com", "api.github.com", "uploads.github.com"],
+};
+
 /** The vault's seal (sealed.ts): one row, when its values are sealed — what wraps the
  *  org's data key (a Cloud KMS key's name, a key file's path), and the key wrapped. */
 export const VAULT_SEAL_DDL = `CREATE TABLE IF NOT EXISTS vault_seal (

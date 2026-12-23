@@ -44,8 +44,9 @@
   ],
   "nodeModulesDir": "auto",
   "tasks": {
-    "check": "deno fmt --check && deno lint && deno check src && deno task audit",
+    "check": "deno fmt --check && deno lint && deno check src && deno task seed --check && deno task audit",
     "audit": "deno run -A --no-lock npm:eslint@9.39.5 --config audit/eslint.config.mjs src",
+    "seed": "deno run -A audit/seed.ts",
     "fix": "deno fmt && deno lint",
     "test": "deno test -A",
     "smoke": "deno test -A --env-file=.env src/transport/",
