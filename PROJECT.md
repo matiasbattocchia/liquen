@@ -8475,17 +8475,23 @@ A place left by a crash stays, empty, until the next start or stop.
 
 ### An installed org did not start without jsr.io (2026-12-23) — FIXED
 
-A start read the seed docs with `fetch`, which no module cache serves, so an org that runs off
-the registry needed jsr.io at every boot. `seedOrg` and `bringSystemDocs` fetched each
-template before weighing it against what the org has, so an org with all its docs in place
-needed them too: with the network cut, main exited with `fetch failed` and the supervisor
-restarted it in a loop.
+A start read two things of the package with `fetch`, which no module cache serves, so an org
+that runs off the registry needed jsr.io at every boot:
 
-The docs are a module now. `deno task seed` (`audit/seed.ts`) writes the markdown of `src/seed/`
+- **The seed docs.** `seedOrg` and `bringSystemDocs` fetched each template before weighing it
+  against what the org has, so an org with all its docs in place needed them too. With the
+  network cut, main exited with `fetch failed` and the supervisor restarted it in a loop.
+- **The release's version.** `liquen start` awaited the release's `_meta.json` for the line it
+  prints, and main again for the manifest's row. A refused connection degraded to `liquen ?`;
+  one that never answers held each of them until the system gave up. With jsr.io's name on an
+  address that drops packets, the supervisor waited 2m13s before it launched anything and
+  main 2m15s more.
+
+Both are modules now. `deno task seed` (`audit/seed.ts`) writes the markdown of `src/seed/`
 into `src/seed/texts.ts`, which `store/seed.ts` imports; `deno task check` and CI fail when
 the two are out of step. The markdown stays what a person edits, and stays in the published
-package. The Slack door imports its app manifest as JSON. So nothing of the docs is left to
-fail at a start, and there is no fallback to the org's own.
+package. `package.ts` imports `deno.json`, and the Slack door its app manifest, as JSON. So
+nothing of the docs is left to fail at a start, and there is no fallback to the org's own.
 `liquen init` and `liquen update` still fetch the scaffold's files, which no start reads.
 
 Text imports (`with { type: "text" }`) would have needed no generated file. JSR's analysis
@@ -8499,13 +8505,12 @@ network (it fails on the code before). By hand, as an installed package: the tre
 `deno publish` for a local stand-in answering as jsr.io, an org made by that package's
 `liquen init`, and its scaffolded Dockerfile, unchanged, built on denoland/deno:2.9.8. With
 `docker run --network none`, a new org and one with its docs and an agent both loop on
-`fetch failed` before; after, both start, and an agent made in the running container comes
-up.
+`fetch failed` before; after, both start, name their version, and an agent made in the
+running container comes up. With jsr.io dropping packets the org starts in a second.
 
 Open: boot warms the shims' modules (`bin/afs.ts`, `bin/fetch.ts`, `bin/sign.ts`) with `deno
 cache`, and one missing from the cache stops main. The scaffold's image holds them; an image
-that lists its modules by hand has to name them. `package.ts` fetches the release's
-`_meta.json` for its version, which degrades to `liquen ?`.
+that lists its modules by hand has to name them.
 
 ### What is open (2026-10-20)
 

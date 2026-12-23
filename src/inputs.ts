@@ -17,7 +17,6 @@
 import { relative } from "node:path";
 import type { DocEntry, DocRef } from "./store/docs.ts";
 import type { BinDir } from "./types.ts";
-import { packageManifest } from "./package.ts";
 
 /** Each input's name and its content hash (the package's: its version). */
 export type Inputs = Record<string, string>;
@@ -107,9 +106,4 @@ export function changedInputs(before: Inputs, after: Inputs): string[] {
 /** Two sets that name the same inputs with the same hashes. */
 export function sameInputs(a: Inputs | undefined, b: Inputs): boolean {
   return a !== undefined && changedInputs(a, b).length === 0;
-}
-
-/** The package's version, when its manifest can be read (`package.ts`). */
-export async function packageVersion(): Promise<string | undefined> {
-  return (await packageManifest()).version;
 }

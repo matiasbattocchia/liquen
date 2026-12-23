@@ -45,7 +45,7 @@ import { withMember, withoutMember } from "./jsonc.ts";
 import { entry } from "./entry.ts";
 import { helpFlag } from "./connect/help.ts";
 import { running } from "./stop.ts";
-import { packageManifest } from "./package.ts";
+import { EXPORTS } from "./package.ts";
 import { openStore } from "./store/mod.ts";
 import { bringSystemDocs, type Choice, choicesFor, type Pending } from "./store/seed.ts";
 
@@ -106,12 +106,9 @@ export async function scaffoldTasks(): Promise<Record<string, Task>> {
   return (parse(await res.text()) as Manifest).tasks ?? {};
 }
 
-/** The commands this release exports, by subpath (`log`, `start`, …), or undefined when
- *  its manifest cannot be read (`package.ts`). */
-export async function packageCommands(): Promise<string[] | undefined> {
-  const exports = (await packageManifest()).exports;
-  return exports && Object.keys(exports).map((k) => k.replace(/^\.\/?/, "")).filter(Boolean);
-}
+/** The commands this release exports, by subpath (`log`, `start`, …). */
+export const packageCommands = (): string[] =>
+  Object.keys(EXPORTS).map((k) => k.replace(/^\.\/?/, "")).filter(Boolean);
 
 /** The package command a task runs, when it runs one: `@liquen/liquen/<subpath>`. */
 const runsOf = (t: Task): string | undefined =>
@@ -180,7 +177,7 @@ async function tasks(root: string): Promise<void> {
   const { added, differing, removed, broken } = await syncTasks(
     root,
     await scaffoldTasks(),
-    await packageCommands(),
+    packageCommands(),
   );
   if (added.length > 0) console.log(`tasks added: ${added.join(" · ")}`);
   if (removed.length > 0) console.log(`tasks removed: ${removed.join(" · ")}`);

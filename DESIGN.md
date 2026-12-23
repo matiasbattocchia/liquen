@@ -4085,8 +4085,8 @@ image's lies under the volume mounted at `/app/data`. Its module cache holds, at
 release the org's lock pins, the modules the org runs by their URL, which no import
 reaches: main and the edge, each connection's `run.ts` and `config.ts`, the connect doors,
 the shims' modules and the exports the tasks name, listed off the release's own manifest.
-The docs a boot lays come with them, as a module main imports, so a container starts with no
-network.
+The docs a boot lays and the release's `deno.json` come with them, as modules main imports,
+so a container starts with the registry out of reach.
 `liquen` on its PATH is the org's `deno task`, so `docker exec <container> liquen <task>`
 runs one in the org.
 

@@ -63,7 +63,7 @@ import { enroll, route } from "./route.ts";
 import type { ConnectionRow } from "./store/connections.ts";
 import type { AgentRow } from "./store/agents.ts";
 import { bringSystemDocs, type Brought, seedAgent, seedOrg } from "./store/seed.ts";
-import { packageManifest } from "./package.ts";
+import { VERSION } from "./package.ts";
 import {
   checkProvider,
   leaveOwed,
@@ -298,8 +298,7 @@ export async function start(
   await seedOrg(docs.bed);
   const brought = await bringSystemDocs(docs.bed, log);
   sayBrought(brought);
-  const release = (await packageManifest()).version;
-  if (release) await log.setManifest({ release });
+  await log.setManifest({ release: VERSION });
   // the sign-ins main can hold, one flow per service: what the `connect` tool offers
   const flows: Record<string, SignInFlow> = {
     google: googleSignIn,
