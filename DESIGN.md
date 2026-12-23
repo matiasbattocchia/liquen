@@ -2804,7 +2804,9 @@ longer there matches nothing.
   readable (it is also the trust artifact), every step idempotent. `liquen init` is the
   deterministic core the skill invokes. The core is the package `@liquen/liquen`, named in the org's
   `deno.jsonc` (a checkout stands in through Deno's `links`), kept
-  **template-ready** — seeds live as real files under `src/seed/` (the system ones in the tree they install into, `system/<kind>/<name>.md`; the rest flat, `<scope>-<name>.md`), copied
+  **template-ready** — seeds live as real files under `src/seed/` (the system ones in the tree they install into, `system/<kind>/<name>.md`; the rest flat, `<scope>-<name>.md`), which the
+  package carries as code (`seed/texts.ts`, written from them by `deno task seed`), so what
+  caches an org's modules holds its docs too and a start fetches none; copied
   into the data root BY THE DOOR THAT NAMES THE THING: `liquen init` lays the org's half
   (`system/`, `shared/`) with the catalog, `liquen agent` lays that agent's
   (`agents/<name>/`) with its row, and boot lays whatever is still missing — an agent the
@@ -2820,7 +2822,7 @@ longer there matches nothing.
   SYSTEM DOC is the release's, brought to the org again by every boot and every
   `liquen update` against the manifest the store keeps, so one the org left alone follows
   the release and one it edited or deleted is its own until it says otherwise. The Docker image is the *deploy* artifact of whichever mode
-  (`deno compile --include src/seed`), not the dev artifact. **Isolation is per
+  (`deno compile`), not the dev artifact. **Isolation is per
   folder**: all state lives under the project dir (log, locks, docs, keys) — N inits =
   N unrelated orgs, co-runnable on one machine; never write global state. **Deno-less
   envs**: `deno compile` (cross-target) ships self-contained binaries — operator-mode
@@ -4083,6 +4085,8 @@ image's lies under the volume mounted at `/app/data`. Its module cache holds, at
 release the org's lock pins, the modules the org runs by their URL, which no import
 reaches: main and the edge, each connection's `run.ts` and `config.ts`, the connect doors,
 the shims' modules and the exports the tasks name, listed off the release's own manifest.
+The docs a boot lays come with them, as a module main imports, so a container starts with no
+network.
 `liquen` on its PATH is the org's `deno task`, so `docker exec <container> liquen <task>`
 runs one in the org.
 

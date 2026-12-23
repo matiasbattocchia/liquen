@@ -8174,12 +8174,6 @@ fetched `bin/afs.ts`, `bin/fetch.ts` and `bin/html.ts` before and nothing after.
 layer grows from 64.8 MB to 81.6 MB; with the tools above, the image goes from 373 MB to
 436 MB.
 
-Open: a container still needs jsr.io at boot. main reads the package's seed docs with
-`fetch(new URL(rel, TEMPLATES))` (`store/seed.ts`), which no module cache serves, so with
-the network cut main exits with `fetch failed` in `seedOrg` and the supervisor restarts it
-in a loop. `package.ts` also fetches the release's `_meta.json` for its version, which
-degrades to `liquen ?` rather than failing.
-
 ### Where a session stands is the principal's to say (2026-12-21) — FIXED
 
 A `tail`'s `cwd` is where the session's shell stands while the attach lives, so that the
@@ -8478,6 +8472,40 @@ Open: a login the desktop's keyring holds is in no folder, and no bubble reaches
 the comment on `mounts` says so for `gh`. A mount that is one file (`~/.netrc`) keeps the
 file it was laid on, so one replaced by a rename shows as it was until the org restarts.
 A place left by a crash stays, empty, until the next start or stop.
+
+### An installed org did not start without jsr.io (2026-12-23) — FIXED
+
+A start read the seed docs with `fetch`, which no module cache serves, so an org that runs off
+the registry needed jsr.io at every boot. `seedOrg` and `bringSystemDocs` fetched each
+template before weighing it against what the org has, so an org with all its docs in place
+needed them too: with the network cut, main exited with `fetch failed` and the supervisor
+restarted it in a loop.
+
+The docs are a module now. `deno task seed` (`audit/seed.ts`) writes the markdown of `src/seed/`
+into `src/seed/texts.ts`, which `store/seed.ts` imports; `deno task check` and CI fail when
+the two are out of step. The markdown stays what a person edits, and stays in the published
+package. The Slack door imports its app manifest as JSON. So nothing of the docs is left to
+fail at a start, and there is no fallback to the org's own.
+`liquen init` and `liquen update` still fetch the scaffold's files, which no start reads.
+
+Text imports (`with { type: "text" }`) would have needed no generated file. JSR's analysis
+refused a package that uses them until jsr-io/jsr#1535 (2026-08-27), which `deno publish
+--dry-run` does not show, and Deno runs them without a flag only from 2.8.0. `install.sh`
+takes any Deno 2, and liquen runs on one without them: on 2.7.14 `liquen init` and the tests
+of the store, the config, main and start pass.
+
+Tests: laying every doc runs in a process that may read nothing of the package and reach no
+network (it fails on the code before). By hand, as an installed package: the tree packed by
+`deno publish` for a local stand-in answering as jsr.io, an org made by that package's
+`liquen init`, and its scaffolded Dockerfile, unchanged, built on denoland/deno:2.9.8. With
+`docker run --network none`, a new org and one with its docs and an agent both loop on
+`fetch failed` before; after, both start, and an agent made in the running container comes
+up.
+
+Open: boot warms the shims' modules (`bin/afs.ts`, `bin/fetch.ts`, `bin/sign.ts`) with `deno
+cache`, and one missing from the cache stops main. The scaffold's image holds them; an image
+that lists its modules by hand has to name them. `package.ts` fetches the release's
+`_meta.json` for its version, which degrades to `liquen ?`.
 
 ### What is open (2026-10-20)
 
