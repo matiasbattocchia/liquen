@@ -314,7 +314,8 @@ export function parseUpdateArgs(args: string[]): { sync: boolean; chosen: Chosen
   return { sync, chosen };
 }
 
-if (import.meta.main) {
+/** The command. */
+export async function run(): Promise<void> {
   await entry(async () => {
     const org = orgFlag();
     helpFlag(org.args, USAGE);
@@ -359,3 +360,5 @@ if (import.meta.main) {
     }
   });
 }
+
+if (import.meta.main) await run();

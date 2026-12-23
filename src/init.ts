@@ -2,7 +2,7 @@
  * init.ts — `liquen init <path>`: scaffold a new org project (§9).
  *
  * Dumb on purpose: lay `config.yaml`, the catalog as a commented template; copy the
- * scaffold; seed the org's half of the doc cascade (`data/system/`, `data/shared/` — what
+ * scaffold; lay the lock of the release (versions.ts); seed the org's half of the doc cascade (`data/system/`, `data/shared/` — what
  * every agent will read, headers to fill). The project it leaves behind carries no
  * runnable code — the CLI is the package its `deno.jsonc` names — and what only a run can
  * make (the log, the CA, the shims) waits for the first boot. What init decides is only
@@ -16,6 +16,7 @@ import { CONFIG_FILE, materialize, starterConfig } from "./config.ts";
 import { bringSystemDocs, onFiles, seedOrg } from "./store/seed.ts";
 import { entry } from "./entry.ts";
 import { helpFlag } from "./connect/help.ts";
+import { starterLock } from "./versions.ts";
 
 /** template name in `scaffold/` → name in the project (dotfiles ship undotted so the
  *  scaffold itself never acts as one) */
@@ -46,6 +47,11 @@ export async function init(path: string): Promise<void> {
     await Deno.writeFile(`${path}/${to}`, new Uint8Array(await res.arrayBuffer()));
   }
   await Deno.chmod(`${path}/entrypoint.sh`, 0o755);
+  // the org starts on the versions this release was made with: an image built from it, or a
+  // first start, resolves none of them anew
+  const manifest = await Deno.readTextFile(`${path}/deno.jsonc`);
+  const [request] = manifest.match(/jsr:@liquen\/liquen@[^"]+/)!;
+  await Deno.writeTextFile(`${path}/deno.lock`, starterLock(request));
   // the org's own words, on disk before anything runs: a starter catalog keeps its docs
   // as files
   const bed = onFiles(`${path}/data`);

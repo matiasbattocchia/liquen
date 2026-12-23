@@ -19,6 +19,7 @@ import { openStore } from "../store/mod.ts";
 import { moved, reconcile } from "../reload.ts";
 import { removeConnection } from "./remove.ts";
 import { SHIPPED } from "./shipped.ts";
+import { moduleArgs } from "../versions.ts";
 
 /** The connect door for `name`, as something `deno run` takes: a shipped door by its URL
  *  beside this module (a checkout's `file:`, the registry's `https:`), the org's own by
@@ -76,7 +77,8 @@ export function usage(doors: string[]): string {
   --dir <org>   the org, when run from elsewhere`;
 }
 
-if (import.meta.main) {
+/** The command. */
+export async function run(): Promise<void> {
   await entry(async () => {
     // the flag rides through to the door: the org is where its custom doors live, and its
     // to find again as a child
@@ -115,7 +117,10 @@ if (import.meta.main) {
     const help = words.some((w) => w === "--help" || w === "-h");
     if (!name.includes("/") && !help) await enable(findRoot(org), name);
     const child = new Deno.Command(Deno.execPath(), {
-      args: ["run", "-A", target, ...rest],
+      args: [
+        ...(SHIPPED.includes(name) ? moduleArgs(target, findRoot(org)) : ["run", "-A", target]),
+        ...rest,
+      ],
       stdin: "inherit",
       stdout: "inherit",
       stderr: "inherit",
@@ -170,3 +175,5 @@ async function remove(root: string, target: string): Promise<void> {
   const moves = await reconcile(root);
   if (moves !== null) console.log(`the running org took it up: ${moved(moves)}`);
 }
+
+if (import.meta.main) await run();

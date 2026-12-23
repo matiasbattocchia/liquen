@@ -27,6 +27,7 @@ import { type AgentUser, agentUser, own, ownTree } from "./user.ts";
 import type { Bubble } from "./bubble.ts";
 import type { BinDir, Json } from "../types.ts";
 import { newId } from "../store/id.ts";
+import { cached, dropRecords, sealRecord } from "../versions.ts";
 import { MEDIA_MARK } from "../store/media.ts";
 import {
   MAX_BYTES,
@@ -975,25 +976,25 @@ export const signerAt = (dir: string): string => `${dir}/system/libexec/liquen-s
 async function layShims(dir: string): Promise<string> {
   const bin = `${dir}/system/bin`;
   await Deno.mkdir(bin, { recursive: true });
-  await Deno.mkdir(`${dir}/system/libexec`, { recursive: true });
+  const libexec = `${dir}/system/libexec`;
+  await Deno.mkdir(libexec, { recursive: true });
   const afs = import.meta.resolve("../bin/afs.ts");
   const http = import.meta.resolve("../bin/fetch.ts");
   const signer = import.meta.resolve("../bin/sign.ts");
-  const warmed = (url: string) =>
-    new Deno.Command("deno", { args: ["cache", url], stdout: "null", stderr: "piped" }).output()
-      .then((o) => {
-        if (!o.success) {
-          throw new Error(
-            `cannot cache ${url} for the shims: ${new TextDecoder().decode(o.stderr).trim()}`,
-          );
-        }
-      });
-  const [cache] = await Promise.all([denoDir(), warmed(afs), warmed(http), warmed(signer)]);
+  // off the registry, a shim runs on the release's record; in a checkout deno finds it
+  const lay = async () => {
+    const urls = [afs, http, signer];
+    if (urls.every((url) => url.startsWith("file:"))) return void await cached(urls);
+    return await sealRecord(libexec, urls);
+  };
+  const [cache, lock] = await Promise.all([denoDir(), lay()]);
   const shim = async (name: string, line: string, path = `${bin}/${name}`) => {
     await Deno.writeTextFile(path, `#!/bin/sh\n${line}\n`);
     await Deno.chmod(path, 0o755);
   };
-  const run = `env DENO_DIR='${cache}' deno run --cached-only --allow-read --allow-write`;
+  const deno = `env DENO_DIR='${cache}' deno run --cached-only` +
+    (lock ? ` --no-config --lock='${lock}' --frozen` : "");
+  const run = `${deno} --allow-read --allow-write`;
   await shim(
     "aread",
     `${DOOR_FINDER}\n` +
@@ -1007,7 +1008,7 @@ async function layShims(dir: string): Promise<string> {
   }
   await shim(
     "fetch",
-    `exec env DENO_DIR='${cache}' deno run --cached-only --allow-net --allow-env --allow-read --allow-write '${http}' "$@"`,
+    `exec ${deno} --allow-net --allow-env --allow-read --allow-write '${http}' "$@"`,
   );
   await shim(
     "liquen-sign",
@@ -1018,6 +1019,7 @@ async function layShims(dir: string): Promise<string> {
       `exec ${run} '${signer}' "$@"`,
     signerAt(dir),
   );
+  dropRecords(libexec);
   return bin;
 }
 

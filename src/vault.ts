@@ -29,7 +29,8 @@ export const USAGE = `usage: liquen vault [unseal | rewrap] [--from <key>] [--di
   --from    what wraps the key now — a Cloud KMS key's name or a key file's path — when
             the seal's own word no longer reaches it`;
 
-if (import.meta.main) {
+/** The command. */
+export async function run(): Promise<void> {
   await entry(async () => {
     const org = orgFlag();
     helpFlag(org.args, USAGE);
@@ -98,3 +99,5 @@ if (import.meta.main) {
     }
   });
 }
+
+if (import.meta.main) await run();

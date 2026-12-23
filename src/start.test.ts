@@ -13,6 +13,8 @@ import {
 } from "./start.ts";
 import { REFUSAL } from "./entry.ts";
 import { type ConnectorSpec, type OrgConfig, starterConfig } from "./config.ts";
+import { VERSION } from "./package.ts";
+import { bring, readLock } from "./versions.ts";
 
 Deno.test("failing: a failure and the indented trace under it, and nothing else", () => {
   const lines: [string, boolean][] = [
@@ -43,9 +45,9 @@ Deno.test("roster: main first, bundled connections resolve, org-local ones probe
     const closed = { publicUrl: null, port: 8787, tunnel: null };
     const procs = roster(tmp, { connections: { slack: {}, token: {}, acme: {} }, edge: closed });
     assertEquals(procs.map((p) => p.name), ["main", "slack", "acme", "edge"]);
-    assertEquals(procs[1].argv.slice(0, 3), [Deno.execPath(), "run", "-A"]);
-    assert(procs[1].argv[3].endsWith("/connect/slack/run.ts"));
-    assertEquals(procs[2].argv[3], `${tmp}/connectors/acme/run.ts`);
+    assertEquals(procs[1].argv().slice(0, 3), [Deno.execPath(), "run", "-A"]);
+    assert(procs[1].argv()[3].endsWith("/connect/slack/run.ts"));
+    assertEquals(procs[2].argv()[3], `${tmp}/connectors/acme/run.ts`);
   } finally {
     Deno.removeSync(tmp, { recursive: true });
   }
@@ -57,14 +59,14 @@ Deno.test("roster: the edge always stands, and the tunnel is the argv the catalo
     const closed = { publicUrl: null, port: 8787, tunnel: null };
     let procs = roster(tmp, { connections: {}, edge: closed });
     assertEquals(procs.map((p) => p.name), ["main", "edge"]);
-    assert(procs[1].argv[3].endsWith("/edge.ts"));
+    assert(procs[1].argv()[3].endsWith("/edge.ts"));
     const tunnel = ["cloudflared", "tunnel", "run", "acme"];
     procs = roster(tmp, {
       connections: {},
       edge: { publicUrl: "https://acme.example.com", port: 8787, tunnel },
     });
     assertEquals(procs.map((p) => p.name), ["main", "edge", "tunnel"]);
-    assertEquals(procs[2].argv, tunnel);
+    assertEquals(procs[2].argv(), tunnel);
   } finally {
     Deno.removeSync(tmp, { recursive: true });
   }
@@ -85,7 +87,7 @@ Deno.test("roster: a declared connection with no run.ts is a boot error", () => 
 });
 
 Deno.test("raise: the connections start once the edge is up, or is not coming, or is too late", async () => {
-  const proc = (name: string) => ({ name, argv: [name] });
+  const proc = (name: string) => ({ name, argv: () => [name] });
   const all = ["main", "slack", "acme", "edge", "tunnel"].map(proc);
   const launched: string[] = [];
   const launch = (p: { name: string }) => void launched.push(p.name);
@@ -120,6 +122,48 @@ Deno.test("raise: the connections start once the edge is up, or is not coming, o
   const unasked = () => Promise.reject(new Error("asked"));
   assertEquals(await start([proc("slack")], { up: unasked, over: () => false }), false);
   assertEquals(launched, ["slack"]);
+});
+
+Deno.test("off the registry, every process of liquen's own starts on the release's record, in the order they are raised, and again when it is started again", async () => {
+  const tmp = await Deno.makeTempDir();
+  try {
+    await Deno.mkdir(`${tmp}/connectors/acme`, { recursive: true });
+    await Deno.writeTextFile(`${tmp}/connectors/acme/run.ts`, "");
+    const src = `https://jsr.io/@liquen/liquen/${VERSION}/src`;
+    const tunnel = ["cloudflared", "tunnel", "run", "acme"];
+    const procs = roster(tmp, {
+      connections: { slack: {}, acme: {} },
+      edge: { publicUrl: "https://acme.example.com", port: 8787, tunnel },
+    }, `${src}/start.ts`);
+    const lock = `${tmp}/data/run/liquen-${VERSION}.lock`;
+    const own = (path: string) => [
+      Deno.execPath(),
+      "run",
+      "-A",
+      "--no-config",
+      `--lock=${lock}`,
+      `${src}/${path}`,
+    ];
+    const edge = { up: () => Promise.resolve(true), over: () => false };
+    for (const _ of ["the boot", "a start after it, the run's folder emptied"]) {
+      const started: string[][] = [];
+      await raise(procs, (p) => {
+        started.push(p.argv());
+        // it is there before the process that is given it
+        if (p.name !== "tunnel") assert(bring(readLock(lock)!).whole, p.name);
+      }, edge);
+      assertEquals(started, [
+        own("main.ts"),
+        own("edge.ts"),
+        tunnel,
+        own("connect/slack/run.ts"),
+        [Deno.execPath(), "run", "-A", `${tmp}/connectors/acme/run.ts`], // on the org's lock
+      ]);
+      await Deno.remove(`${tmp}/data/run`, { recursive: true });
+    }
+  } finally {
+    await Deno.remove(tmp, { recursive: true });
+  }
 });
 
 /** An org's catalog: the starter's, with `connections` and `edge` as given. */

@@ -129,9 +129,12 @@ const USAGE = `usage: deno run -A @liquen/liquen/whatsapp-bridge
   Fetch the WhatsApp bridge this package runs into the user's cache, and print its path.
   A start does the same when the file is not there; an image does it at build.`;
 
-if (import.meta.main) {
+/** The command. */
+export async function run(): Promise<void> {
   await entry(async () => {
     helpFlag(Deno.args, USAGE);
     console.log(await bridgeBinary());
   });
 }
+
+if (import.meta.main) await run();

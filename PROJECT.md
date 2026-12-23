@@ -8542,6 +8542,66 @@ Open:
   stopped, the laptop asleep, an OpenBSP deploy) still loses them, until it sends them
   through its outbox.
 
+### An org ran on the newest dependencies of the day (2026-12-23) — FIXED
+
+Deno finds no config, and so no lock, for a module run by its https URL. That is how `liquen
+start` runs main and the edge, and `liquen connect` its doors, so each took the newest version
+its ranges allowed on the day it was first fetched, or its image built. Measured with a
+stand-in for jsr.io and the npm registry that had a newer postgres, ws, @std/streams and
+@std/bytes to offer:
+
+- **An org locked on its first day**, its cache emptied: the commands, the supervisor and a
+  connector of its own stayed on `deno.lock`. Main ran the newer four, the edge and every
+  connect door the newer postgres, and so did all of a detached run.
+- **An org made after they came out** ran them everywhere: `deno.lock` records the versions of
+  the day the org is made, which are not the ones the release was tested with.
+- **A linked org**: main and the edge on the checkout's lock, the commands on the org's.
+- The shims resolved `@std/encoding` with no lock either.
+
+`deno.lock` is `lock.json` now, the pins in `deno.json` are exact, and DESIGN §9 has how each
+process gets the record. No dependency moved: the record has the versions and the hashes the
+lock had, less two entries nothing imported. What was weighed:
+
+- **Exact pins alone** leave open what a dependency brings: ws comes with `@google/genai`,
+  @std/bytes with `@std/streams`.
+- **Every process on the org's lock** (`--config` with the org's manifest) is one mechanism
+  fewer, and makes what liquen runs hang on a file the org edits. A dependency the org adds
+  makes deno read npm's metadata again and write over the hashes the lock had, on 2.7.14 and
+  2.9.8 alike: a registry that serves an altered package and vouches for it is then believed,
+  the recorded hash notwithstanding. Under a lock that has all it is asked for, it is refused.
+  So liquen's own processes have a lock nobody else writes, and a command compares the org's
+  with the record before anything loads.
+- **`--frozen` for main and the rest** needs the release's own hash in the lock, which the
+  release cannot carry in itself. Deno adds it as the process starts. The shims run as users
+  who may not write the lock, so theirs is completed as boot caches them, and closed.
+- **The name.** Deno imports `deno.lock` as JSON off a registry and refuses it from a disk.
+
+`deno task deps` moves the record, and CI fails when it is out of step.
+
+Tests: a lock is compared, brought and written back as deno writes it, byte for byte; an
+altered hash is refused; a front loads nothing from outside the package, `start` and `connect`
+load all that an org's connector shares with it, and `init` and the global `liquen` load only
+what brings nothing. By hand, packed by `deno publish` for the stand-in, with the newer four on
+offer: a new org, one with its lock deleted, one moved by `liquen update` from the release
+before, a linked one whose checkout moved, and images built from scratch of a new org, of the
+updated one with the Dockerfile it was born with, and of one with no lock, ran none of them in
+what was started of it. The images start with `--network none`. An altered postgres and an
+altered @std/streams are refused, by deno or by the front, for a command, main and a door, and
+with an import in the org's `deno.jsonc` that its lock lacks.
+
+Open:
+
+- Deno trusts its cache: a package altered there, by another project of the same user, is not
+  noticed.
+- A connector run by hand (`deno run connectors/<name>/run.ts`) before any command has filled
+  the cache is under the org's lock with no front before it.
+- `liquen update` from a release without fronts resolves the new release's dependencies to the
+  newest and downloads them; the front brings the lock before any of them runs.
+- An org whose `deno.jsonc` names another lock, or none, has its commands on the versions it
+  resolves. The processes of its run have the record.
+- The image caches none of what an org's own connectors import, as before: they are fetched at
+  the first start.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

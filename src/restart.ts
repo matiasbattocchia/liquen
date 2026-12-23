@@ -30,7 +30,8 @@ export const USAGE = `usage: liquen restart [<process>…] [--dir <org>]
 
   --dir <org>    the org, when run from elsewhere`;
 
-if (import.meta.main) {
+/** The command. */
+export async function run(): Promise<void> {
   await entry(async () => {
     const org = orgFlag();
     helpFlag(org.args, USAGE);
@@ -50,3 +51,5 @@ if (import.meta.main) {
     await detach(root);
   });
 }
+
+if (import.meta.main) await run();

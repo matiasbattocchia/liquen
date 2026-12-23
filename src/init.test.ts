@@ -21,6 +21,7 @@ Deno.test("init scaffolds a project the reader accepts, roster empty, and refuse
         "entrypoint.sh",
         ".dockerignore",
         "deno.jsonc",
+        "deno.lock",
         ".env",
         ".gitignore",
         "connectors",

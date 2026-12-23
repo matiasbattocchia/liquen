@@ -81,6 +81,20 @@ Never add a gateless fast lane beside a unified gated path — reads included. I
 exists for the model, a script reaching the same capability goes through the same permission
 table, the same gate, and the same execution branch.
 
+## Dependencies
+
+`lock.json` is the record of what a release runs on (DESIGN §9): `deno.json` pins each
+dependency exactly, the record names all they bring, and every org runs those. It is frozen, so
+a run in the checkout, `deno check src` and CI fail when an import or a pin asks for something
+it lacks. `deno task deps` moves it: each pin to the newest version it is compatible with
+(`--latest` crosses majors), and what they bring with them. Run it after adding or dropping an
+import too, read the diff, and run the suite. The schema of Google's Interactions API is the
+version of `@google/genai`, so a move of that one is read against its release notes.
+
+An entry point an org runs as a command is a front in `src/commands/`, and `deno.json` exports
+that; the module behind it exports `run`. A process liquen starts by URL gets its arguments
+from `moduleArgs` (`src/versions.ts`).
+
 ## Releasing
 
 A release is a version tag: bump `version` in `deno.json`, commit, tag `v<version>`, push

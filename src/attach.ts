@@ -13,6 +13,7 @@ import { EFFORTS, findRoot, PROVIDERS } from "./config.ts";
 import { conflictLines, readConfig } from "./org.ts";
 import { applied } from "./reload.ts";
 import { principalDoor } from "./run.ts";
+import { moduleArgs } from "./versions.ts";
 import type { Status, Tune } from "./door.ts";
 import type { Delta, Effort, Event, PermissionVerdict } from "./types.ts";
 import type { UsageRow } from "./store/log.ts";
@@ -130,7 +131,7 @@ export async function attach(
   // whoever raises main applies the file first, and main reads the store (§9)
   for (const line of conflictLines(await applied(a.root))) console.error(line);
   const daemon = new Deno.Command(Deno.execPath(), {
-    args: ["run", "-A", new URL("./main.ts", import.meta.url).href, "--ephemeral"],
+    args: [...moduleArgs(new URL("./main.ts", import.meta.url).href, a.root), "--ephemeral"],
     cwd: a.root,
     stdin: "null",
     stdout: "null",

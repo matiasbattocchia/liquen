@@ -19,7 +19,8 @@ export const USAGE = `usage: liquen config [--dir <org>]
   Print the org's configuration as the store holds it, as YAML: a key that is set is a
   line, one that is not a comment with its default. Changes nothing.`;
 
-if (import.meta.main) {
+/** The command. */
+export async function run(): Promise<void> {
   await entry(async () => {
     const org = orgFlag();
     helpFlag(org.args, USAGE);
@@ -41,3 +42,5 @@ if (import.meta.main) {
     }
   });
 }
+
+if (import.meta.main) await run();

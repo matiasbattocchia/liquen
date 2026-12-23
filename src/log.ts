@@ -570,7 +570,8 @@ const RUN: Record<string, (c: Ctx) => Promise<void>> = {
   spend: spendView,
 };
 
-if (import.meta.main) {
+/** The command. */
+export async function run(): Promise<void> {
   await entry(async () => {
     const org = orgFlag();
     const [view, ...rest] = org.args;
@@ -608,3 +609,5 @@ if (import.meta.main) {
     }
   });
 }
+
+if (import.meta.main) await run();

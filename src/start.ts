@@ -84,6 +84,8 @@ import { helpFlag } from "./connect/help.ts";
 import { serveSocket } from "./connect/serve.ts";
 import { openRunLog, RUN_LOG, type RunLog, sayConsole } from "./runlog.ts";
 import { runDir } from "./run.ts";
+import { manifestPath } from "./root.ts";
+import { dropRecords, moduleArgs } from "./versions.ts";
 import { running } from "./package.ts";
 import { endBubbles } from "./exec/bubble.ts";
 
@@ -156,8 +158,10 @@ export async function detach(root: string): Promise<void> {
   const log = `${root}/data/${RUN_LOG}`;
   const pidFile = `${runDir(`${root}/data`)}/${SUPERVISOR}.pid`;
   const from = await Deno.stat(log).then((s) => s.size, () => 0);
+  // under the org's manifest, as the command that asked: it reads the org's own connectors
+  const manifest = manifestPath(root);
   const child = new Deno.Command(Deno.execPath(), {
-    args: ["run", "-A", import.meta.url],
+    args: ["run", "-A", ...(manifest ? ["--config", manifest] : []), import.meta.url],
     cwd: root,
     stdin: "null",
     stdout: "null",
@@ -200,17 +204,17 @@ async function pump(
   }
 }
 
-/** One process of the org's run: its tag, the command that is it, and for a connection
- *  the module its spec is in (`SPEC`, the connector's `config.ts`). */
+/** One process of the org's run: its tag, the command that is it, made at each start of it,
+ *  and for a connection the module its spec is in (`SPEC`, the connector's `config.ts`). */
 export interface Proc {
   name: string;
-  argv: string[];
+  argv: () => string[];
   spec?: string;
 }
 
-/** A liquen module as a process: this deno, the module, every permission. */
-function module(name: string, url: string, spec?: string): Proc {
-  return { name, argv: [Deno.execPath(), "run", "-A", url], ...(spec ? { spec } : {}) };
+/** A module as a process: this deno, the module, every permission. */
+function module(name: string, args: () => string[], spec?: string): Proc {
+  return { name, argv: () => [Deno.execPath(), ...args()], ...(spec ? { spec } : {}) };
 }
 
 /** Everything the store says this org runs. A connection is ONE process, its folder's
@@ -219,8 +223,12 @@ function module(name: string, url: string, spec?: string): Proc {
  *  credential is declared for its knobs and runs nothing; a custom connection with no
  *  run.ts is a boot error, same law as an unknown config key. The edge is every
  *  connector's door and always stands; the tunnel is whatever argv the catalog says,
- *  verbatim. */
-export function roster(root: string, cfg: Pick<OrgConfig, "connections" | "edge">): Proc[] {
+ *  verbatim. `here` is where liquen's own modules are: beside this one. */
+export function roster(
+  root: string,
+  cfg: Pick<OrgConfig, "connections" | "edge">,
+  here: string = import.meta.url,
+): Proc[] {
   const has = (p: string | URL) => {
     try {
       Deno.statSync(p);
@@ -229,17 +237,20 @@ export function roster(root: string, cfg: Pick<OrgConfig, "connections" | "edge"
       return false;
     }
   };
-  const procs: Proc[] = [module("main", new URL("./main.ts", import.meta.url).href)];
+  // liquen's own run on the versions of the release, an org's connector on the org's lock
+  const own = (name: string, url: string, spec?: string) =>
+    module(name, () => moduleArgs(url, root), spec);
+  const procs: Proc[] = [own("main", new URL("./main.ts", here).href)];
   for (const name of Object.keys(cfg.connections)) {
     if (!enabledIn(cfg, name)) continue;
-    const bundled = new URL(`./connect/${name}/`, import.meta.url);
+    const bundled = new URL(`./connect/${name}/`, here);
     const local = `${root}/connectors/${name}`;
     if (RUNNING.includes(name)) {
-      procs.push(module(name, new URL("run.ts", bundled).href, new URL("config.ts", bundled).href));
+      procs.push(own(name, new URL("run.ts", bundled).href, new URL("config.ts", bundled).href));
     } else if (SHIPPED.includes(name)) continue;
     else if (has(`${local}/run.ts`)) {
       const spec = has(`${local}/config.ts`) ? `file://${local}/config.ts` : undefined;
-      procs.push(module(name, `${local}/run.ts`, spec));
+      procs.push(module(name, () => ["run", "-A", `${local}/run.ts`], spec));
     } else {
       throw new Error(
         `connection "${name}" is declared but has no process: ` +
@@ -247,8 +258,9 @@ export function roster(root: string, cfg: Pick<OrgConfig, "connections" | "edge"
       );
     }
   }
-  procs.push(module("edge", new URL("./edge.ts", import.meta.url).href));
-  if (cfg.edge.tunnel) procs.push({ name: "tunnel", argv: cfg.edge.tunnel });
+  procs.push(own("edge", new URL("./edge.ts", here).href));
+  const tunnel = cfg.edge.tunnel;
+  if (tunnel) procs.push({ name: "tunnel", argv: () => tunnel });
   return procs;
 }
 
@@ -352,7 +364,8 @@ export function plan(
   };
 }
 
-if (import.meta.main) {
+/** The command. */
+export async function run(): Promise<void> {
   await entry(async () => {
     const org = orgFlag();
     helpFlag(org.args, USAGE);
@@ -398,6 +411,7 @@ if (import.meta.main) {
           `\`liquen stop\` first`,
       );
     }
+    dropRecords(runDir(dir));
     const lines: RunLog = run;
     /** A process the run keeps: its `Kept` facts, the switch that retires it, and its
      *  keep-alive loop, `down` once that loop has ended (retired, or refused). */
@@ -422,7 +436,7 @@ if (import.meta.main) {
     /** Keep one process alive until `off`; true when it refused instead. `respawn` runs
      *  before each spawn after the first: what the new child reads at its start. */
     const keepAlive = async (
-      { name, argv: [cmd, ...args] }: Proc,
+      { name, argv }: Proc,
       off: AbortSignal,
       respawn: () => Promise<void>,
     ): Promise<boolean> => {
@@ -432,6 +446,7 @@ if (import.meta.main) {
         if (!first) await respawn().catch(() => {});
         first = false;
         const started = Date.now();
+        const [cmd, ...args] = argv();
         const child = new Deno.Command(cmd, {
           args,
           cwd: root,
@@ -648,3 +663,5 @@ if (import.meta.main) {
     }
   });
 }
+
+if (import.meta.main) await run();

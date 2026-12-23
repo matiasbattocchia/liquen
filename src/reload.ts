@@ -137,7 +137,8 @@ export async function reload(
   return { conflicts, moves, agents };
 }
 
-if (import.meta.main) {
+/** The command. */
+export async function run(): Promise<void> {
   await entry(async () => {
     const org = orgFlag();
     helpFlag(org.args, USAGE);
@@ -159,3 +160,5 @@ if (import.meta.main) {
     for (const line of owedLines(moves?.owed ?? [])) console.log(line);
   });
 }
+
+if (import.meta.main) await run();

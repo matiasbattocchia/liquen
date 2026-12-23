@@ -3925,7 +3925,7 @@ the boot says so on Linux, once per run.
   and what is installed in it). What the shims run on is shown where the system does not
   hold it: the deno that runs the harness, the program and not its folder, and the module
   cache, both read-only. Of a package checkout the view shows what its tools run on
-  (`src/`, `deno.json`, `deno.lock`), never the checkout's root, its `.env` and `.git`
+  (`src/`, `deno.json`, `lock.json`), never the checkout's root, its `.env` and `.git`
   among it. A secret is kept out of view by its
   folder wherever it can be: a key file a folder the view shows holds — the vault's
   (`deployment.vaultKey`), the org's `.env` under a stand that holds the org's folder — is
@@ -4519,6 +4519,30 @@ loudly, the same law as an unknown config key.
   lock says, and a version printed about it would not be the code it runs. Either way the
   org is then synced to the release it runs, as that release (`update --sync`): the tasks
   it ships, and the docs under `data/system/` (below).
+- **A release brings the versions it runs on** (src/versions.ts). `lock.json` is the record:
+  every npm and jsr dependency, the ones they bring included, each with its version and the
+  hash of its content. It is frozen, so CI fails when the code asks for what it lacks, and it
+  is a module of the package, so a release carries it. Every process liquen starts runs on
+  it, on whatever day the org is installed or its image built. Which way it gets there
+  follows from the one lock deno reads per process:
+  - *what runs by its URL* has no lock of its own. Main, the edge, the shipped connectors and
+    the connect doors are given the record by path, laid at `data/run/liquen-<version>.lock`
+    before each start (`moduleArgs`). The shims have a copy under `data/system/libexec/`,
+    closed (`--frozen`) and read-only to the agents.
+  - *a command, and a connector of the org's own*, are under the org's `deno.lock`, which
+    names the org's dependencies too, so the record is brought INTO it, its versions winning
+    and the rest left as it was. `liquen init` lays it. After that each command has a front
+    (src/front.ts, src/commands/) that imports nothing from outside the package: it compares
+    the lock with the record, and only then loads the command. A lock with other versions
+    (an org moved to another release, a checkout that moved, a lock deleted) is brought, said
+    in a line, and the command runs again in a second deno, since the first has read the lock.
+  - *a linked checkout* is on disk, where deno finds its `deno.json` and the record with it.
+
+  A dependency at the recorded version with another content does not run: deno refuses what it
+  downloads against the lock, and the front what deno has just written there. Deno never
+  checks its cache again, so the front's sentence says how to take that package anew. The
+  package's own pins are exact, for the two entries that run where no org is, `liquen init`
+  and the global `liquen`: what they load brings nothing with it.
 - **Scaffolding lays the org's files; updating brings `data/system/`** (store/seed.ts).
   SCAFFOLDS are the org's from the moment they are laid, and no release touches them
   again: `shared/instructions.md` and `shared/memories.md`, each agent's

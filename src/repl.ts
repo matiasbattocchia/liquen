@@ -54,7 +54,10 @@ export const USAGE = "usage: liquen repl [--dir <org>] [agent] [--session <name>
 // so the same depth of conversation needs a wider window
 const RECALL = 60;
 
-await entry(async () => {
+/** The command. */
+export const run = (): Promise<void> => entry(converse);
+
+async function converse(): Promise<void> {
   // `liquen repl [agent] [--session name]` — both are session choices, so arguments, not
   // config: the agent picks the door, the session picks the room behind it (default: the
   // mind). Naming a session is what births it (§4).
@@ -242,4 +245,6 @@ await entry(async () => {
   screen.close();
   write(`\n${DIM}bye${RESET}\n`);
   Deno.exit(0);
-});
+}
+
+if (import.meta.main) await run();

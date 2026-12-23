@@ -168,7 +168,8 @@ export const USAGE = `usage: liquen stop [--dir <org>]
   End the org's run, whoever started it: the supervisor and what it runs, a main an
   interface raised alone, and the agents' bubbles with what runs in them.`;
 
-if (import.meta.main) {
+/** The command. */
+export async function run(): Promise<void> {
   await entry(async () => {
     const org = orgFlag();
     helpFlag(org.args, USAGE);
@@ -199,3 +200,5 @@ if (import.meta.main) {
     );
   });
 }
+
+if (import.meta.main) await run();

@@ -80,7 +80,10 @@ async function steer(
   return 0;
 }
 
-await entry(async () => {
+/** The command. */
+export const run = (): Promise<void> => entry(instruct);
+
+async function instruct(): Promise<void> {
   const org = orgFlag();
   helpFlag(org.args, USAGE);
   // what the session thinks with, for this one instruction (§9): the flags hold while the
@@ -220,4 +223,6 @@ await entry(async () => {
     conn.close();
   } catch { /* already closed */ }
   Deno.exit(code);
-});
+}
+
+if (import.meta.main) await run();

@@ -27,9 +27,12 @@ COPY . .
 # registry (the egress proxy). Filled here at the locked release, with what no import
 # reaches too: the modules the org runs by their URL — main and the edge, each
 # connection's run.ts and config.ts, the connect doors, the shims' modules, every export a
-# task names. The release's own manifest lists them, and a container fetches none of them
+# task names. The release's own manifest lists them, and a container fetches none of them.
+# A command comes first: it holds deno.lock to the versions the release was made with, so an
+# org that has no lock, or an old one, caches those and not the newest of the day
 ENV DENO_DIR=/deno-dir
 RUN deno install && \
+    deno run -A @liquen/liquen/status --help > /dev/null && \
     v=$(jq -r '.specifiers | to_entries[] | select(.key | startswith("jsr:@liquen/liquen@")) | .value' deno.lock) && \
     pkg="https://jsr.io/@liquen/liquen/$v" && \
     deno cache $(curl -fsS "${pkg}_meta.json" | jq -r --arg pkg "$pkg" '[(.exports[] | ltrimstr(".")), \

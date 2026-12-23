@@ -168,7 +168,8 @@ function said(change: AgentChange): string {
   return parts.length > 0 ? ` (${parts.join(", ")})` : "";
 }
 
-if (import.meta.main) {
+/** The command. */
+export async function run(): Promise<void> {
   await entry(async () => {
     helpFlag(orgFlag().args, USAGE);
     const org = orgFlag();
@@ -207,3 +208,5 @@ if (import.meta.main) {
     }
   });
 }
+
+if (import.meta.main) await run();
