@@ -8714,6 +8714,17 @@ connector of its own that imports a newer axios, one of 0.1.86, and one that wen
 npm packages and two of jsr. An image built from the first starts with `--network none` and
 fetches nothing.
 
+### `liquen update` did not run on Deno 2.7 (2026-12-24) — FIXED
+
+It asked `deno outdated` for `--min-dep-age 0`, a flag 2.7.14 refuses (`unexpected argument`), and
+stopped with the org as it was. The long form, `--minimum-dependency-age`, is taken by 2.7.14,
+2.9.6 and 2.9.8, and is the one it asks with. The test runs the words it asks with by the Deno
+the suite runs on.
+
+The update that brings this in is still the old one's: an org on Deno 2.7 moves to it with
+`deno outdated --update --latest --minimum-dependency-age 0 @liquen/liquen`, then `liquen
+update`, or with a newer Deno.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

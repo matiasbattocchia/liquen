@@ -4513,9 +4513,9 @@ loudly, the same law as an unknown config key.
     records still name.
 - **`liquen update` is the org's version, not the harness's.** The org's `deno.jsonc` pins
   the package and its lock names the exact version every task runs, so updating is one
-  `deno outdated --update --latest --min-dep-age 0 @liquen/liquen` against that manifest
+  `deno outdated --update --latest --minimum-dependency-age 0 @liquen/liquen` against that manifest
   (src/update.ts) — `--latest` because the package IS the harness and an org follows it past
-  the range it was born with, `--min-dep-age 0` because the registry is ours and Deno's
+  the range it was born with, `--minimum-dependency-age 0` because the registry is ours and Deno's
   default would resolve BACKWARDS past the release being asked for, and the package alone
   because an org's own dependencies are its business. New code reaches a running org at its
   next boot and never before, so the command says who is running — and an org that LINKS a

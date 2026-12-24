@@ -2,6 +2,7 @@ import { assert, assertEquals, assertThrows } from "@std/assert";
 import { parse } from "@std/jsonc";
 import {
   linked,
+  OUTDATED,
   PACKAGE,
   packageCommands,
   parseUpdateArgs,
@@ -167,4 +168,19 @@ Deno.test("the release's commands are its manifest's exports, by subpath", () =>
   assert(commands.includes("log"));
   assert(commands.includes("start"));
   assert(!commands.includes(""));
+});
+
+Deno.test("liquen update: the Deno it runs on takes every word it is asked with", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    await Deno.writeTextFile(`${dir}/deno.json`, "{}"); // nothing to update, so no registry
+    const out = await new Deno.Command(Deno.execPath(), {
+      args: [...OUTDATED],
+      cwd: dir,
+      stdin: "null",
+    }).output();
+    assert(out.success, new TextDecoder().decode(out.stderr));
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
 });

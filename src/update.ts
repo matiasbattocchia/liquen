@@ -9,10 +9,12 @@
  *
  *   `--latest`        the package IS the harness, so an org follows it past the range it was
  *                     born with instead of sitting on a line that stopped moving.
- *   `--min-dep-age 0` the registry is ours and a release is meant to be used the hour it
+ *   `--minimum-dependency-age 0`
+ *                     the registry is ours and a release is meant to be used the hour it
  *                     publishes. Deno's default holds back anything younger than a day and,
  *                     on a range, resolves to the newest version old enough — BACKWARDS, past
- *                     the very release the update was asked for.
+ *                     the very release the update was asked for. In its long form, which Deno
+ *                     2.7 and 2.9 both take; `--min-dep-age` is 2.9's alone.
  *   `@liquen/liquen`  only the harness is named: an org's own dependencies are its business.
  *
  * The lock is read either side of the run, so the command answers in the only terms that
@@ -51,6 +53,16 @@ import { bringSystemDocs, type Choice, choicesFor, type Pending } from "./store/
 
 /** The package an org runs on — the one dependency this command is about. */
 export const PACKAGE = "@liquen/liquen";
+
+/** What Deno is asked for, in the org's folder. */
+export const OUTDATED: readonly string[] = [
+  "outdated",
+  "--update",
+  "--latest",
+  "--minimum-dependency-age",
+  "0",
+  PACKAGE,
+];
 
 /** The version the lock pins the harness at, or null when the org has no lock, or none for
  *  this package: an org that has never been run has nothing resolved yet. */
@@ -333,7 +345,7 @@ export async function run(): Promise<void> {
     }
     const before = pinned(root);
     const child = new Deno.Command(Deno.execPath(), {
-      args: ["outdated", "--update", "--latest", "--min-dep-age", "0", PACKAGE],
+      args: [...OUTDATED],
       cwd: root,
       stdin: "inherit",
       stdout: "inherit",
