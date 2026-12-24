@@ -8653,6 +8653,17 @@ is logged once per run of failures, and the next one tries again.
 Tests, on both stores: a listener that throws on the first of two rows gets the second and one
 that lands later, and the throw is in the log.
 
+### A call cancelled as it started ran to its end (2026-12-24) — FIXED
+
+A cancel kills the process group of the call's shell, and that group is there only once
+`setsid` has run, a moment after the spawn. A cancel that came before found no group, said
+nothing, and the command ran on, with its call answered "Command aborted". A group that is not
+there now means the one process there is, and that is killed.
+
+Tests: five calls cancelled before they spawn leave nothing of their commands. By hand, in a
+bubble, before: 12 of 12 calls cancelled before they entered ran to their end, and 1 of 12
+cancelled within 15 ms; after, none of 65 and none of 65.
+
 ### A client could take main down through the egress proxy (2026-12-24) — FIXED
 
 Main stopped with `NotConnected: Transport endpoint is not connected (os error 107)`, and

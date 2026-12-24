@@ -244,6 +244,24 @@ Deno.test("bash: abort kills and reports", async () => {
   }
 });
 
+Deno.test("bash: a call cancelled as its shell starts runs nothing more of its command", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    await Deno.mkdir(`${dir}/workspace`, { recursive: true });
+    const bash = bashTool({ workspace: `${dir}/workspace` });
+    for (let i = 0; i < 5; i++) {
+      const command = `sleep 0.3; echo ran > ran.${i}`;
+      const err = await assertRejects(() => bash.execute({ command }, AbortSignal.abort()), Error);
+      assertStringIncludes(err.message, "aborted");
+    }
+    await new Promise((r) => setTimeout(r, 500)); // past what a command left running would take
+    const left = [...Deno.readDirSync(`${dir}/workspace`)].map((e) => e.name);
+    assertEquals(left.filter((name) => name.startsWith("ran")), []);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 Deno.test("bash: the middle cut persists the full output and points at it", async () => {
   await withPlane(async ({ run, dir }) => {
     const out = await run("seq 1 3000");

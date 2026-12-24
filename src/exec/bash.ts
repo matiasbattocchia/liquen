@@ -525,14 +525,16 @@ export function bashTool(opts: BashOptions): ExecTool {
         );
       }
       const pgid = child.pid; // setsid exec's bash → pid == group id
-      const killGroup = () => {
+      const onAbort = () => {
         try {
-          Deno.kill(isolated ? -pgid : pgid, "SIGKILL"); // the whole tree
+          if (isolated) return Deno.kill(-pgid, "SIGKILL"); // the whole tree
+        } catch { /* no group: setsid has not run yet, or everything ended */ }
+        try {
+          child.kill("SIGKILL"); // the one process there is before setsid runs
         } catch { /* already gone */ }
       };
 
       const started = Date.now();
-      const onAbort = () => killGroup();
       if (signal.aborted) onAbort();
       else signal.addEventListener("abort", onAbort, { once: true });
       let waitTimer: ReturnType<typeof setTimeout> | undefined;
