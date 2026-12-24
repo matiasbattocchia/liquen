@@ -1678,10 +1678,14 @@ function tail(
   };
   const pump = (): Promise<void> => (chain = chain.then(() => {
     if (closed) return;
+    // the newest row before the scan, seen or not: the cursor ends the pump there, so a row
+    // the law hides is looked at once and a poll costs what landed since the last one
+    const newest = (maxId.get() as { m: string | null }).m ?? "";
     for (const r of after.all({ ...named, cursor }) as unknown as Row[]) {
       cursor = r.id;
       deliver(r);
     }
+    if (newest > cursor) cursor = newest;
     if (!opts.updates) return;
     for (
       const r of movedAfter.all({ ...named, at: moved[0], cursor: moved[1] }) as unknown as Row[]
