@@ -8118,9 +8118,8 @@ both files to `log/` with the CA and the nonces unchanged, the shell found neith
 key, read nothing of the vault's key file in its mount, and reached a fronted host over TLS
 (the liquen CA's leaf) and an unfronted one through a tunnel.
 
-Open: an unreadable file laid over a key holds while that file is the one there, so a key
-file or `.env` replaced by a rename (an editor's save, `sed -i`) shows through in a bubble
-opened before.
+The files laid over keys are gone (the entry of 2026-12-24, "What a person mounts or stands in
+is shown whole"). The two secrets in `data/log/` are out of every view as before.
 
 ### The scaffold's image had no init (2026-12-20) — FIXED
 
@@ -8238,7 +8237,11 @@ bubble, adopted by the next main.
 Open: an agent's bare-shell jobs (no bubble) of a main the grace kills keep running until
 the next main adopts them, since nothing but main's close ends them.
 
-### A cover over a secret held only until a rename (2026-12-21) — FIXED
+### A cover over a secret held only until a rename (2026-12-21) — COVERS REMOVED 2026-12-24
+
+The covers this entry repairs are gone, with their checks and the watch ("What a person mounts
+or stands in is shown whole", 2026-12-24). Its first bullet stands, and so does the boot line
+that names a vault key every bubble shows.
 
 The entry on the proxy's nonces left this open: a bubble covers a key file with
 `/dev/null`, and a mount on a file holds while that file is the one there. A rename that
@@ -8290,9 +8293,6 @@ shims run; a stand in an org with no `.env` makes none; a `.env` renamed into pl
 the stood bubble and its job with no call made, and the next call reads nothing of it,
 nor of one made after the bubble opened; `shownFolder` names the folder a bubble shows a
 path in, and none for the data root's state or a checkout's root.
-
-Open: a record left by a harness before this change names no covers, so its bubble is
-checked only once a harness adopts it.
 
 ### A bubble has a network of its own, through pasta (2026-12-21) — LANDED
 
@@ -8456,15 +8456,15 @@ same mode. What was weighed:
   away. An agent that ran `gh` before has a `.config/gh` of its own.
 - **Not a PATH folder.** Its programs are found on PATH, and laid read-only at the agent's
   `~/.local/bin` it would refuse the agent's own `pip install --user`.
-- **Key files are covered at both places**: the vault's key in a mounted folder shows in the
-  agent's home as well, and the checks of a cover follow each place it is seen at.
+- **Key files are shown at both places**, as all the folder holds (the covers they had here went
+  on 2026-12-24).
 
 Tests: a CLI that reads `$HOME/.config/fakecli/token` prints the user's from a bubble, cannot
 write there, and with `:rw` writes to the user's folder; the agent's folder on this machine
 holds an empty folder meanwhile and nothing after, but what the agent wrote beside it; the
 agent's own login wins; a link at `.config` is neither followed nor cleaned through; the
 bubble is adopted with its places by the next harness, and they go when the entry does, or
-at `endBubbles`; a file mount; a covered key. By hand, a throwaway mise and a `node` of its
+at `endBubbles`; a file mount. By hand, a throwaway mise and a `node` of its
 own behind a shim: `~/.local/bin` and `~/.local/share/mise` find no version, and with
 `~/.config/mise` the shim runs.
 
@@ -8697,6 +8697,45 @@ the suite runs on.
 The update that brings this in is still the old one's: an org on Deno 2.7 moves to it with
 `deno outdated --update --latest --minimum-dependency-age 0 @liquen/liquen`, then `liquen
 update`, or with a newer Deno.
+
+### What a person mounts or stands in is shown whole (2026-12-24) — LANDED
+
+Decided with the user: the covers a bubble laid over the org's `.env`, under a stand that holds
+the org's folder, and over the vault's key file (`deployment.vaultKey`), wherever a folder in
+view held it, are removed. The reason: a file that exists in a folder a person mounts or stands
+in, and is not there for the agent, is a surprise. Who does not want to share a secret should
+think twice about what they mount.
+
+What went with them: the check of every cover at every call, the watch on the key files'
+folders, and the bubble ended, its jobs with it, when a cover was gone. That end could also
+take a bubble from under a call as it entered, which was answered "exited with code 1" with
+nothing of it run. Nothing of liquen's ends a bubble now while calls enter it: a stop and an
+agent's removal come after its calls. The agent can still end its own (`pkill sleep` takes the
+holder): the call that did it is answered 137, and the next one, 120 of 120 by hand, runs in a
+new bubble.
+
+What stays:
+
+- **A folder nobody mounted or stands in is not shown**, and a package checkout shows what its
+  tools run on alone.
+- **`data/` keeps its classification under a stand**: it is the harness's own store, not a
+  person's file.
+- **The boot names a vault key in a folder every bubble shows**, now with what that means:
+  every agent can read it there.
+
+It is said where a person decides: the comment on `mounts`, and the help of `liquen cli` and
+`liquen repl`, whose folder the shell stands in. `cd <org> && liquen repl` stands it in the
+org's own, so its `.env` is in the agent's view.
+
+A bubble's identity is a hash of its whole view and network, and a bubble 0.1.86 opened hashes
+otherwise, so one with a cover in it is never adopted: it ends at the start if nothing runs in
+it, else at the next stop or start once its job is over.
+
+Tests: a mount and a stand show their key files and the org's `.env`, at each place they are
+seen; one replaced by a rename is read at once, and the bubble's job runs on; a stand makes no
+`.env` where there is none. By hand, three bubbles left by 0.1.86, two with jobs and one with
+none: the new harness ended the idle one, opened its own beside the others, and ended all at its
+close; and 0.1.86 did the same with bubbles this one left.
 
 ### What is open (2026-10-20)
 

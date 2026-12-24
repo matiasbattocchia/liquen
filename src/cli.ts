@@ -25,7 +25,7 @@
  * `/cancel` to cut a running turn. Steering is said and the CLI exits on the door's reply.
  */
 
-import { attach, resolveAgent, steering, tuneFlags, type Wire, wire } from "./attach.ts";
+import { attach, resolveAgent, STANDS, steering, tuneFlags, type Wire, wire } from "./attach.ts";
 import { shortId } from "./render.ts";
 import { MIND, sessionAddress } from "./session.ts";
 import { painter } from "./paint.ts";
@@ -43,7 +43,9 @@ export const USAGE =
   One instruction to an agent; its work streams to stdout until the agent is idle over it.
   Exit 0 once it is; 1 with no daemon, a hang-up or the timeout; 2 on a usage error; 3
   with --fail-on-tool-error, when a call the session made after the instruction failed
-  (a refusal or a cancel is not a failure).`;
+  (a refusal or a cancel is not a failure).
+
+  ${STANDS}`;
 
 /** `/y` · `/n` · `/cancel`, said through the door as the REPL says them: the door reads a
  *  verdict against the cards still open in the session, and the answer is the exit code —

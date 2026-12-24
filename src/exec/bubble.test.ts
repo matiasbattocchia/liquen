@@ -32,7 +32,7 @@ const hasBwrap = (() => {
 })();
 
 /** What a test may open its bubbles with. */
-type Opened = "mounts" | "hidden" | "network" | "proxyPort" | "pasta";
+type Opened = "mounts" | "network" | "proxyPort" | "pasta";
 
 interface Org {
   org: string;
@@ -377,40 +377,6 @@ Deno.test({
   },
 });
 
-Deno.test({
-  name:
-    "bubble: a key file a shown folder holds reads as nothing; one not there opens the bubble all the same",
-  ignore: !hasBwrap,
-  fn: async () => {
-    const tools = await Deno.realPath(await Deno.makeTempDir());
-    const repo = await Deno.realPath(await Deno.makeTempDir());
-    const elsewhere = await Deno.realPath(await Deno.makeTempDir());
-    await Deno.writeTextFile(`${tools}/lib.txt`, "beside the key");
-    await Deno.writeTextFile(`${tools}/vault.key`, "k".repeat(64));
-    await Deno.writeTextFile(`${elsewhere}/vault.key`, "k".repeat(64));
-    try {
-      await withBubble(async ({ run }) => {
-        assertEquals(await run(`cat ${tools}/lib.txt`), "beside the key");
-        assertEquals(await run(`{ cat ${tools}/vault.key 2>/dev/null; } | wc -c`), "0");
-      }, {
-        mounts: [tools, `${repo}:rw`],
-        // one in no shown folder, and one missing from a read-only folder and a writable one
-        hidden: [
-          `${tools}/vault.key`,
-          `${elsewhere}/vault.key`,
-          `${tools}/gone.key`,
-          `${repo}/gone.key`,
-        ],
-      });
-      // laid over where it is, never made where it is not
-      assertEquals(await Deno.readTextFile(`${tools}/vault.key`), "k".repeat(64));
-      assertEquals(await Deno.stat(`${repo}/gone.key`).catch(() => null), null);
-    } finally {
-      for (const d of [tools, repo, elsewhere]) await Deno.remove(d, { recursive: true });
-    }
-  },
-});
-
 Deno.test("mountOf: a path, read-only unless it ends in :rw", () => {
   const was = Deno.env.get("HOME");
   try {
@@ -701,26 +667,6 @@ Deno.test({
     }),
 });
 
-Deno.test({
-  name: "bubble: a key file in a mount of the user's home is covered in the agent's home too",
-  ignore: !hasBwrap,
-  fn: () =>
-    withLogin(async (home) => {
-      const key = `${home}/.config/fakecli/vault.key`;
-      await Deno.writeTextFile(key, "k".repeat(64));
-      await withBubble(async ({ run }) => {
-        const read = (path: string) => run(`{ cat ${path} 2>/dev/null; } | wc -c`);
-        assertEquals(await read(key), "0");
-        assertEquals(await read("~/.config/fakecli/vault.key"), "0");
-        assertEquals(await run("cat ~/.config/fakecli/token"), "the user's login");
-        // one renamed over it ends the bubble, and the next call's covers it again
-        await Deno.writeTextFile(`${key}.new`, "n".repeat(64));
-        await Deno.rename(`${key}.new`, key);
-        assertEquals(await read("~/.config/fakecli/vault.key"), "0");
-      }, { mounts: ["~/.config/fakecli"], hidden: [key] });
-    }),
-});
-
 Deno.test("pathNotice: the PATH folders a bubble shows, and the entry that shows each it leaves out", () => {
   const dir = "/srv/org/data";
   const folders = (h: string) => [
@@ -868,7 +814,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "bubble: standing in the org's folder shows its code, never its state or its .env",
+  name: "bubble: standing in the org's folder shows its code and its .env, never its state",
   ignore: !hasBwrap,
   fn: () =>
     withBubble(async ({ run, org, dir, shell }) => {
@@ -880,7 +826,7 @@ Deno.test({
         await run("cat config.yaml && echo '{ }' > config.yaml && cat config.yaml"),
         "{}\n{ }",
       );
-      assertEquals(await run("cat .env 2>/dev/null || echo refused"), "refused");
+      assertEquals(await run("cat .env"), "ANTHROPIC_API_KEY=sk-secret");
       assertEquals(await run("test -e data/log || echo absent"), "absent");
       assertEquals(await run("test -e data/agents/a2 || echo absent"), "absent");
       assertEquals(await run("ls data/agents"), "a1");
@@ -957,45 +903,36 @@ Deno.test({
 });
 
 Deno.test({
-  name: "bubble: standing in an org's folder with no .env makes none on this machine",
-  ignore: !hasBwrap,
-  fn: () =>
-    withBubble(async ({ run, org, shell }) => {
-      await Deno.remove(`${org}/.env`);
-      await shell.stand(org);
-      assertEquals(await run("test -e .env || echo absent"), "absent");
-      assertEquals(await Deno.stat(`${org}/.env`).catch(() => null), null);
-    }),
-});
-
-Deno.test({
   name:
-    "bubble: a key file replaced or made under a bubble ends it, its jobs with it, and the next covers it",
+    "bubble: what a mount and a stand hold is shown whole, keys included, and one replaced there ends nothing",
   ignore: !hasBwrap,
   fn: () =>
-    withBubble(async ({ run, org, shell, dir }) => {
-      await shell.stand(org);
-      const job = Number((await run("sleep 300 & echo started")).match(/as group (\d+)/)![1]);
-      // an editor's save: a new file renamed over the one the cover lies on
-      await Deno.writeTextFile(`${org}/.env.tmp`, "ANTHROPIC_API_KEY=sk-rotated");
-      await Deno.rename(`${org}/.env.tmp`, `${org}/.env`);
-      // the watch ends the bubble before any call comes
-      for (let i = 0; i < 50 && groupAlive(job); i++) {
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      assert(!groupAlive(job), "the bubble outlived the replacement of what it covered");
-      assertEquals(await run("cat .env 2>/dev/null || echo refused"), "refused");
-      assertEquals(await Deno.readTextFile(`${org}/.env`), "ANTHROPIC_API_KEY=sk-rotated");
-      // one made after the bubble opened, the same: here the call finds it
-      await Deno.remove(`${org}/.env`);
-      await shell.stand();
-      await shell.stand(org);
-      assertEquals(await run("test -e .env || echo absent"), "absent");
-      await Deno.writeTextFile(`${org}/.env`, "ANTHROPIC_API_KEY=sk-new");
-      assertEquals(await run("cat .env 2>/dev/null || echo refused"), "refused");
-      // the agent's own bubble stood through it all
-      await shell.stand();
-      assertEquals(await run("pwd"), `${dir}/agents/a1`);
+    withLogin(async (home) => {
+      const key = `${home}/.config/fakecli/vault.key`;
+      /** An editor's save: a new file renamed over the one there. */
+      const save = async (path: string, text: string) => {
+        await Deno.writeTextFile(`${path}.new`, text);
+        await Deno.rename(`${path}.new`, path);
+      };
+      await Deno.writeTextFile(key, "a key");
+      await withBubble(async ({ run, org, shell }) => {
+        assertEquals(await run(`cat ${key} ~/.config/fakecli/vault.key`), "a keya key");
+        await shell.stand(org);
+        const job = Number((await run("sleep 300 & cat .env")).match(/as group (\d+)/)![1]);
+        await save(key, "a new key");
+        await save(`${org}/.env`, "ANTHROPIC_API_KEY=sk-rotated");
+        assertEquals(
+          await run(`cat ${key} && echo && cat .env`),
+          "a new key\nANTHROPIC_API_KEY=sk-rotated",
+        );
+        assert(groupAlive(job), "the bubble ended under its job");
+        // one that is not there is not made, by the stand or by its bubble
+        await Deno.remove(`${org}/.env`);
+        await shell.stand();
+        await shell.stand(org);
+        assertEquals(await run("test -e .env || echo absent"), "absent");
+        assertEquals(await Deno.stat(`${org}/.env`).catch(() => null), null);
+      }, { mounts: ["~/.config/fakecli"] });
     }),
 });
 

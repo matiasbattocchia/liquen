@@ -113,8 +113,6 @@ export interface LocalSandboxOptions {
   bubble?: boolean;
   /** The `deployment.mounts` knob: more of the machine a bubble shows. */
   mounts?: string[];
-  /** Key files no bubble shows, though a folder it shows may hold them: the vault's. */
-  hidden?: string[];
   /** The `deployment.network` knob: each bubble on a network of its own, which reaches this
    *  machine at the proxy's port alone, or on this machine's. */
   network?: "own" | "host";
@@ -144,7 +142,6 @@ export async function openLocalSandbox(
     tell,
     bubble,
     mounts = [],
-    hidden = [],
     network = "own",
     signingKey,
   }: LocalSandboxOptions,
@@ -180,7 +177,7 @@ export async function openLocalSandbox(
       );
     };
     const bubbled = bubble
-      ? () => openBubble({ dir, agentId, mounts, hidden, network, proxyPort: proxy.port, pasta })
+      ? () => openBubble({ dir, agentId, mounts, network, proxyPort: proxy.port, pasta })
       : undefined;
     grounds.set(agentId, await installExecGround(dir, agentId, userEnv, bashWaitMs, bubbled));
   };

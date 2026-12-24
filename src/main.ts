@@ -392,9 +392,6 @@ export async function start(
   // holds only the provider, and every session's exec, ambient and files come from it —
   // this machine's, bare or in bubbles, or the sandbox gateway's the catalog names
   const bubble = catalog()?.deployment.sandbox === "bwrap";
-  const vaultKey = deployment.vaultKey && !isKmsKey(deployment.vaultKey)
-    ? keyPath(deployment.vaultKey)
-    : null;
   const remote = bubble ? null : catalog()?.deployment.sandbox ?? null;
   const updating = new Set<Promise<void>>();
   const planeOptions = {
@@ -425,8 +422,6 @@ export async function start(
       bubble,
       mounts: catalog()?.deployment.mounts,
       network: catalog()?.deployment.network,
-      // the vault's key file, when the knob names one: no bubble reads it
-      hidden: vaultKey ? [vaultKey] : [],
       // read at each call, so a change of `export` reaches the next command
       exports: (agentId) => inCode.has(agentId) ? [] : settingsOf(org, agentId).export,
       // …and so does `sign`: the key git is issued, when the agent signs
@@ -468,16 +463,17 @@ export async function start(
   // the programs the agents have of this machine's, and what to name for the rest
   const onPath = bubble ? await pathNotice({ dir, mounts: catalog()?.deployment.mounts }) : [];
   for (const said of onPath) console.error(`[exec] ${said}`);
-  // a cover over the vault's key holds until a rename replaces the file, so the key
-  // belongs where no bubble looks
-  const keyIn = bubble && vaultKey
+  // a bubble shows a folder whole, so the vault's key belongs where none looks
+  const vaultKey = bubble && deployment.vaultKey && !isKmsKey(deployment.vaultKey)
+    ? keyPath(deployment.vaultKey)
+    : null;
+  const keyIn = vaultKey
     ? await shownFolder(vaultKey, { dir, mounts: catalog()?.deployment.mounts })
     : null;
   if (keyIn) {
     console.error(
       `[vault] deployment.vaultKey ${vaultKey} lies in ${keyIn}, which every bubble shows: ` +
-        "each covers it, and ends when the file is replaced under the cover; move the key " +
-        "to a folder no bubble shows",
+        "every agent can read it there; move it to a folder no bubble shows to keep it private",
     );
   }
   // a command the last run answered async and never told the end of is followed on where

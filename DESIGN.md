@@ -3926,17 +3926,12 @@ the boot says so on Linux, once per run.
   hold it: the deno that runs the harness, the program and not its folder, and the module
   cache, both read-only. Of a package checkout the view shows what its tools run on
   (`src/`, `deno.json`, `lock.json`), never the checkout's root, its `.env` and `.git`
-  among it. A secret is kept out of view by its
-  folder wherever it can be: a key file a folder the view shows holds — the vault's
-  (`deployment.vaultKey`), the org's `.env` under a stand that holds the org's folder — is
-  covered with an unreadable file when it is there, and only then, so no cover makes a
-  file. A cover holds while the file under it is the one there: a rename that replaces the
-  file (an editor's save, `sed -i`) uncovers it, and a file made after the bubble opened
-  was never covered. So every call checks each cover in the bubble's own view, and a watch
-  on the key files' folders checks at once; a bubble whose cover is gone ends, its jobs
-  with it, and the next call opens one that covers what is there. Between the replacement
-  and the watch's word a process in the bubble could read the file; the boot names a vault
-  key in a folder every bubble shows, so it can be moved out of view.
+  among it. What a person mounts or stands in is shown whole, a `.env` or a key in it
+  too: a file that is there for the person and not for the agent surprises both, so a
+  secret is kept from the agents by its folder, one no view shows. The boot names a vault
+  key (`deployment.vaultKey`) that lies in a folder every bubble shows, where every agent
+  can read it, so it can be moved. The org's `data/` is the harness's own store and keeps
+  its classification under any stand.
   No bubble or container mounts the store: `aread storage://…` reads a kept object
   through the agent's door, and `--to` lands it for a program that needs the bytes (ffmpeg,
   a transcriber). A session its principal stands elsewhere (`liquen cli` attached from a
@@ -3958,8 +3953,8 @@ the boot says so on Linux, once per run.
   makes an empty folder or file in the agent's folder, all that this machine sees of it:
   the harness records each before it is made (`log/bubbles/<agent>/places`) and takes it
   away, still empty, when no bubble needs it: at a stop, or once the org names it no more.
-  Every agent can read what a mount shows, also while it answers someone outside the org,
-  so an entry names one tool's folder and not the one that holds every login.
+  Every agent can read all that a mount shows, also while it answers someone outside the
+  org, so an entry names one tool's folder and not the one that holds every login.
 - **The processes are the bubble's own**: its own pid, IPC and UTS namespaces, so the
   harness and its peers are not in a shell's process table, and the environment is the
   one bash issues.

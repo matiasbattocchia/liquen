@@ -446,9 +446,10 @@ const DEPLOYMENT: Entry[] = [
       "HOME, its own folder, where the CLI looks, unless the agent has one of its own there. " +
       "A login in the system's keyring, gh's by default, is not in its folder (`gh auth login " +
       "--insecure-storage` keeps it there), and a CLI that renews its login on disk needs " +
-      '":rw". Name one tool\'s folder rather than all of ~/.config, which holds every login ' +
-      "kept there: every agent can read what is named here, including while it handles " +
-      "messages from outside. No entry may hold the org's folder or lie in it",
+      '":rw". What is named here is shown whole, a .env and keys in it included, to every ' +
+      "agent, also while it reads messages from outside: name one tool's folder rather than " +
+      "all of ~/.config, which holds every login kept there, and keep a secret you do not " +
+      "want to share out of it. No entry may hold the org's folder or lie in it",
   },
   {
     key: "network",

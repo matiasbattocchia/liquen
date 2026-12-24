@@ -17,20 +17,17 @@
  *                           the user's home and every PATH folder outside the system, and
  *                           of a package checkout all but what its tools run on (src/,
  *                           deno.json, lock.json)
- * A key file that a folder the view shows holds — the vault's (`deployment.vaultKey`), the
- * org's .env under a stand that holds the org's folder — is laid over with an unreadable
- * file when it is there, and only then: a cover is made, never a file. A cover holds while
- * the file under it is the one there, so a rename that replaces the file (an editor's save,
- * `sed -i`) uncovers it, and one made later was never covered. Every call checks each
- * cover, and a watch on their folders checks at once: a bubble whose cover is gone ends,
- * its jobs with it, and the next call opens one that covers what is there.
+ * What a person mounts or stands in is shown whole, a `.env` or a key in it too, so what to
+ * keep from the agents belongs in a folder no view shows; the boot names a vault key that lies
+ * in one every bubble shows. The org's data root alone is shown by its classification, under
+ * a stand as anywhere.
  * The org's kept files are read through the agent's door (`aread storage://…`), which
  * answers only for an object an event the agent can read references: no bubble mounts them.
  * A session that stands outside the agent's ground (the directory `liquen cli` attached
  * from) gets a bubble whose view adds that directory, writable, with the classification laid
- * over it again — the data root emptied and refilled, the org's .env unreadable — so standing
- * in the org's own folder shows its code and none of its state. Only the principal's door
- * names such a place (door.ts): the agent's own takes none outside the ground.
+ * over it again, the data root emptied and refilled, so standing in the org's own folder
+ * shows its code and its .env, and none of its state. Only the principal's door names such a
+ * place (door.ts): the agent's own takes none outside the ground.
  *
  * The org shows more of the machine by naming it (`deployment.mounts`), read-only unless an
  * entry says `:rw`: a tool installed in the user's home, a repository a coding agent works
@@ -91,9 +88,6 @@ export interface BubbleOptions {
   /** The `deployment.mounts` knob: more of the machine the bubble shows, each read-only unless
    *  it ends in `:rw`. */
   mounts?: string[];
-  /** Key files no view shows, though a folder it shows may hold them: the vault's. Each is
-   *  laid over when it is there as the bubble opens. */
-  hidden?: string[];
   /** The `deployment.network` knob: a network of the bubble's own, or this machine's. */
   network?: "own" | "host";
   /** The egress proxy's port: the one port of this machine a network of its own reaches. */
@@ -143,8 +137,6 @@ interface Kept {
   target: number;
   /** The view and the holder it was opened with. */
   view: string;
-  /** The key files the view covers wherever they are there, each checked at every call. */
-  masks?: string[];
   /** The network it is on: its own, or this machine's. */
   network?: "own" | "host";
   /** pasta, giving a network of its own its way out. */
@@ -305,53 +297,6 @@ const toolBinds = (cache: string) => toolPaths(cache).flatMap((d) => ["--ro-bind
 
 /** The paths a view's binds show. */
 const shownBy = (view: string[]) => view.flatMap((a, i) => BINDS.has(a) ? [view[i + 2]] : []);
-
-/** Every place a bind of `view` shows one of `files` at, with the file: the key files its
- *  covers are for. */
-function masksIn(view: string[], files: string[]): Map<string, string> {
-  const out = new Map<string, string>();
-  view.forEach((a, i) => {
-    if (!BINDS.has(a)) return;
-    const [from, at] = [view[i + 1], view[i + 2]];
-    for (const f of files) if (under(f, from)) out.set(`${at}${f.slice(from.length)}`, f);
-  });
-  return out;
-}
-
-/** A cover at each of `masks` whose file is there now. One not there is left alone: bwrap
- *  would make it where it lays the cover. */
-function cover(masks: Map<string, string>): string[] {
-  return [...masks].flatMap(([at, file]) => {
-    try {
-      if (!Deno.statSync(file).isFile) return [];
-    } catch {
-      return [];
-    }
-    return ["--ro-bind", "/dev/null", at];
-  });
-}
-
-/** The file a cover is, as the bubble sees it: this machine's /dev/null. */
-let nullId: string | undefined;
-const idOf = (s: Deno.FileInfo) => `${s.dev}:${s.ino}`;
-
-/** The first of a bubble's key files that is in its view uncovered — replaced by a rename
- *  since its cover was laid, or made after the bubble opened — or null. Read in the
- *  bubble's own view of the files, through its holder's root. */
-function uncovered(h: Kept): string | null {
-  nullId ??= idOf(Deno.statSync("/dev/null"));
-  for (const m of h.masks ?? []) {
-    let seen: Deno.FileInfo;
-    try {
-      seen = Deno.lstatSync(`/proc/${h.target}/root${m}`);
-    } catch {
-      continue; // not there, or the bubble is gone
-    }
-    // a link is covered where it leads, as the bubble opened
-    if (!seen.isSymlink && idOf(seen) !== nullId) return m;
-  }
-  return null;
-}
 
 /** The pasta program on PATH, or null. */
 export const findPasta = (): string | null => onPath("pasta");
@@ -668,8 +613,7 @@ export async function endBubbles(dir: string): Promise<number> {
 }
 
 export async function openBubble(
-  { dir, agentId, mounts = [], hidden = [], network = "own", proxyPort, pasta = findPasta() }:
-    BubbleOptions,
+  { dir, agentId, mounts = [], network = "own", proxyPort, pasta = findPasta() }: BubbleOptions,
 ): Promise<Bubble> {
   const root = dir.replace(/\/[^/]+$/, "");
   const shown = mounts.map(mountOf);
@@ -739,29 +683,27 @@ export async function openBubble(
     return { binds, making };
   };
 
-  /** The view a bubble opens with: its binds, the key files they show, the binds with a
-   *  cover over each of those that is there now, and what they need made in the agent's
-   *  folder. */
+  /** The view a bubble opens with, as bubblewrap's binds, and what they need made in the
+   *  agent's folder. */
   const viewFor = (wide: string | undefined, net: "own" | "host") => {
-    const args = [...systemBinds(), ...toolBinds(cache)];
+    const view = [...systemBinds(), ...toolBinds(cache)];
     for (const { path, mode } of shown) {
-      args.push(mode === "rw" ? "--bind-try" : "--ro-bind-try", path, path);
+      view.push(mode === "rw" ? "--bind-try" : "--ro-bind-try", path, path);
     }
     // the stood-in directory over the system, and the classification over it
-    if (wide) args.push("--bind", wide, wide);
-    if (wide && under(dir, wide)) args.push("--tmpfs", dir);
+    if (wide) view.push("--bind", wide, wide);
+    if (wide && under(dir, wide)) view.push("--tmpfs", dir);
     for (const [path, mode] of ground) {
-      args.push(mode === "rw" ? "--bind-try" : "--ro-bind-try", path, path);
+      view.push(mode === "rw" ? "--bind-try" : "--ro-bind-try", path, path);
     }
     const { binds, making } = atHome();
-    args.push(...binds);
-    const masks = masksIn(args, [...hidden, ...(wide ? [`${root}/.env`] : [])]);
+    view.push(...binds);
     // the resolver file: a network of its own asks pasta's address, laid over this machine's
     // file or where its link leads out of the view; on this machine's network the view
     // reads this machine's file, and where its link leads out of the view (a resolver's
     // folder under /run) a copy is laid there
     if (resolver) {
-      const shown = shownBy(args).some((s) => under(resolver, s));
+      const shown = shownBy(view).some((s) => under(resolver, s));
       const there = (() => {
         try {
           return Deno.statSync(resolver).isFile;
@@ -770,10 +712,10 @@ export async function openBubble(
         }
       })();
       if (!shown || (net === "own" && there)) {
-        args.push("--ro-bind", resolvers[net], resolver);
+        view.push("--ro-bind", resolvers[net], resolver);
       }
     }
-    return { binds: args, masks: [...masks.keys()], view: [...args, ...cover(masks)], making };
+    return { view, making };
   };
 
   // the bubbles the last harness left: one is adopted when the view it holds is the one
@@ -786,17 +728,16 @@ export async function openBubble(
   }
   if (!stale.length) await tidy(dir, agentId);
   made = await placesIn(records);
-  // a bubble is the view it binds, and the network it is on: its covers follow what is
-  // there, and are checked, and a network of its own reaches the proxy at one port
-  const viewHash = (binds: string[], net: "own" | "host") =>
-    sha256(
-      JSON.stringify([
-        binds,
-        HOLDER,
-        filesOf(binds),
-        net === "own" ? { network: net, proxy: proxyPort ?? null } : { network: net },
-      ]),
-    );
+  // a bubble is the view it binds, and the network it is on: one of its own reaches the
+  // proxy at one port
+  const viewHash = (view: string[], network: "own" | "host") =>
+    sha256(JSON.stringify({
+      view,
+      holder: HOLDER,
+      files: filesOf(view),
+      network,
+      proxy: network === "own" ? proxyPort ?? null : null,
+    }));
 
   /** This machine's addresses that came since `h` was last fenced, made unreachable in its
    *  network of its own: a container network or a VPN brought up while it stands. */
@@ -816,25 +757,12 @@ export async function openBubble(
     return h;
   };
 
-  /** Whether `h` still covers every key file in its view; one that does not is ended. */
-  const holds = async (h: Holder): Promise<boolean> => {
-    const bare = uncovered(h);
-    if (bare === null) return true;
-    console.error(
-      `[exec] the bubble for ${h.what ?? agentId} ends, its jobs with it: ${bare} came into ` +
-        "its view uncovered, replaced or made after it opened; the next call opens one that " +
-        "covers it",
-    );
-    await end(h);
-    return false;
-  };
-
   const hold = (wide?: string): Promise<Holder> => {
     const key = wide ?? "";
     const known = holders.get(key);
     if (known) {
       return known.then(async (h) => {
-        if (living(h) && await holds(h)) return await fences(h);
+        if (living(h)) return await fences(h);
         if (holders.get(key) === known) holders.delete(key);
         return hold(wide);
       });
@@ -843,24 +771,20 @@ export async function openBubble(
       const place = (await sha256(key)).slice(0, 16);
       const what = `${agentId}${wide ? ` at ${wide}` : ""}`;
       const open = async (net: "own" | "host"): Promise<Holder> => {
-        const { binds, masks, view, making } = viewFor(wide, net);
-        const hash = await viewHash(binds, net);
+        const { view, making } = viewFor(wide, net);
+        const hash = await viewHash(view, net);
         // a record per place and view: one left for another view at the same place keeps
         // its own, and its end takes nothing of this one's
         const path = `${records}/${place}-${hash.slice(0, 16)}.json`;
         const left = stale.findIndex((h) => h.view === hash && h.path === path);
-        if (left >= 0) {
-          // the same binds show the same key files
-          const h = { ...stale.splice(left, 1)[0], masks, network: net, what };
-          if (await holds(h)) return await fences(h);
-        }
+        if (left >= 0) return await fences({ ...stale.splice(left, 1)[0], network: net, what });
         if (making.length) {
           for (const place of making) made.add(place);
           await Deno.writeTextFile(`${records}/places`, JSON.stringify([...made]));
         }
         const own = net === "own" ? { pasta: pasta!, proxyPort } : {};
         const record = await startHolder(view, `${path.slice(0, -5)}.log`, what, own);
-        const kept: Kept = { ...record, view: hash, masks, network: net };
+        const kept: Kept = { ...record, view: hash, network: net };
         await Deno.writeTextFile(path, JSON.stringify(kept));
         return await fences({ ...kept, path, what });
       };
@@ -883,40 +807,9 @@ export async function openBubble(
     return opened;
   };
 
-  /** Every bubble checked for its covers at once, one pass at a time: what a watch on the
-   *  key files' folders runs. */
-  let checking = Promise.resolve();
-  const check = () =>
-    checking = checking.then(async () => {
-      for (const h of [...stale]) {
-        if (living(h) && await holds(h)) continue;
-        stale.splice(stale.indexOf(h), 1);
-        await end(h);
-      }
-      for (const [key, p] of [...holders]) {
-        const h = await p.catch(() => undefined);
-        if (h && living(h) && !(await holds(h)) && holders.get(key) === p) holders.delete(key);
-      }
-    }).catch(() => {});
-  const folders = [...hidden, `${root}/.env`].map((f) => f.replace(/\/[^/]+$/, ""));
-  const watched = [...new Set(folders)].filter((d) => {
-    try {
-      return Deno.statSync(d).isDirectory;
-    } catch {
-      return false;
-    }
-  });
-  const watch = watched.length ? Deno.watchFs(watched, { recursive: false }) : undefined;
-  if (watch) {
-    void (async () => {
-      for await (const _ of watch) void check();
-    })().catch(() => {});
-  }
-
   try {
     await hold();
   } catch (err) {
-    watch?.close();
     if (!stale.length) await tidy(dir, agentId);
     throw err;
   }
@@ -926,7 +819,6 @@ export async function openBubble(
     await end(h);
   }
   if (!stale.length) await tidy(dir, agentId, laid);
-  await check(); // the ones left running, which nothing checked while no harness ran
   // found on this machine's PATH, which may name a newer one ahead of the system's: the PATH
   // a spawn is issued is the view's
   const nsenter = onPath("nsenter") ?? "nsenter";
@@ -961,10 +853,6 @@ export async function openBubble(
       ];
     },
     async close(jobs) {
-      try {
-        watch?.close();
-      } catch { /* already closed */ }
-      await checking;
       if (jobs === "leave") return;
       const all = [...holders.values()];
       holders.clear();
