@@ -160,8 +160,6 @@ interface Holder extends Kept {
   what?: string;
   /** This machine's addresses made unreachable in its network so far. */
   fenced?: string[];
-  /** This harness ended it: no call enters it, though its processes take a moment to go. */
-  ended?: boolean;
 }
 
 const under = (path: string, root: string) =>
@@ -554,8 +552,6 @@ function holdsJobs(r: Kept): boolean {
 /** End a bubble: its first process, and its pid namespace with it, and the pasta that
  *  gave it its network, which would follow within a second. */
 async function end(h: Holder): Promise<void> {
-  if (h.ended) return;
-  h.ended = true;
   for (const [pid, start] of [[h.init, h.start], [h.pasta?.pid, h.pasta?.start]] as const) {
     if (pid === undefined || startOf(pid) !== start) continue;
     try {
@@ -820,11 +816,8 @@ export async function openBubble(
     return h;
   };
 
-  /** Whether `h` still covers every key file in its view; one that does not is ended. One
-   *  ended already covers none: its view goes before its processes do, and what is in it can
-   *  no longer be read. */
+  /** Whether `h` still covers every key file in its view; one that does not is ended. */
   const holds = async (h: Holder): Promise<boolean> => {
-    if (h.ended) return false;
     const bare = uncovered(h);
     if (bare === null) return true;
     console.error(
