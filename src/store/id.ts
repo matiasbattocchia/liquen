@@ -64,6 +64,12 @@ export function timeOf(id: string): number {
   return parseInt(id.replace(/-/g, "").slice(0, 12), 16);
 }
 
+/** Where the ids minted at `ms` begin: every id minted before that moment sorts under it. */
+export function idAt(ms: number): string {
+  const hex = ms.toString(16).padStart(12, "0");
+  return `${hex.slice(0, 8)}-${hex.slice(8)}`;
+}
+
 function writeUint48(b: Uint8Array, ms: number): void {
   b[0] = Math.floor(ms / 2 ** 40) % 256;
   b[1] = Math.floor(ms / 2 ** 32) % 256;

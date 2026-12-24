@@ -33,7 +33,7 @@ import type {
   SubscribeOptions,
   UsageRow,
 } from "../log.ts";
-import { egressOf, usageOf } from "../log.ts";
+import { egressOf, past, usageOf } from "../log.ts";
 import { createLocker, type Lease, LeaseLost } from "../lock.ts";
 import {
   build,
@@ -632,9 +632,7 @@ function tail(
   const pump = (): Promise<void> => (chain = chain.then(async () => {
     if (closed) return;
     if (cursor === undefined) await seed();
-    // the newest row before the scan, seen or not: the cursor ends the pump there, so a row
-    // the law hides is looked at once and a poll costs what landed since the last one.
-    // Without a law the scan returns every row, and its last one is the newest
+    // without a law the scan returns every row, and its last one is the newest
     const newest = law
       ? (await rows<{ m: string | null }>(sql, "SELECT max(id) AS m FROM events"))[0]?.m ?? ""
       : "";
@@ -643,7 +641,8 @@ function tail(
       cursor = r.id;
       deliver(r);
     }
-    if (newest > (cursor ?? "")) cursor = newest;
+    const end = past(newest);
+    if (end > (cursor ?? "")) cursor = end;
     if (!opts.updates) return;
     for (const r of await scan(movedAfter, { ...named, at: moved[0], cursor: moved[1] })) {
       if (closed) return;

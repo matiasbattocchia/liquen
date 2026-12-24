@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertMatch } from "@std/assert";
-import { createIdGen, newId, timeOf } from "./id.ts";
+import { createIdGen, idAt, newId, timeOf } from "./id.ts";
 
 const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -51,6 +51,13 @@ Deno.test("timeOf recovers the millisecond the id encodes", () => {
   const ms = 1_700_123_456_789;
   const gen = createIdGen(() => ms);
   assertEquals(timeOf(gen()), ms);
+});
+
+Deno.test("idAt is where a millisecond's ids begin", () => {
+  const ms = 1_700_123_456_789;
+  const [before, at] = [ms - 1, ms].map((t) => createIdGen(() => t)());
+  assert(before < idAt(ms) && idAt(ms) < at);
+  assert(at < idAt(ms + 1));
 });
 
 Deno.test("ids are unique across a large batch", () => {

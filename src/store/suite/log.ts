@@ -1,6 +1,7 @@
-import { assertEquals, assertRejects } from "@std/assert";
+import { assert, assertEquals, assertRejects } from "@std/assert";
 import type { Log } from "../log.ts";
 import type { Draft, Event, MessageEvent, Service } from "../../types.ts";
+import { createIdGen, newId } from "../id.ts";
 import { cast, type Substrate, withStore } from "./mod.ts";
 
 export function logSuite(s: Substrate): void {
@@ -596,6 +597,40 @@ export function logSuite(s: Substrate): void {
       await new Promise((r) => setTimeout(r, 400));
       off();
       assertEquals(got.map((e) => e.id), ["02"]);
+    });
+  });
+
+  Deno.test("subscribe: a room that opens just after a line lands in it still delivers the line, once, whatever landed since", async () => {
+    await withLog(async (log) => {
+      await cast(log);
+      const got: Event[] = [];
+      const off = log.subscribe((e) => got.push(e), {
+        law: {
+          sql: `EXISTS (SELECT 1 FROM memberships m
+            WHERE m.conversation_address = events.conversation_address
+              AND m.agent_id = $law_agent)`,
+          params: { law_agent: "matias" },
+        },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+      // two processes minting in one millisecond may land out of id order
+      const mint = createIdGen(() => at);
+      const at = Date.now();
+      const [under, over] = [mint(), mint()];
+      const say = (id: string, conversation: string) =>
+        log.publish({ ...msg("01", conversation, id), id });
+      await say(over, "c1");
+      await new Promise((r) => setTimeout(r, 400)); // past a poll: the row was looked at
+      await say(under, "c1");
+      const later = await say(newId(), "c2");
+      await new Promise((r) => setTimeout(r, 400));
+      await log.upsertMemberships([
+        { service: "local", connection: "default", conversation: "c1", agentId: "matias" },
+      ]);
+      await new Promise((r) => setTimeout(r, 700)); // two polls
+      off();
+      assert(later!.id > over);
+      assertEquals(got.map((e) => e.id), [under, over]);
     });
   });
 

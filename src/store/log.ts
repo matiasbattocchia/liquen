@@ -51,7 +51,7 @@ import type {
   EventId,
   Service,
 } from "../types.ts";
-import { newId } from "./id.ts";
+import { idAt, newId } from "./id.ts";
 import {
   CANCEL_SQL,
   createLocker,
@@ -451,6 +451,18 @@ const SQLITE: Dialect = {
 // how often a subscription looks past its cursor: the latency of a row another process
 // wrote. A publish in this process wakes this process's subscriptions at once.
 const POLL_MS = 300;
+/** How long a tail looks again at a row its law hides. A room may open to the subscriber a
+ *  moment after a line lands in it: one message two accounts deliver is one row, and each
+ *  delivery enrolls its own member. */
+const HIDDEN_MS = 5_000;
+
+/** Where a tail's cursor ends a pump whose law may have hidden rows, `newest` being the last
+ *  row there was before the scan, seen or not. A row the law hides is looked at for
+ *  `HIDDEN_MS` and never again, so a poll costs what landed lately and not since the start. */
+export function past(newest: string): string {
+  const due = idAt(Date.now() - HIDDEN_MS);
+  return newest < due ? newest : due;
+}
 /** How many BUSY write-lock waits a commit sits out beyond the engine's own (`busy_timeout`),
  *  and the pause between them. See `commit`. */
 const BUSY_RETRIES = 1;
@@ -1678,14 +1690,14 @@ function tail(
   };
   const pump = (): Promise<void> => (chain = chain.then(() => {
     if (closed) return;
-    // the newest row before the scan, seen or not: the cursor ends the pump there, so a row
-    // the law hides is looked at once and a poll costs what landed since the last one
-    const newest = (maxId.get() as { m: string | null }).m ?? "";
+    // without a law the scan returns every row, and its last one is the newest
+    const newest = law ? (maxId.get() as { m: string | null }).m ?? "" : "";
     for (const r of after.all({ ...named, cursor }) as unknown as Row[]) {
       cursor = r.id;
       deliver(r);
     }
-    if (newest > cursor) cursor = newest;
+    const end = past(newest);
+    if (end > cursor) cursor = end;
     if (!opts.updates) return;
     for (
       const r of movedAfter.all({ ...named, at: moved[0], cursor: moved[1] }) as unknown as Row[]

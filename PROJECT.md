@@ -8642,6 +8642,22 @@ On a copy of that log the quiet agent's tail went from 5,181 reads a second and 
 core to 1 and 0.2%. A row hidden when it landed is therefore not delivered if its room opens
 to the agent later: the agent reads it in its window, at its next wake or the clock's beat.
 
+Read once more before it shipped, that passed a row too soon. A room may open just after a
+line lands in it: one Teams message two members' subscriptions deliver is one row, and each
+delivery enrolls its own member, so the first line of a chat could wait up to a minute for the
+clock where it was read at once before. And two processes minting in one millisecond may land
+out of id order, so a row could land under a hidden one the cursor had passed. A tail now
+looks at a hidden row for five seconds and then never again. Measured from the room's opening
+to the model call, a line that landed up to 4 seconds before: 0.3 s before all of this and
+with it now, 58 s in between; one that landed 7 seconds before waits for the clock. Over
+20,000 rows a quiet agent may not see, its tail takes 18% of a core, and now that for five
+seconds and 0.2% after.
+
+What an agent may read did not change, and neither did what wakes it once it is in the room:
+a wake's news is what lies past its last turn, so a row that lay before it woke nobody by
+being delivered late. A restart starts every cursor at the newest row, as before, and each
+agent looks at its whole window as it comes up.
+
 Open:
 
 - The update stream's cursor (`updates`) moves on returned rows alone too. Its subscribers
