@@ -161,7 +161,7 @@ Deno.test("bash: a command still running at its wait is answered async, and its 
   try {
     const bash = bashTool({ workspace: dir, defaultWaitMs: 300, jobs });
     const answer = await bash.execute(
-      { command: "echo started; sleep 0.6; echo done; exit 3" },
+      { command: "echo started; until [ -e go ]; do sleep 0.02; done; echo done; exit 3" },
       live(),
       undefined,
       USE,
@@ -170,7 +170,9 @@ Deno.test("bash: a command still running at its wait is answered async, and its 
     assertStringIncludes(answer.output, "started");
     assertMatch(answer.output, /still running after 0\.3s as group \d+: what it prints goes on/);
     assert(!answer.output.includes("done"));
+    await Deno.writeTextFile(`${dir}/go`, "");
     const end = await told(1);
+    await jobs.look(); // the look that told the end takes the job's record away before it is over
     assertEquals(end.use, USE);
     assertMatch(end.output, /^exited 3 after \d+s\ndone$/); // what it printed since the answer
     assertEquals(end.is_error, true);
