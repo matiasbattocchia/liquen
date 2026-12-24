@@ -8620,7 +8620,7 @@ line lands in it: one Teams message two members' subscriptions deliver is one ro
 delivery enrolls its own member, so the first line of a chat could wait up to a minute for the
 clock where it was read at once before. And two processes minting in one millisecond may land
 out of id order, so a row could land under a hidden one the cursor had passed. A tail now
-looks at a hidden row for five seconds and then never again. Measured from the room's opening
+looks at a hidden row for up to five seconds. Measured from the room's opening
 to the model call, a line that landed up to 4 seconds before: 0.3 s before all of this and
 with it now, 58 s in between; one that landed 7 seconds before waits for the clock. Over
 20,000 rows a quiet agent may not see, its tail takes 18% of a core, and now that for five
@@ -8633,8 +8633,25 @@ agent looks at its whole window as it comes up.
 
 Open:
 
+- The five seconds hold only while nothing past the hidden row is delivered: the cursor also
+  stands on the last row it delivered. So a line in another room, landing in those seconds,
+  passes the hidden one for good, and the agent reads it at its next wake or the clock's.
+- For the same reason, of two rows that two processes mint in one millisecond, the one with
+  the lower id is passed when it lands after the other was delivered. This was so before too.
 - The update stream's cursor (`updates`) moves on returned rows alone too. Its subscribers
   read the raw log, with no law, so it stands still for none of them.
+
+### A subscriber that threw once heard nothing more (2026-12-24) — FIXED
+
+On SQLite a tail's passes are one chain of promises, and a throw in one, a listener's or the
+store's, left the chain rejected: every later pass was skipped, in silence, until a restart.
+On Postgres the next ring or poll went on from the row after, also in silence. Both stores now
+hand each row over in one place (`handing`): what the filter or the listener throws is logged
+with the event's id, and the next row is delivered. On SQLite a pass that cannot read the store
+is logged once per run of failures, and the next one tries again.
+
+Tests, on both stores: a listener that throws on the first of two rows gets the second and one
+that lands later, and the throw is in the log.
 
 ### A client could take main down through the egress proxy (2026-12-24) — FIXED
 

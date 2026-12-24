@@ -33,7 +33,7 @@ import type {
   SubscribeOptions,
   UsageRow,
 } from "../log.ts";
-import { egressOf, past, usageOf } from "../log.ts";
+import { egressOf, handing, past, usageOf } from "../log.ts";
 import { createLocker, type Lease, LeaseLost } from "../lock.ts";
 import {
   build,
@@ -594,10 +594,7 @@ function tail(
        AND (updated_at > $at OR (updated_at = $at AND id > $cursor))${law}
      ORDER BY updated_at ASC, id ASC`;
 
-  const deliver = (r: Row) => {
-    const e = eventOf(r);
-    if (!opts.filter || opts.filter(e)) listener(e);
-  };
+  const deliver = handing(listener, opts);
 
   // the ring before the cursor, so nothing lands unheard between the two. A failed listen
   // leaves the poll to carry the stream; a failed seed is retried by the next pump.

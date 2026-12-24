@@ -545,6 +545,30 @@ export function logSuite(s: Substrate): void {
     });
   });
 
+  Deno.test("subscribe: a listener that throws on a row is heard, and gets every later row", async () => {
+    await withLog(async (log) => {
+      const said: string[] = [];
+      const error = console.error;
+      console.error = (...args: unknown[]) => void said.push(args.map(String).join(" "));
+      const got: string[] = [];
+      const off = log.subscribe((e) => {
+        if (e.id === "01") throw new Error("cannot take this one");
+        got.push(e.id);
+      }, { from: "" });
+      try {
+        await log.publish([msg("01", "c1", "a"), msg("02", "c1", "b")]);
+        await new Promise((r) => setTimeout(r, 400)); // past a poll
+        await log.publish(msg("03", "c1", "c"));
+        await new Promise((r) => setTimeout(r, 400));
+      } finally {
+        off();
+        console.error = error;
+      }
+      assertEquals(got, ["02", "03"]);
+      assertEquals(said, ["[log] a subscriber failed on event 01: Error: cannot take this one"]);
+    });
+  });
+
   Deno.test("subscribe reads the store, not writer memory (cross-process path)", async () => {
     const store = await s.fresh();
     try {
@@ -600,7 +624,7 @@ export function logSuite(s: Substrate): void {
     });
   });
 
-  Deno.test("subscribe: a room that opens just after a line lands in it still delivers the line, once, whatever landed since", async () => {
+  Deno.test("subscribe: a room that opens just after a line lands in it still delivers the line, once, while what landed since is hidden too", async () => {
     await withLog(async (log) => {
       await cast(log);
       const got: Event[] = [];

@@ -451,17 +451,32 @@ const SQLITE: Dialect = {
 // how often a subscription looks past its cursor: the latency of a row another process
 // wrote. A publish in this process wakes this process's subscriptions at once.
 const POLL_MS = 300;
-/** How long a tail looks again at a row its law hides. A room may open to the subscriber a
- *  moment after a line lands in it: one message two accounts deliver is one row, and each
- *  delivery enrolls its own member. */
+/** How long a tail looks again at a row its law hides, while no row past it is delivered. A
+ *  room may open to the subscriber a moment after a line lands in it: one message two
+ *  accounts deliver is one row, and each delivery enrolls its own member. */
 const HIDDEN_MS = 5_000;
 
 /** Where a tail's cursor ends a pump whose law may have hidden rows, `newest` being the last
  *  row there was before the scan, seen or not. A row the law hides is looked at for
- *  `HIDDEN_MS` and never again, so a poll costs what landed lately and not since the start. */
+ *  `HIDDEN_MS` at most, so a poll costs what landed lately and not since the start. At most:
+ *  the cursor also stands on the last row it delivered, so a row the subscriber sees passes
+ *  every hidden one under it at once. */
 export function past(newest: string): string {
   const due = idAt(Date.now() - HIDDEN_MS);
   return newest < due ? newest : due;
+}
+
+/** What a tail does with each row. Nobody waits on a tail, so what the filter or the listener
+ *  throws is said here, and the row is passed like any other: the next one is delivered. */
+export function handing(listener: Listener, opts: SubscribeOptions): (r: Row) => void {
+  return (r) => {
+    try {
+      const e = eventOf(r);
+      if (!opts.filter || opts.filter(e)) listener(e);
+    } catch (err) {
+      console.error(`[log] a subscriber failed on event ${r.id}: ${err}`);
+    }
+  };
 }
 /** How many BUSY write-lock waits a commit sits out beyond the engine's own (`busy_timeout`),
  *  and the pause between them. See `commit`. */
@@ -1684,10 +1699,8 @@ function tail(
     : undefined;
   let moved: [string, string] = seed ? [seed.updated_at, seed.id] : ["", ""];
 
-  const deliver = (r: Row) => {
-    const e = eventOf(r);
-    if (!opts.filter || opts.filter(e)) listener(e);
-  };
+  const deliver = handing(listener, opts);
+  let failing = false;
   const pump = (): Promise<void> => (chain = chain.then(() => {
     if (closed) return;
     // without a law the scan returns every row, and its last one is the newest
@@ -1705,19 +1718,23 @@ function tail(
       moved = [r.updated_at, r.id];
       deliver(r);
     }
+  }).then(() => {
+    failing = false;
+  }, (err) => {
+    // the store could not be read: the next pass tries again, and a run of them is said once
+    if (!failing && !closed) console.error(`[log] a tail could not read its store: ${err}`);
+    failing = true;
   }));
 
   const loop = () => {
     if (closed) return;
-    // then(f, f): a rejected `finally` would be a second, unhandled rejection
-    const next = () => {
+    void pump().then(() => {
       if (!closed) poll = setTimeout(loop, POLL_MS);
-    };
-    pump().then(next, next);
+    });
   };
   loop(); // the first pass delivers whatever is already past the cursor (a `from` backlog)
-  // a local insert's wake: the same pump, off the poll's rhythm, its failure the poll's too
-  const kick = () => void pump().catch(() => {});
+  // a local insert's wake: the same pump, off the poll's rhythm
+  const kick = () => void pump();
   tails.add(kick);
 
   return () => {
