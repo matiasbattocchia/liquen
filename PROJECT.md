@@ -8629,6 +8629,24 @@ again though it removed the files that tell of it; one whose every bubble ends i
 By hand, 600 calls each within 40 ms of a replacement of the key file: every command began
 once at most, and none was answered as run that had not begun.
 
+### A quiet agent's tail read the same rows at every poll (2026-12-24) — FIXED
+
+`~/new`'s main, up nine days, held 14.5% of a core at rest and had read 14 TB, nearly all of
+it from the page cache. A tail's cursor moved only on a row its scan returned, and an
+agent's scan returns only what the law lets it see: one of the org's two agents had seen
+nothing since the start, so its cursor stood there and every poll, each 300 ms, put the law
+to the 7,484 rows that had landed since. The cost grew with the uptime and went at a restart.
+
+The cursor now ends each pump at the newest row there was before the scan, on both stores.
+On a copy of that log the quiet agent's tail went from 5,181 reads a second and 12.2% of a
+core to 1 and 0.2%. A row hidden when it landed is therefore not delivered if its room opens
+to the agent later: the agent reads it in its window, at its next wake or the clock's beat.
+
+Open:
+
+- The update stream's cursor (`updates`) moves on returned rows alone too. Its subscribers
+  read the raw log, with no law, so it stands still for none of them.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

@@ -574,6 +574,31 @@ export function logSuite(s: Substrate): void {
     });
   });
 
+  Deno.test("subscribe: the cursor passes the rows the law hides, so one seen later is not replayed", async () => {
+    await withLog(async (log) => {
+      await cast(log);
+      const got: Event[] = [];
+      const off = log.subscribe((e) => got.push(e), {
+        law: {
+          sql: `EXISTS (SELECT 1 FROM memberships m
+            WHERE m.conversation_address = events.conversation_address
+              AND m.agent_id = $law_agent)`,
+          params: { law_agent: "matias" },
+        },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+      await log.publish(msg("01", "c1", "before the agent is in the room"));
+      await new Promise((r) => setTimeout(r, 400)); // past a poll: the row was looked at
+      await log.upsertMemberships([
+        { service: "local", connection: "default", conversation: "c1", agentId: "matias" },
+      ]);
+      await log.publish(msg("02", "c1", "after"));
+      await new Promise((r) => setTimeout(r, 400));
+      off();
+      assertEquals(got.map((e) => e.id), ["02"]);
+    });
+  });
+
   Deno.test("subscribe `from` replays the backlog after a known id (id is the cursor)", async () => {
     await withLog(async (log) => {
       await log.publish(msg("01", "c1", "a"));

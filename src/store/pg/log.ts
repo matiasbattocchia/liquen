@@ -632,11 +632,18 @@ function tail(
   const pump = (): Promise<void> => (chain = chain.then(async () => {
     if (closed) return;
     if (cursor === undefined) await seed();
+    // the newest row before the scan, seen or not: the cursor ends the pump there, so a row
+    // the law hides is looked at once and a poll costs what landed since the last one.
+    // Without a law the scan returns every row, and its last one is the newest
+    const newest = law
+      ? (await rows<{ m: string | null }>(sql, "SELECT max(id) AS m FROM events"))[0]?.m ?? ""
+      : "";
     for (const r of await scan(after, { ...named, cursor })) {
       if (closed) return;
       cursor = r.id;
       deliver(r);
     }
+    if (newest > (cursor ?? "")) cursor = newest;
     if (!opts.updates) return;
     for (const r of await scan(movedAfter, { ...named, at: moved[0], cursor: moved[1] })) {
       if (closed) return;
