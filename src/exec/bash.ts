@@ -448,6 +448,55 @@ export async function resumed(
   return true;
 }
 
+/** How often a spawn enters its agent's bubble before the harness gives it up: a bubble may
+ *  end as it is entered (a key file replaced under its cover), and what never began in it is
+ *  taken to the one opened in its place. */
+const ENTRIES = 3;
+
+/** The word a job's shell says as it begins in a bubble, before the command runs and where
+ *  nothing the command does can take it back. A harness gone by then hears nothing, and the
+ *  job runs on. */
+const BEGUN = "liquen-job begins";
+const BEGINS = `trap '' PIPE; echo '${BEGUN}'; trap - PIPE; exec > /dev/null 2>&1`;
+
+/** How long a job's shell is given to say it. One that took longer may still begin, so its
+ *  command is never run again. */
+const BEGUN_MS = 10_000;
+
+/** What a job's shell shows of how it began: null once it says so, or was given its time;
+ *  else what was printed by what ended in its place, nothing of the command having run. */
+async function unbegun(out: ReadableStream<Uint8Array>): Promise<string | null> {
+  const reader = out.pipeThrough(new TextDecoderStream()).getReader();
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    void reader.cancel();
+  }, BEGUN_MS);
+  let said = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (late) return null;
+      if (done) return said.trim();
+      said += value;
+      if (said.split("\n").includes(BEGUN)) return null;
+    }
+  } finally {
+    clearTimeout(timer);
+    if (!late) await reader.cancel();
+  }
+}
+
+/** Run a program that changes nothing to its end on an agent's ground, in its bubble when it
+ *  has one. nsenter fails with 1 where the bubble ended as it was entered, and dies by the
+ *  signal the bubble did, so either is asked again of the one opened in its place. */
+async function probe(command: () => Promise<Deno.Command>): Promise<Deno.CommandOutput> {
+  for (let tries = 1;; tries++) {
+    const out = await (await command()).output();
+    if ((out.code !== 1 && !out.signal) || tries === ENTRIES) return out;
+  }
+}
+
 export function bashTool(opts: BashOptions): ExecTool {
   const waitMsDefault = opts.defaultWaitMs ?? DEFAULT_BASH_WAIT_MS;
   // the cwd lives in the shared state when the plane provides one (so it can report it),
@@ -492,27 +541,48 @@ export function bashTool(opts: BashOptions): ExecTool {
       // the whole tree, a background job the command leaves is told by the group, and
       // nothing of it dies with the harness
       const isolated = hasSetsid();
-      const args = ["-c", JOB_SHELL, "liquen-job", files.base, jobCommand(command, files)];
-      let child: Deno.ChildProcess;
-      try {
+      const script = opts.bubble ? `${BEGINS}\n${JOB_SHELL}` : JOB_SHELL;
+      const args = ["-c", script, "liquen-job", files.base, jobCommand(command, files)];
+      const start = async (): Promise<Deno.ChildProcess> => {
         // in a bubble the job's shell has the bubble's own pid: its group is written from
         // outside, where the number is the one the harness probes and kills
         const entry = opts.bubble
-          ? ["sh", "-c", `echo "$$" > ${quote(files.pgid)} && exec "$@"`, "liquen-job"]
+          ? ["sh", "-c", `echo "$$" > ${quote(files.pgid)} && exec "$@" 2>&1`, "liquen-job"]
             .concat(await opts.bubble.enter(state.cwd))
           : [];
         const shell = [...entry, "bash", ...args];
-        child = new Deno.Command(isolated ? "setsid" : shell[0], {
+        return new Deno.Command(isolated ? "setsid" : shell[0], {
           args: isolated ? shell : shell.slice(1),
           cwd: state.cwd,
           clearEnv: true,
           env: { ...env, [JOB_ENV]: id },
           ...(opts.user ? { uid: opts.user.uid, gid: opts.user.gid } : {}),
           stdin: "null",
-          stdout: "null",
+          stdout: opts.bubble ? "piped" : "null",
           stderr: "null",
         }).spawn();
+      };
+      let child: Deno.ChildProcess | undefined;
+      const onAbort = () => {
+        if (!child) return;
+        try {
+          Deno.kill(isolated ? -child.pid : child.pid, "SIGKILL"); // the whole tree
+        } catch { /* already gone */ }
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      let failed: string | null = null;
+      try {
+        for (let tries = 1; tries <= ENTRIES; tries++) {
+          child = await start();
+          if (signal.aborted) onAbort();
+          failed = opts.bubble ? await unbegun(child.stdout) : null;
+          if (failed === null || signal.aborted) break;
+          await child.status;
+          child = undefined;
+        }
       } catch (err) {
+        signal.removeEventListener("abort", onAbort);
+        await forget(files, false);
         // the shell could not stand where it was: the directory is gone, or this uid may
         // not enter it. Said once, and the next call starts from the workspace — a place
         // the shell can always stand — instead of every call failing before `cd` can run.
@@ -524,22 +594,21 @@ export function bashTool(opts: BashOptions): ExecTool {
             ` — the next call starts in ${opts.workspace}`,
         );
       }
-      const pgid = child.pid; // setsid exec's bash → pid == group id
-      const killGroup = () => {
-        try {
-          Deno.kill(isolated ? -pgid : pgid, "SIGKILL"); // the whole tree
-        } catch { /* already gone */ }
-      };
-
+      if (failed !== null && !signal.aborted) {
+        signal.removeEventListener("abort", onAbort);
+        await forget(files, false);
+        throw new Error(
+          `the command did not run: its shell could not begin in the bubble, ${ENTRIES} times ` +
+            `over${failed ? ` (${failed})` : ""}. Nothing of it was done`,
+        );
+      }
+      const { pid: pgid, status: ended } = child!; // setsid exec's bash → pid == group id
       const started = Date.now();
-      const onAbort = () => killGroup();
-      if (signal.aborted) onAbort();
-      else signal.addEventListener("abort", onAbort, { once: true });
       let waitTimer: ReturnType<typeof setTimeout> | undefined;
       const waited = new Promise<undefined>((r) => {
         waitTimer = setTimeout(() => r(undefined), waitMs);
       });
-      const status = await Promise.race([child.status, waited]);
+      const status = await Promise.race([ended, waited]);
       clearTimeout(waitTimer);
       signal.removeEventListener("abort", onAbort);
 
@@ -556,7 +625,7 @@ export function bashTool(opts: BashOptions): ExecTool {
         ended: false,
       };
       if (status === undefined) {
-        child.status.then(() => jobs.look())
+        ended.then(() => jobs.look())
           .catch((err) => console.error(`[bash] group ${pgid}:`, err));
       } else if (STICKY_CWD && !signal.aborted) {
         const dir = (await Deno.readTextFile(files.cwd).catch(() => "")).trim();
@@ -864,17 +933,19 @@ type Ground = (argv: string[], cwd: string) => Promise<GroundCommand>;
  *  runs (`core.fsmonitor`), and the agent writes the config of any repo it stands in. */
 async function gitLine(cwd: string, ground: Ground): Promise<string | null> {
   const git = async (...args: string[]) => {
-    const cmd = await ground(["git", ...args], cwd);
-    const out = await new Deno.Command(cmd.argv[0], {
-      args: cmd.argv.slice(1),
-      cwd,
-      clearEnv: true,
-      env: cmd.env,
-      ...(cmd.uid !== undefined ? { uid: cmd.uid, gid: cmd.gid } : {}),
-      stdin: "null",
-      stdout: "piped",
-      stderr: "null",
-    }).output();
+    const out = await probe(async () => {
+      const cmd = await ground(["git", ...args], cwd);
+      return new Deno.Command(cmd.argv[0], {
+        args: cmd.argv.slice(1),
+        cwd,
+        clearEnv: true,
+        env: cmd.env,
+        ...(cmd.uid !== undefined ? { uid: cmd.uid, gid: cmd.gid } : {}),
+        stdin: "null",
+        stdout: "piped",
+        stderr: "null",
+      });
+    });
     return new TextDecoder().decode(out.stdout).trim();
   };
   try {
@@ -1147,16 +1218,18 @@ export async function installExecGround(
             return;
           }
           try {
-            const shell = [...(await bubble?.enter(path) ?? []), "bash", "-c", ":"];
-            const o = await new Deno.Command(shell[0], {
-              args: shell.slice(1),
-              cwd: path,
-              clearEnv: true,
-              ...(user ? { uid: user.uid, gid: user.gid } : {}),
-              stdin: "null",
-              stdout: "null",
-              stderr: "piped",
-            }).output();
+            const o = await probe(async () => {
+              const shell = [...(await bubble?.enter(path) ?? []), "bash", "-c", ":"];
+              return new Deno.Command(shell[0], {
+                args: shell.slice(1),
+                cwd: path,
+                clearEnv: true,
+                ...(user ? { uid: user.uid, gid: user.gid } : {}),
+                stdin: "null",
+                stdout: "null",
+                stderr: "piped",
+              });
+            });
             if (!o.success) throw new Error(new TextDecoder().decode(o.stderr).trim());
           } catch (err) {
             throw new Error(

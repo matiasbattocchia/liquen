@@ -67,8 +67,9 @@ async function withOrg(
 
 type Shell = ReturnType<ExecGround["shell"]>;
 
-const runOn = (shell: Shell) => async (command: string) => {
-  const answer = await shell.exec.bash.execute({ command }, live());
+const runOn = (shell: Shell) => async (command: string, wait?: number) => {
+  const input = { command, ...(wait === undefined ? {} : { wait }) };
+  const answer = await shell.exec.bash.execute(input, live());
   return typeof answer === "object" && answer !== null && "output" in answer
     ? String(answer.output)
     : String(answer);
@@ -996,6 +997,170 @@ Deno.test({
       // the agent's own bubble stood through it all
       await shell.stand();
       assertEquals(await run("pwd"), `${dir}/agents/a1`);
+    }),
+});
+
+/** The holder an entry into a bubble names. */
+const holderOf = (entry: string[]) => Number(entry[entry.indexOf("-t") + 1]);
+
+/** Once `holder` shows no view: it is gone, or a zombie. */
+async function viewGone(holder: number): Promise<void> {
+  while (await Deno.stat(`/proc/${holder}/root/usr`).then(() => true, () => false)) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+Deno.test({
+  name: "bubble: one that was ended takes no call while its processes are still going",
+  ignore: !hasBwrap,
+  fn: () =>
+    withOrg(async ({ org, dir }) => {
+      const bubble = await openBubble({ dir, agentId: "a1", network: "host" });
+      const records = `${dir}/log/bubbles/a1`;
+      const kept = () =>
+        [...Deno.readDirSync(records)].filter((f) => f.name.endsWith(".json"))
+          .map((f) => JSON.parse(Deno.readTextFileSync(`${records}/${f.name}`)));
+      const kill = Deno.kill;
+      let init = 0;
+      try {
+        const first = holderOf(await bubble.enter(org));
+        init = kept().find((r) => r.target === first).init;
+        // its end held half way: the holder a zombie, its view gone, and init still there
+        const { promise, resolve } = Promise.withResolvers<string[]>();
+        Deno.kill = (pid, signal) => {
+          if (pid !== init || signal !== "SIGKILL") return kill(pid, signal);
+          kill(init, "SIGSTOP");
+          kill(first, "SIGKILL");
+          const root = () => {
+            try {
+              return Deno.statSync(`/proc/${first}/root/usr`).isDirectory;
+            } catch {
+              return false;
+            }
+          };
+          while (root());
+          resolve(bubble.enter(org));
+        };
+        await Deno.writeTextFile(`${org}/.env.tmp`, "ANTHROPIC_API_KEY=sk-rotated");
+        await Deno.rename(`${org}/.env.tmp`, `${org}/.env`);
+        const entry = await promise;
+        assert(holderOf(entry) !== first, "the call was given the bubble that was ending");
+        const ran = await new Deno.Command(entry[0], { args: [...entry.slice(1), "true"] })
+          .output();
+        assert(ran.success, new TextDecoder().decode(ran.stderr));
+        // the old one's end left the new one's record, which a stop ends it by
+        assert(kept().some((r) => r.target === holderOf(entry)), "the new bubble has no record");
+      } finally {
+        Deno.kill = kill;
+        if (init) kill(init, "SIGKILL");
+        await bubble.close("end");
+      }
+    }),
+});
+
+/** Agent a1's shell in a bubble that ends under each of the next `ending` entries into it,
+ *  gone before the entry is taken. */
+async function endingShell(dir: string) {
+  const at = { ending: 0, holder: 0 };
+  const ground = await installExecGround(dir, "a1", undefined, undefined, async () => {
+    const bubble = await openBubble({ dir, agentId: "a1" });
+    return {
+      ...bubble,
+      enter: async (cwd) => {
+        const entry = await bubble.enter(cwd);
+        at.holder = holderOf(entry);
+        if (at.ending > 0) {
+          at.ending--;
+          Deno.kill(at.holder, "SIGKILL");
+          await viewGone(at.holder);
+        }
+        return entry;
+      },
+    };
+  });
+  const shell = ground.shell();
+  return {
+    at,
+    shell,
+    async close() {
+      await shell.reap();
+      await ground.close("end");
+    },
+  };
+}
+
+Deno.test({
+  name: "bubble: a call whose bubble ends as it enters runs once in the next",
+  ignore: !hasBwrap,
+  fn: () =>
+    withOrg(async ({ dir }) => {
+      const { at, shell, close } = await endingShell(dir);
+      const run = runOn(shell);
+      const ran = async () => (await Deno.readTextFile(`${dir}/agents/a1/ran`)).trim();
+      try {
+        at.ending = 1;
+        assertEquals(await run("echo x >> ran && cat ran"), "x");
+        assertEquals(await ran(), "x");
+        // one that began is not run again, whatever it did to the files that tell of it
+        const call = run("echo y >> ran; rm -rf .out; touch cleared; sleep 300")
+          .catch((err) => String(err.message));
+        while (!await Deno.stat(`${dir}/agents/a1/cleared`).catch(() => null)) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        Deno.kill(at.holder, "SIGKILL");
+        assertStringIncludes(await call, "exited with code 137");
+        assertEquals(await run("pwd"), `${dir}/agents/a1`);
+        assertEquals(await ran(), "x\ny");
+      } finally {
+        await close();
+      }
+    }),
+});
+
+Deno.test({
+  name: "bubble: a call whose every bubble ends as it enters did not run, and says so",
+  ignore: !hasBwrap,
+  fn: () =>
+    withOrg(async ({ dir }) => {
+      const { at, shell, close } = await endingShell(dir);
+      const run = runOn(shell);
+      try {
+        // whatever the call waits: one answered async is one that began
+        for (const wait of [0, 60]) {
+          at.ending = Infinity;
+          const err = await assertRejects(() => run("echo x >> ran", wait), Error);
+          assertStringIncludes(err.message, "the command did not run");
+          at.ending = 0;
+          assertEquals(await run("[ -e ran ] && echo ran || echo none"), "none");
+          assertEquals([...Deno.readDirSync(`${dir}/agents/a1/.out`)].map((f) => f.name), []);
+        }
+      } finally {
+        await close();
+      }
+    }),
+});
+
+Deno.test({
+  name: "bubble: a stand and the git line whose bubble ends as they enter are asked of the next",
+  ignore: !hasBwrap,
+  fn: () =>
+    withOrg(async ({ dir }) => {
+      const { at, shell, close } = await endingShell(dir);
+      const home = `${dir}/agents/a1`;
+      try {
+        await runOn(shell)(
+          "git init -q -b trunk repo && cd repo && git -c user.name=a -c user.email=a@b commit -q --allow-empty -m one",
+        );
+        at.ending = 1;
+        await shell.stand(`${home}/repo`);
+        assertEquals(shell.cwd(), `${home}/repo`);
+        at.ending = 1;
+        assertEquals((await shell.ambient())[1], "git: trunk · clean");
+        // a place the agent cannot stand in is refused all the same
+        await assertRejects(() => shell.stand(`${home}/none`), Error, "cannot stand there");
+      } finally {
+        await close();
+      }
     }),
 });
 

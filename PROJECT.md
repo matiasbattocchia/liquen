@@ -8602,6 +8602,33 @@ Open:
 - The image caches none of what an org's own connectors import, as before: they are fetched at
   the first start.
 
+### A call was handed a bubble on its way out (2026-12-24) — FIXED
+
+A bubble ends when a key file is replaced under its cover (the entry of 2026-12-21), and a
+call could still be given it: for the moment between the kill and its processes being gone,
+when the check read a view that was no longer there as one with nothing uncovered, and
+between the answer to `enter` and nsenter opening the namespaces. The call was answered
+"(no output), exited with code 1", which reads as the command failing and is the command
+never having run. Three changes:
+
+- **A bubble the harness ended is entered no more**, whatever its processes still show.
+- **A job's shell in a bubble says a word before the command**, on a pipe the harness reads
+  and the command never holds. What ended without the word ran nothing, so the call enters
+  the next bubble; after three entries it is refused with "the command did not run" and what
+  nsenter said. A shell that began is never started again, so a call killed between the word
+  and its first effect is answered as killed. The word is waited for before the call's own
+  wait begins, so one answered async has begun too.
+- **A stand and the git line** run a program that changes nothing, so they go by nsenter's
+  exit (1, or the signal the bubble died by) and are asked again. An artifact's server needs
+  none of it: one that ends is started again on whatever bubble is there, a second later.
+
+Tests: a bubble held half way through its end takes no call, and the new one keeps its record;
+a call whose bubble ends as it enters runs once, and one killed after it began is not run
+again though it removed the files that tell of it; one whose every bubble ends is refused, with
+`wait` 0 and 60, and leaves no file; a stand and the git line outlive the bubble they entered.
+By hand, 600 calls each within 40 ms of a replacement of the key file: every command began
+once at most, and none was answered as run that had not begun.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

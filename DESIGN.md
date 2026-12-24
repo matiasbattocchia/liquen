@@ -3934,7 +3934,11 @@ the boot says so on Linux, once per run.
   file (an editor's save, `sed -i`) uncovers it, and a file made after the bubble opened
   was never covered. So every call checks each cover in the bubble's own view, and a watch
   on the key files' folders checks at once; a bubble whose cover is gone ends, its jobs
-  with it, and the next call opens one that covers what is there. Between the replacement
+  with it, and the next call opens one that covers what is there. A call may enter a bubble
+  as it ends. Its job's shell says a word as it begins, before the command, and a call whose
+  shell ended without one ran nothing: it is taken to the bubble opened in that one's place,
+  three entries in all, and then answered that the command did not run. A command whose shell
+  began is never run again. Between the replacement
   and the watch's word a process in the bubble could read the file; the boot names a vault
   key in a folder every bubble shows, so it can be moved out of view.
   No bubble or container mounts the store: `aread storage://…` reads a kept object
