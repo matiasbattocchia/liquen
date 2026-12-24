@@ -49,11 +49,12 @@ Deno.test("bring: a lock with the record in it is whole, whatever else it holds"
   org.npm!["left-pad@1.3.0"] = { integrity: "sha512-x" };
   // a second version of one of ours: every name the lock gave short is spelled out by deno
   org.npm!["ws@7.0.0"] = { integrity: "sha512-y" };
+  org.specifiers!["npm:ws@7"] = "7.0.0";
   for (const { dependencies = [] } of Object.values(org.npm!)) {
     if (dependencies.includes("ws")) dependencies[dependencies.indexOf("ws")] = WS;
   }
-  const { moved, whole } = bring(org);
-  assertEquals(moved, []);
+  const { moved, whole, spare } = bring(org);
+  assertEquals([moved, spare], [[], []]);
   assert(whole);
 });
 
@@ -69,8 +70,9 @@ Deno.test("bring: newer versions are brought back, direct, transitive, npm and j
   org.npm!["left-pad@1.3.0"] = { integrity: "sha512-x" };
   org.workspace = { dependencies: ["jsr:@liquen/liquen@0.1"] };
 
-  const { lock, moved, whole } = bring(org);
+  const { lock, moved, whole, spare } = bring(org);
   assert(!whole);
+  assertEquals(spare, ["@std/bytes@99.0.0", "ws@99.0.0"]);
   const at = (id: string) => id.slice(id.lastIndexOf("@") + 1);
   assertEquals(moved, [
     `@std/bytes 99.0.0 → ${RECORD.specifiers![BYTES]}`,
@@ -79,10 +81,72 @@ Deno.test("bring: newer versions are brought back, direct, transitive, npm and j
   assertEquals(lock.specifiers!["npm:left-pad@1"], "1.3.0");
   assertEquals(lock.npm!["left-pad@1.3.0"], { integrity: "sha512-x" });
   assertEquals(lock.workspace, org.workspace);
-  // both versions of ws stand in the lock now, so whoever needs ours says which
-  const genai = Object.keys(lock.npm!).find((id) => id.startsWith("@google/genai@"))!;
-  assert(lock.npm![genai].dependencies!.includes(WS));
-  assertEquals(bring(lock), { lock, moved: [], whole: true });
+  assertEquals(bring(lock), { lock, moved: [], whole: true, spare: [] });
+});
+
+Deno.test("bring: what another release brought goes with it, and what the org's code leads to stays", () => {
+  const org = bring(copy()).lock; // every dependency with its version, as deno has to write them
+  // a newer @mtcute/core as an older release's range resolved it: named by a sibling of its own
+  // day, with a specifier, a jsr and an npm dependency of its own
+  org.jsr!["@mtcute/markdown-parser@99.0.0"] = {
+    integrity: "a",
+    dependencies: ["jsr:@mtcute/core@~99.0.0"],
+  };
+  org.jsr!["@mtcute/core@99.0.0"] = {
+    integrity: "b",
+    dependencies: ["jsr:@mtcute/tl-runtime@~99.0.0", "npm:@fuman/io@99.0.0"],
+  };
+  org.jsr!["@mtcute/tl-runtime@99.0.0"] = { integrity: "c" };
+  org.npm!["@fuman/io@99.0.0"] = { integrity: "sha512-d", dependencies: ["ws@99.0.0"] };
+  org.npm!["ws@99.0.0"] = { integrity: "sha512-e" };
+  org.specifiers!["jsr:@mtcute/core@~99.0.0"] = "99.0.0";
+  org.specifiers!["jsr:@mtcute/tl-runtime@~99.0.0"] = "99.0.0";
+  org.specifiers!["npm:@fuman/io@99.0.0"] = "99.0.0";
+  // the org's connector imports one package off each registry, its manifest names a third, and
+  // each brings others: a newer one of ours, an optional one, an alias, one with a peer
+  const own: Lock = {
+    version: RECORD.version,
+    specifiers: {
+      "jsr:@org/a@1": "1.0.0",
+      "npm:b@1": "1.0.0_c@2.0.0",
+      "jsr:@std/bytes@^98": "98.0.0",
+    },
+    jsr: {
+      "@org/a@1.0.0": { integrity: "f", dependencies: ["jsr:@std/bytes@^98"] },
+      "@std/bytes@98.0.0": { integrity: "g" },
+    },
+    npm: {
+      "b@1.0.0_c@2.0.0": {
+        integrity: "sha512-h",
+        dependencies: ["c@2.0.0", "other@npm:real@3.0.0"],
+        optionalDependencies: ["ws@98.0.0"],
+      },
+      "c@2.0.0": { integrity: "sha512-i" },
+      "real@3.0.0": { integrity: "sha512-j" },
+      "ws@98.0.0": { integrity: "sha512-k" },
+      "d@4.0.0": { integrity: "sha512-l" },
+    },
+  };
+  Object.assign(own.specifiers!, { "npm:d@4": "4.0.0" });
+  for (const kind of ["specifiers", "jsr", "npm"] as const) Object.assign(org[kind]!, own[kind]);
+  org.workspace = { dependencies: ["npm:d@4"] };
+
+  const { lock, moved, spare } = bring(org);
+  assertEquals(moved, []);
+  assertEquals(spare.sort(), [
+    "@fuman/io@99.0.0",
+    "@mtcute/core@99.0.0",
+    "@mtcute/markdown-parser@99.0.0",
+    "@mtcute/tl-runtime@99.0.0",
+    "ws@99.0.0",
+  ]);
+  for (const kind of ["specifiers", "jsr", "npm"] as const) {
+    assertEquals(
+      Object.keys(lock[kind]!).sort(),
+      [...new Set([...Object.keys(RECORD[kind]!), ...Object.keys(own[kind]!)])].sort(),
+    );
+  }
+  assertEquals(bring(lock), { lock, moved: [], whole: true, spare: [] });
 });
 
 Deno.test("bring: a lock that lacks some of the record takes it, and nothing moved", () => {

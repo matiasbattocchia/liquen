@@ -11,6 +11,8 @@
  *   it has others     an org moved to another release, a linked checkout that moved, a lock
  *                     deleted or edited: the record is brought into it, said in a line, and the
  *                     command runs in a second deno, since this one has read the lock already.
+ *   it has them, and others beside them     what another release brought and nothing leads to
+ *                     goes from the lock, and the command runs, in this process.
  *   it has the version, and another content for it   the command does not run (`bring`).
  *                     Deno refuses one it downloads against the lock by itself; what it takes
  *                     for good is a package it has just written to the lock, new to it or
@@ -49,11 +51,11 @@ export function settle(root: string, again = false): string[] | null {
     );
     return null;
   }
-  const { lock, moved, whole } = bring(held);
-  if (whole) return null;
+  const { lock, moved, whole, spare } = bring(held);
+  if (whole && spare.length === 0) return null;
   const others = moved.length > NAMED ? ` and ${moved.length - NAMED} more` : "";
   const said = moved.slice(0, NAMED).join(", ") + others;
-  if (again) {
+  if (again && moved.length > 0) {
     // something of the org's holds them there: an override, or another tool on the lock
     console.error(
       `${path} does not keep the versions liquen ${VERSION} was released with: ${said}`,

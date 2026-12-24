@@ -8693,6 +8693,27 @@ Tests: the proxy, run in the test's own process, outlives each of these and serv
 client; 30 resets leave no descriptor; a door whose first accept fails takes the next. By
 hand, 1,200 clients reset at a random moment each: 21 uncaught errors before, none after.
 
+### An updated org's lock kept the versions of the day beside the release's (2026-12-24) — FIXED
+
+`liquen update` from 0.1.85, whose commands have no front, resolves the new release's
+dependencies to the newest of the day. The front then set the record's versions and left the
+others where they were: `deno.lock` had `jsr:@mtcute/core@~0.32.8` at 0.32.8 and `@~0.32.9` at
+0.32.9, and 18 packages more than the release's. An image built from that org cached 0.32.9
+alone, since `deno cache` fills itself from that lock, and main, which runs on the record, asked
+jsr.io for 0.32.8 at each start. With no network it did not find it; behind a firewall that
+drops packets it waited minutes.
+
+`bring` follows the lock now from what is the org's (its manifest's section, and the
+specifiers no package asks for, which are its connectors' imports) and leaves out what neither
+that nor the record leads to. An org updated earlier is cleaned by the first command of a
+release that has this.
+
+By hand, packed by `deno publish` for a stand-in of jsr.io: an org of 0.1.85, one with a
+connector of its own that imports a newer axios, one of 0.1.86, and one that went from 0.1.85 to
+0.1.86. After `liquen update` each lock is the record, the release, and the connector's own four
+npm packages and two of jsr. An image built from the first starts with `--network none` and
+fetches nothing.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

@@ -68,6 +68,15 @@ Deno.test("settle: what this command did not load is brought without a second ru
   });
 });
 
+Deno.test("settle: what another release left beside the versions goes, without a second run", async () => {
+  const lock = structuredClone(RECORD);
+  lock.jsr!["@std/bytes@99.0.0"] = { integrity: "x" };
+  await org(lock, (root, said) => {
+    assertEquals([settle(root), said], [null, []]);
+    assertEquals(readLock(`${root}/deno.lock`)!.jsr, RECORD.jsr);
+  });
+});
+
 Deno.test("settle: a lock that will not keep the versions is said, and never runs twice", async () => {
   await org(moved(), (root, said) => {
     assertEquals(settle(root, true), null);

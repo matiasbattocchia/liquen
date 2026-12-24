@@ -12,8 +12,10 @@
  *                     folder (`moduleArgs`), and the shims a copy of their own (exec/bash.ts).
  *   the org's own       a command, by the org's import map, and a connector of its own, by
  *                     path, are under the org's `deno.lock`, which holds the org's
- *                     dependencies too. The record is brought into it (`bring`): laid by
- *                     `liquen init`, and kept there by every command (front.ts).
+ *                     dependencies too. The record is brought into it (`bring`), and with it
+ *                     the lock has the record, what the org's own code leads to, and
+ *                     nothing else: laid by `liquen init`, and kept there by every command
+ *                     (front.ts).
  *   a linked checkout    a module on disk finds its own `deno.json`, and the record with it.
  */
 
@@ -108,12 +110,48 @@ function written(lock: Lock): string {
   ) + "\n";
 }
 
-/** The record brought into the lock `held`: the lock with every version the record names,
- *  the packages only the org has as they were; `moved`, each dependency that stood at
- *  another version; and `whole`, whether `held` had all of it already. A package whose
- *  content is not the recorded one throws: a version is published once, so one of the two
- *  is not what its author published. */
-export function bring(held: Lock): { lock: Lock; moved: string[]; whole: boolean } {
+/** The specifiers and the packages of `lock` that `from`, specifiers, lead to: each
+ *  specifier as it is, each package as `<jsr|npm>=<name>@<version>`. */
+function reached(lock: Lock, from: Iterable<string>): Set<string> {
+  const seen = new Set(from);
+  for (const at of seen) { // a set is walked through what is added on the way
+    const [kind, id] = [at.slice(0, 3) as "jsr" | "npm", at.slice(4)];
+    if (at[3] === ":") {
+      const version = lock.specifiers?.[at];
+      if (version !== undefined) seen.add(`${kind}=${nameOf(id)}@${version}`);
+    } else if (kind === "jsr") {
+      for (const dep of lock.jsr?.[id]?.dependencies ?? []) seen.add(dep);
+    } else {
+      const { dependencies = [], optionalDependencies = [], optionalPeers = [] } = lock.npm?.[id] ??
+        {};
+      for (const dep of [...dependencies, ...optionalDependencies, ...optionalPeers]) {
+        seen.add(`npm=${dep.replace(/^.*@npm:/, "")}`);
+      }
+    }
+  }
+  return seen;
+}
+
+/** The specifiers an org's own code and manifest name: what its manifest's section lists, and
+ *  what no package in the lock asks for, which a connector's import wrote there. One that a
+ *  package asks for in the same words cannot be told from the package's: if that package goes,
+ *  so does it, and deno resolves it again when the connector next runs. */
+function orgsOwn(org: Lock): string[] {
+  const asked = new Set(Object.values(org.jsr ?? {}).flatMap((p) => p.dependencies ?? []));
+  const listed = JSON.stringify(org.workspace ?? {}).match(/(?:jsr|npm):[^"]+/g) ?? [];
+  return [...listed, ...Object.keys(org.specifiers ?? {}).filter((s) => !asked.has(s))];
+}
+
+/** The record brought into the lock `held`: the lock with every version the record names, and
+ *  the packages the org's own code leads to as they were; `moved`, each dependency that stood
+ *  at another version; `whole`, whether `held` had all of the record already; and `spare`,
+ *  the packages left out, which nothing leads to once the record is in: what another
+ *  release, or the newest of the day, had brought. A package whose content is not the
+ *  recorded one throws: a version is published once, so one of the two is not what its
+ *  author published. */
+export function bring(
+  held: Lock,
+): { lock: Lock; moved: string[]; whole: boolean; spare: string[] } {
   const org = spelled(held);
   const ours = spelled(RECORD);
   const moved = new Set<string>();
@@ -142,15 +180,36 @@ export function bring(held: Lock): { lock: Lock; moved: string[]; whole: boolean
       compare(name, theirs.get(name)?.slice(name.length + 1), dep.slice(name.length + 1));
     }
   }
+  const both = {
+    ...org,
+    specifiers: { ...org.specifiers, ...ours.specifiers },
+    jsr: { ...org.jsr, ...ours.jsr },
+    npm: { ...org.npm, ...ours.npm },
+  };
+  const wanted = reached(both, orgsOwn(org));
+  const spare: string[] = [];
+  const kept = <T>(kind: "jsr" | "npm") =>
+    Object.fromEntries(
+      Object.entries(both[kind] as Record<string, T>).filter(([id]) => {
+        const stays = ours[kind]?.[id] !== undefined || wanted.has(`${kind}=${id}`);
+        if (!stays) spare.push(id);
+        return stays;
+      }),
+    );
   return {
     lock: {
-      ...org,
-      specifiers: { ...org.specifiers, ...ours.specifiers },
-      jsr: { ...org.jsr, ...ours.jsr },
-      npm: { ...org.npm, ...ours.npm },
+      ...both,
+      specifiers: Object.fromEntries(
+        Object.entries(both.specifiers).filter(([s]) =>
+          ours.specifiers?.[s] !== undefined || wanted.has(s)
+        ),
+      ),
+      jsr: kept<JsrPackage>("jsr"),
+      npm: kept<NpmPackage>("npm"),
     },
     moved: [...moved].sort(),
     whole: whole && moved.size === 0,
+    spare,
   };
 }
 

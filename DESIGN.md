@@ -4534,8 +4534,10 @@ loudly, the same law as an unknown config key.
     before each start (`moduleArgs`). The shims have a copy under `data/system/libexec/`,
     closed (`--frozen`) and read-only to the agents.
   - *a command, and a connector of the org's own*, are under the org's `deno.lock`, which
-    names the org's dependencies too, so the record is brought INTO it, its versions winning
-    and the rest left as it was. `liquen init` lays it. After that each command has a front
+    names the org's dependencies too, so the record is brought INTO it, its versions winning.
+    What the org's manifest and connectors lead to stays as it was, and a package nothing
+    leads to goes: the lock is what an image caches from, and a second version left in it can
+    be the only one it caches. `liquen init` lays it. After that each command has a front
     (src/front.ts, src/commands/) that imports nothing from outside the package: it compares
     the lock with the record, and only then loads the command. A lock with other versions
     (an org moved to another release, a checkout that moved, a lock deleted) is brought, said
