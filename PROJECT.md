@@ -8663,6 +8663,36 @@ Open:
 - The update stream's cursor (`updates`) moves on returned rows alone too. Its subscribers
   read the raw log, with no law, so it stands still for none of them.
 
+### A client could take main down through the egress proxy (2026-12-24) — FIXED
+
+Main stopped with `NotConnected: Transport endpoint is not connected (os error 107)`, and
+`liquen start` raised it again within the minute. A client had reset its connection to the
+proxy before the proxy accepted it, the runtime says that as the accept's own failure, and
+the loop that read the listener ended on it with nobody to catch it. The proxy lives in
+main, so an error nobody caught there is main's end.
+
+Every way a client may leave was then tried, 38 of them: before the accept, in the CONNECT
+head, in the handshake, half way through a request, a body and an answer. Four more ended
+main, none of them the client's leaving:
+
+- a GET with a body, which `curl -X GET -d` sends, and a TRACE: `fetch` has no form for them,
+  and the refusal was thrown where nobody waited. They are answered 501 now, with the reason.
+- an origin that hangs up half way through its answer, decrypted or plain. The client's side
+  is broken with it now.
+
+And a client that reset while its CONNECT was being read left its connection open in main for
+good, one descriptor each, until none was left for anybody.
+
+The doors' sockets were read by the same loop, and there a failed accept (no descriptor left)
+closed the agent's door in silence until the next start. Both go by `accept.ts` now. The
+edge, the ingests' sockets and the artifacts' are `Deno.serve`'s, which reads its own
+listener and answers for its handlers: 800 clients leaving at random moments, on the port and
+on the socket, ended none of it.
+
+Tests: the proxy, run in the test's own process, outlives each of these and serves the next
+client; 30 resets leave no descriptor; a door whose first accept fails takes the next. By
+hand, 1,200 clients reset at a random moment each: 21 uncaught errors before, none after.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

@@ -1420,3 +1420,33 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name: "door: a connection this machine could not take leaves the door open for the next",
+  sanitizeResources: false,
+  async fn() {
+    const listen = Deno.listen;
+    // every listener's first accept fails, as it does with no file descriptor left
+    Deno.listen = ((opts: Deno.UnixListenOptions & { transport: "unix" }) => {
+      const listener = listen(opts);
+      const accept = listener.accept.bind(listener);
+      let failed = false;
+      listener.accept = () => {
+        if (failed) return accept();
+        failed = true;
+        return Promise.reject(new Error("Too many open files (os error 24)"));
+      };
+      return listener;
+    }) as typeof Deno.listen;
+    const { mu, down } = await up().finally(() => Deno.listen = listen);
+    try {
+      const answered = mu.send({ to: "wa:+34600", text: "recordatorio" }).then(() => "answered");
+      let timer: ReturnType<typeof setTimeout>;
+      const late = new Promise((r) => timer = setTimeout(() => r("no answer"), 3000));
+      assertEquals(await Promise.race([answered, late]), "answered");
+      clearTimeout(timer!);
+    } finally {
+      await down();
+    }
+  },
+});

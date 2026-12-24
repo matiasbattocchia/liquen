@@ -103,6 +103,7 @@
  */
 
 import { posix } from "node:path";
+import { accepting } from "./accept.ts";
 import { agentUser, own } from "./exec/user.ts";
 import { EFFORTS } from "./config.ts";
 import { principalDoor, principalDoors } from "./run.ts";
@@ -318,25 +319,23 @@ export async function installDoors(dir: string, agents: DoorAgent[] = []): Promi
     casts.set(agent.agentId, cast);
     const door: Door = { agent, sockets: [mine, principal], conns: new Set(), serving: [] };
     door.serving = door.sockets.map(({ listener }) =>
-      (async () => {
-        for await (const conn of listener) {
-          door.conns.add(conn);
-          serve(
-            conn,
-            door.agent,
-            cast,
-            (session) => running.has(`${agent.agentId}/${session}`),
-            listener === mine.listener ? view : undefined,
-          )
-            .catch((err) => console.error(`[door] ${agent.agentId}:`, err))
-            .finally(() => {
-              door.conns.delete(conn);
-              try {
-                conn.close();
-              } catch { /* already closed */ }
-            });
-        }
-      })().catch(() => {/* listener closed — teardown */})
+      accepting(listener, (conn) => {
+        door.conns.add(conn);
+        serve(
+          conn,
+          door.agent,
+          cast,
+          (session) => running.has(`${agent.agentId}/${session}`),
+          listener === mine.listener ? view : undefined,
+        )
+          .catch((err) => console.error(`[door] ${agent.agentId}:`, err))
+          .finally(() => {
+            door.conns.delete(conn);
+            try {
+              conn.close();
+            } catch { /* already closed */ }
+          });
+      }, `door ${agent.agentId}`)
     );
     doors.set(agent.agentId, door);
   };

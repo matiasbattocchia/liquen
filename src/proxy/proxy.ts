@@ -47,6 +47,12 @@
  * channel) is bridged to its origin as it came, and the connection is the origin's from
  * then on.
  *
+ * It runs inside main, so nothing a client does may reach past its own connection: one that
+ * leaves as it is accepted is passed over (accept.ts), one that breaks is closed with what it
+ * was joined to, and a request `fetch` has no form for (a GET with a body, a TRACE) is
+ * answered 501. An origin that leaves an answer half way breaks the client's half with it, so
+ * a cut answer never reads as a whole one.
+ *
  * The proxy speaks IDENTITY to its client. `fetch` negotiates compression with the origin
  * and hands back a DECODED body, but the headers it exposes still describe the encoded
  * entity — `content-encoding: gzip` over bytes that are no longer gzip, `content-length`
@@ -65,13 +71,14 @@
 import http from "node:http";
 import net from "node:net";
 import tls from "node:tls";
-import { Duplex, Readable } from "node:stream";
+import { Duplex, pipeline, Readable } from "node:stream";
 // the runtime's web streams are node's; only their declarations differ
 import type { ReadableStream as WebStream, WritableStream as WebSink } from "node:stream/web";
 import type { Grant, GrantBroker } from "./grants.ts";
 import type { CA, Leaf } from "./ca.ts";
 import { findRoot, orgFlag } from "../config.ts";
 import { entry } from "../entry.ts";
+import { accepting } from "../accept.ts";
 import { Refused } from "./machine.ts";
 
 // dropped when re-originating: hop-by-hop headers (RFC 7230 §6.1) + the tunnel's host
@@ -325,10 +332,11 @@ export function startProxy(
   const feeds = new WeakMap<object, Feed>();
   const server = http.createServer((req, res) => {
     const feed = feeds.get(req.socket);
-    if (!feed) res.writeHead(421).end();
-    else if ("authority" in feed) {
-      void serve(feed.authority, "https:", req.url ?? "/", req, res, deps, feed.agentId);
-    } else void servePlain(req, res, deps);
+    if (!feed) return void res.writeHead(421).end();
+    const served = "authority" in feed
+      ? serve(feed.authority, "https:", req.url ?? "/", req, res, deps, feed.agentId)
+      : servePlain(req, res, deps);
+    served.catch(() => res.destroy());
   });
   server.on("upgrade", (req: http.IncomingMessage, socket: Duplex, early: Uint8Array) => {
     const feed = feeds.get(socket);
@@ -338,7 +346,7 @@ export function startProxy(
       socket.end(
         `HTTP/1.1 407 ${UNNAMED}\r\nproxy-authenticate: ${CHALLENGE}\r\nconnection: close\r\n\r\n`,
       );
-    } else void bridgeUpgrade(req, socket, early, audit, agentId, deps);
+    } else bridgeUpgrade(req, socket, early, audit, agentId, deps).catch(() => socket.destroy());
   });
   // A server that is not listening is closing, to the runtime: it destroys a connection
   // the moment its answer is out instead of keeping it alive for the client's next
@@ -350,13 +358,14 @@ export function startProxy(
   const listener = Deno.listen({ hostname, port: opts.port ?? 0 });
   const port = (listener.addr as Deno.NetAddr).port;
 
-  const accept = async () => {
-    for await (const conn of listener) {
-      open.add(conn);
-      handleConn(conn).catch(() => {}).finally(() => open.delete(conn));
-    }
+  const take = (conn: Deno.Conn) => {
+    open.add(conn);
+    handleConn(conn).catch(() => {}).finally(() => {
+      open.delete(conn);
+      shut(conn);
+    });
   };
-  // a conn we can't serve gets an ANSWER that says why, and a close — never a silent hang
+  // a conn we can't serve gets an ANSWER that says why, and its close — never a silent hang
   const deny = async (conn: Deno.Conn, status: number, reason: string): Promise<void> => {
     const phrase = reason.replace(/[^\x20-\x7e]/g, "?").slice(0, 200);
     const body = `liquen proxy: ${phrase}\n`;
@@ -367,9 +376,6 @@ export function startProxy(
           `content-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`,
       ),
     ).catch(() => {});
-    try {
-      conn.close();
-    } catch { /* already closed */ }
   };
   const handleConn = async (conn: Deno.Conn): Promise<void> => {
     const head = await readHead(conn);
@@ -410,9 +416,11 @@ export function startProxy(
       // bytes an optimistic client sent past the CONNECT head are the tunnel's first bytes
       for (let off = 0; off < head.early.length;) off += await up.write(head.early.subarray(off));
     } catch { /* a broken tunnel surfaces in the pipes below */ }
+    // a side that breaks takes the other with it; one that only stops sending does not
+    const broke = () => [conn, up].forEach(shut);
     await Promise.all([
-      conn.readable.pipeTo(up.writable).catch(() => {}),
-      up.readable.pipeTo(conn.writable).catch(() => {}),
+      conn.readable.pipeTo(up.writable).catch(broke),
+      up.readable.pipeTo(conn.writable).catch(broke),
     ]);
   };
   // the connection handed to the server as a node socket, TLS run server-side on it first
@@ -440,7 +448,7 @@ export function startProxy(
     });
   };
 
-  const running = accept();
+  const running = accepting(listener, take, "proxy");
 
   return {
     port,
@@ -450,15 +458,17 @@ export function startProxy(
       try {
         listener.close();
       } catch { /* already closed */ }
-      await running.catch(() => {});
-      for (const conn of open) {
-        try {
-          conn.close();
-        } catch { /* already closed */ }
-      }
+      await running;
+      for (const conn of open) shut(conn);
       server.close();
     },
   };
+}
+
+function shut(conn: Deno.Conn): void {
+  try {
+    conn.close();
+  } catch { /* closed already */ }
 }
 
 const answer = (conn: Deno.Conn) =>
@@ -521,7 +531,9 @@ function servePlain(
   });
 }
 
-/** One request, as the HTTP server parsed it, through `proxyRequest` and back. */
+/** One request, as the HTTP server parsed it, through `proxyRequest` and back. One `fetch`
+ *  has no form for (a GET with a body, a TRACE) is refused, and an answer its origin or its
+ *  client leaves half way ends the other half too. */
 async function serve(
   authority: string,
   scheme: "https:" | "http:",
@@ -537,11 +549,29 @@ async function serve(
   }
   const framed = req.headers["transfer-encoding"] !== undefined ||
     Number(req.headers["content-length"] ?? 0) > 0;
-  const request = new Request(`${scheme}//${authority}${path}`, {
-    method: req.method,
-    headers,
-    ...(framed ? { body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: "half" } : {}),
-  });
+  let request: Request;
+  try {
+    request = new Request(`${scheme}//${authority}${path}`, {
+      method: req.method,
+      headers,
+      ...(framed
+        ? { body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: "half" }
+        : {}),
+    });
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    (deps.audit ?? defaultAudit)({
+      method: req.method ?? "GET",
+      host: authority,
+      path: path.split("?")[0],
+      status: 501,
+      agentId,
+      swapped: false,
+    });
+    res.writeHead(501, { "content-type": "text/plain", connection: "close" })
+      .end(`liquen proxy: this request cannot be passed on (${why})\n`);
+    return;
+  }
   let response: Response;
   try {
     response = await proxyRequest(authority, request, deps, agentId);
@@ -554,7 +584,7 @@ async function serve(
   if (cookies.length) out["set-cookie"] = cookies;
   res.writeHead(response.status, out);
   if (!response.body) return void res.end();
-  Readable.fromWeb(response.body as unknown as WebStream).pipe(res);
+  pipeline(Readable.fromWeb(response.body as unknown as WebStream), res, () => {});
 }
 
 /** A plain-HTTP request that upgrades, bridged to its origin: the request as it came, in
@@ -590,6 +620,7 @@ async function bridgeUpgrade(
     socket.end(`HTTP/1.1 502 ${url.host} did not answer\r\nconnection: close\r\n\r\n`);
   });
   up.once("connect", () => {
+    if (socket.destroyed) return void up.destroy(); // the client left as its origin was dialed
     said(101);
     let head = `${req.method} ${url.pathname}${url.search} HTTP/${req.httpVersion}\r\n`;
     for (let i = 0; i + 1 < req.rawHeaders.length; i += 2) {

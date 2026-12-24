@@ -1,3 +1,5 @@
+import net from "node:net";
+import tls from "node:tls";
 import { assert, assertEquals } from "@std/assert";
 import { callerOf, type EgressAudit, type ProxyDeps, proxyRequest, startProxy } from "./proxy.ts";
 import { openCA } from "./ca.ts";
@@ -715,6 +717,179 @@ Deno.test("startProxy: a decrypted tunnel stays open for the client's next reque
     await proxy.shutdown();
     await Deno.remove(dir, { recursive: true });
   }
+});
+
+/** A proxy whose origin answers `/cut` by hanging up half way and anything else with "ok". */
+async function rudely(
+  fn: (t: {
+    port: number;
+    /** A client's socket on the proxy. */
+    dial: () => Promise<net.Socket>;
+    /** One in a decrypted tunnel, and the socket under it. */
+    tunnel: () => Promise<{ inner: tls.TLSSocket; under: net.Socket }>;
+  }) => Promise<void>,
+): Promise<void> {
+  const dir = await Deno.makeTempDir();
+  const origin = Deno.listen({ hostname: "127.0.0.1", port: 0 });
+  const cutting = (async () => {
+    for await (const c of origin) {
+      await c.read(new Uint8Array(4096));
+      await c.write(
+        new TextEncoder().encode("HTTP/1.1 200 OK\r\ncontent-length: 9000\r\n\r\nhalf"),
+      );
+      await new Promise((r) => setTimeout(r, 30));
+      c.close();
+    }
+  })();
+  const proxy = startProxy({
+    ca: await openCA(dir),
+    caller,
+    grantFor,
+    broker: fakeBroker(),
+    audit: () => {},
+    originFetch: async (input, init) => {
+      const { port } = origin.addr as Deno.NetAddr;
+      if (new URL(String(input)).pathname === "/cut") {
+        return await fetch(`http://127.0.0.1:${port}/`);
+      }
+      await new Request(String(input), init).text();
+      return new Response("ok");
+    },
+  });
+  const sockets: net.Socket[] = [];
+  const dial = () =>
+    new Promise<net.Socket>((ready, refused) => {
+      const s = net.connect(proxy.port, "127.0.0.1", () => ready(s));
+      s.on("error", refused);
+      sockets.push(s);
+    });
+  const tunnel = async () => {
+    const under = await dial();
+    under.write(`CONNECT x.test:443 HTTP/1.1\r\nproxy-authorization: ${AUTH}\r\n\r\n`);
+    await new Promise((r) => under.once("data", r));
+    const inner = tls.connect({ socket: under, rejectUnauthorized: false });
+    inner.on("error", () => {});
+    await new Promise((r) => inner.once("secureConnect", r));
+    return { inner, under };
+  };
+  try {
+    await fn({ port: proxy.port, dial, tunnel });
+  } finally {
+    for (const s of sockets) s.destroy();
+    await proxy.shutdown();
+    origin.close();
+    await cutting;
+    await Deno.remove(dir, { recursive: true });
+  }
+}
+
+/** All a socket is sent until its other side closes it, or `ms`. */
+const heard = (s: net.Socket, ms = 1000) =>
+  new Promise<string>((done) => {
+    let text = "";
+    s.on("data", (d: Uint8Array) => text += new TextDecoder().decode(d));
+    s.once("close", () => done(text));
+    setTimeout(() => done(text), ms);
+  });
+
+/** Leave without a goodbye: the other side's next read or write is refused. */
+const reset = (s: net.Socket) => void s.resetAndDestroy();
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const HEAD = `host: x.test\r\nproxy-authorization: ${AUTH}\r\n`;
+
+// whatever a client does, the harness it would take down is this test's process
+const RUDE: [string, (t: Parameters<Parameters<typeof rudely>[0]>[0]) => Promise<void>][] = [
+  ["a client's reset before it is accepted", ({ port }) => {
+    // this thread waits for the clients to be gone, so none is accepted before
+    const { success } = new Deno.Command(Deno.execPath(), {
+      args: [
+        "eval",
+        "--no-config",
+        `import net from "node:net";
+         for (let i = 0; i < 3; i++) {
+           const s = net.connect(${port}, "127.0.0.1");
+           await new Promise((r) => s.once("connect", r));
+           s.resetAndDestroy();
+         }`,
+      ],
+    }).outputSync();
+    assert(success);
+    return Promise.resolve();
+  }],
+  ["a client's reset in the CONNECT head", async ({ dial }) => {
+    const s = await dial();
+    s.write("CONNECT x.te");
+    await pause(20);
+    reset(s);
+  }],
+  ["no TLS in the tunnel, or half of it", async ({ dial }) => {
+    for (const bytes of ["no hello at all\r\n\r\n", "\x16\x03\x01\x00\xc8\x01"]) {
+      const s = await dial();
+      s.write(`CONNECT x.test:443 HTTP/1.1\r\nproxy-authorization: ${AUTH}\r\n\r\n`);
+      await new Promise((r) => s.once("data", r));
+      s.write(bytes, "latin1");
+      await pause(20);
+      reset(s);
+    }
+  }],
+  ["a client's reset half way through a body", async ({ tunnel }) => {
+    const { inner, under } = await tunnel();
+    inner.write("POST /a HTTP/1.1\r\nhost: x.test\r\ncontent-length: 900\r\n\r\nhalf");
+    await pause(30);
+    reset(under);
+  }],
+  ["a GET with a body, and a TRACE", async ({ dial, tunnel }) => {
+    const ask = async (s: net.Socket, request: string) => {
+      const answer = heard(s);
+      s.write(request);
+      const said = await answer;
+      assert(said.startsWith("HTTP/1.1 501"), said || "no answer");
+      assert(said.includes("this request cannot be passed on"), said);
+    };
+    const get = "HTTP/1.1\r\nhost: x.test\r\ncontent-length: 3\r\n\r\nabc";
+    await ask((await tunnel()).inner, `GET /a ${get}`);
+    await ask((await tunnel()).inner, "TRACE /a HTTP/1.1\r\nhost: x.test\r\n\r\n");
+    await ask(await dial(), `TRACE http://x.test/a HTTP/1.1\r\n${HEAD}\r\n`);
+  }],
+  ["an answer its origin leaves half way", async ({ dial, tunnel }) => {
+    for (const [s, target] of [[(await tunnel()).inner, ""], [await dial(), "http://x.test"]]) {
+      const answer = heard(s as net.Socket);
+      (s as net.Socket).write(`GET ${target}/cut HTTP/1.1\r\n${HEAD}\r\n`);
+      const said = await answer;
+      assert(said.includes("half"), said || "no answer");
+      // the client is not told the answer was whole
+      assert(!said.endsWith("0\r\n\r\n"), said);
+    }
+  }],
+];
+for (const [what, act] of RUDE) {
+  Deno.test(`startProxy: it outlives ${what}, and serves the next`, () =>
+    rudely(async (t) => {
+      await act(t);
+      await pause(50);
+      const { inner } = await t.tunnel();
+      const answer = heard(inner, 300);
+      inner.write("GET /a HTTP/1.1\r\nhost: x.test\r\n\r\n");
+      assert((await answer).startsWith("HTTP/1.1 200"));
+    }));
+}
+
+Deno.test({
+  name: "startProxy: a client that resets leaves no connection open behind it",
+  ignore: Deno.build.os !== "linux",
+  fn: () =>
+    rudely(async ({ dial }) => {
+      const open = () => [...Deno.readDirSync("/proc/self/fd")].length;
+      const before = open();
+      for (let i = 0; i < 30; i++) {
+        const s = await dial();
+        s.write("CONNECT x.te");
+        await pause(2);
+        reset(s);
+      }
+      await pause(200);
+      assert(open() < before + 10, `${before} descriptors, then ${open()}`);
+    }),
 });
 
 Deno.test("callerOf: the agent its own nonce names, and nobody for anything else", () => {
