@@ -851,6 +851,23 @@ const RUDE: [string, (t: Parameters<Parameters<typeof rudely>[0]>[0]) => Promise
     await ask((await tunnel()).inner, "TRACE /a HTTP/1.1\r\nhost: x.test\r\n\r\n");
     await ask(await dial(), `TRACE http://x.test/a HTTP/1.1\r\n${HEAD}\r\n`);
   }],
+  ["a user name that does not decode", async ({ dial }) => {
+    const named = `proxy-authorization: Basic ${btoa("%:x")}\r\n`;
+    const plain = `GET http://x.test/a HTTP/1.1\r\nhost: x.test\r\n${named}`;
+    for (
+      const request of [
+        plain,
+        `${plain}connection: upgrade\r\nupgrade: websocket\r\n`,
+        `CONNECT x.test:443 HTTP/1.1\r\n${named}`,
+      ]
+    ) {
+      const s = await dial();
+      const answer = heard(s);
+      s.write(`${request}\r\n`);
+      const said = await answer;
+      assert(said.startsWith("HTTP/1.1 407"), said || "no answer");
+    }
+  }],
   ["an answer its origin leaves half way", async ({ dial, tunnel }) => {
     for (const [s, target] of [[(await tunnel()).inner, ""], [await dial(), "http://x.test"]]) {
       const answer = heard(s as net.Socket);
@@ -898,6 +915,7 @@ Deno.test("callerOf: the agent its own nonce names, and nobody for anything else
   assertEquals(callerOf(basic(`${AGENT}:wrong`), caller), null);
   assertEquals(callerOf(basic(`bo:${NONCE}`), caller), null);
   assertEquals(callerOf(basic(AGENT), caller), null); // no nonce at all
+  assertEquals(callerOf(basic("%:x"), caller), null); // no name to decode
   assertEquals(callerOf("Bearer x", caller), null);
   assertEquals(callerOf(undefined, caller), null);
 });

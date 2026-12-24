@@ -8653,6 +8653,11 @@ main, none of them the client's leaving:
 - an origin that hangs up half way through its answer, decrypted or plain. The client's side
   is broken with it now.
 
+A review of these found a fifth: a user name in `Proxy-Authorization` that does not decode
+(`%:x`), on a plain request or an upgrade, with no nonce needed. It is answered 407, on a
+CONNECT too. The server's two event handlers, whose throw nobody catches, hand each event to an
+async function whole now, so what fails in one ends its own connection.
+
 And a client that reset while its CONNECT was being read left its connection open in main for
 good, one descriptor each, until none was left for anybody.
 
@@ -8664,7 +8669,9 @@ on the socket, ended none of it.
 
 Tests: the proxy, run in the test's own process, outlives each of these and serves the next
 client; 30 resets leave no descriptor; a door whose first accept fails takes the next. By
-hand, 1,200 clients reset at a random moment each: 21 uncaught errors before, none after.
+hand, 1,200 clients reset at a random moment each: 21 uncaught errors before, none after; and
+6,000 requests with odd words in the authority, the URL, the headers and the credentials, plain
+and in a tunnel: none.
 
 ### An updated org's lock kept the versions of the day beside the release's (2026-12-24) — FIXED
 

@@ -308,16 +308,16 @@ export function callerOf(
 ): string | null {
   const m = header?.match(/^\s*Basic\s+([A-Za-z0-9+/]+=*)\s*$/i);
   if (!m) return null;
-  let said: string;
+  let agentId: string, nonce: string;
   try {
-    said = atob(m[1]);
+    const said = atob(m[1]);
+    const at = said.indexOf(":");
+    if (at <= 0) return null;
+    [agentId, nonce] = [decodeURIComponent(said.slice(0, at)), said.slice(at + 1)];
   } catch {
-    return null;
+    return null; // base64 or percent-encoding that does not decode
   }
-  const at = said.indexOf(":");
-  if (at <= 0) return null;
-  const agentId = decodeURIComponent(said.slice(0, at));
-  return caller(agentId, said.slice(at + 1)) ? agentId : null;
+  return caller(agentId, nonce) ? agentId : null;
 }
 
 /** Start the proxy on loopback. `port: 0` picks an ephemeral one (read `.port` back). */
@@ -328,25 +328,30 @@ export function startProxy(
   const hostname = opts.hostname ?? "127.0.0.1";
   const audit = deps.audit ?? defaultAudit;
   const open = new Set<Deno.Conn>();
-  // the parsing side: an HTTP server no socket listens for, handed each connection it serves
+  // the parsing side: an HTTP server no socket listens for, handed each connection it serves.
+  // Nobody catches what an event's handler throws, so each hands the event to an async
+  // function whole, and what fails in it ends that connection
   const feeds = new WeakMap<object, Feed>();
   const server = http.createServer((req, res) => {
-    const feed = feeds.get(req.socket);
-    if (!feed) return void res.writeHead(421).end();
-    const served = "authority" in feed
-      ? serve(feed.authority, "https:", req.url ?? "/", req, res, deps, feed.agentId)
-      : servePlain(req, res, deps);
-    served.catch(() => res.destroy());
+    const served = async () => {
+      const feed = feeds.get(req.socket);
+      if (!feed) res.writeHead(421).end();
+      else if ("plain" in feed) await servePlain(req, res, deps);
+      else await serve(feed.authority, "https:", req.url ?? "/", req, res, deps, feed.agentId);
+    };
+    served().catch(() => res.destroy());
   });
   server.on("upgrade", (req: http.IncomingMessage, socket: Duplex, early: Uint8Array) => {
-    const feed = feeds.get(socket);
-    const agentId = callerOf(req.headers["proxy-authorization"], deps.caller);
-    if (!feed || !("plain" in feed)) socket.destroy();
-    else if (agentId === null) {
+    const bridged = async () => {
+      const feed = feeds.get(socket);
+      if (!feed || !("plain" in feed)) return void socket.destroy();
+      const agentId = callerOf(req.headers["proxy-authorization"], deps.caller);
+      if (agentId !== null) return await bridgeUpgrade(req, socket, early, audit, agentId, deps);
       socket.end(
         `HTTP/1.1 407 ${UNNAMED}\r\nproxy-authenticate: ${CHALLENGE}\r\nconnection: close\r\n\r\n`,
       );
-    } else bridgeUpgrade(req, socket, early, audit, agentId, deps).catch(() => socket.destroy());
+    };
+    bridged().catch(() => socket.destroy());
   });
   // A server that is not listening is closing, to the runtime: it destroys a connection
   // the moment its answer is out instead of keeping it alive for the client's next
@@ -495,40 +500,38 @@ function prefixed(first: Uint8Array, rest: ReadableStream<Uint8Array>): Readable
 
 /** One plain-HTTP request: its absolute-form URL names the origin, and its
  *  `Proxy-Authorization` the agent it is made for. */
-function servePlain(
+async function servePlain(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   deps: ProxyDeps,
 ): Promise<void> {
   const url = URL.parse(req.url ?? "");
   if (url?.protocol !== "http:") {
-    res.writeHead(400, { "content-type": "text/plain" }).end(
+    return void res.writeHead(400, { "content-type": "text/plain" }).end(
       "liquen proxy: a plain-HTTP request names its origin (GET http://host/path); " +
         "HTTPS comes as CONNECT host:port\n",
     );
-    return Promise.resolve();
   }
   const agentId = callerOf(req.headers["proxy-authorization"], deps.caller);
   if (agentId === null) {
-    res.writeHead(407, { "proxy-authenticate": CHALLENGE, "content-type": "text/plain" })
+    return void res
+      .writeHead(407, { "proxy-authenticate": CHALLENGE, "content-type": "text/plain" })
       .end(`liquen proxy: ${UNNAMED}\n`);
-    return Promise.resolve();
   }
-  return routed(deps, url.hostname.replace(/^\[(.*)\]$/, "$1")).then((route) => {
-    if (!("status" in route)) {
-      return serve(url.host, "http:", `${url.pathname}${url.search}`, req, res, deps, agentId);
-    }
-    (deps.audit ?? defaultAudit)({
-      method: req.method ?? "GET",
-      host: url.host,
-      path: url.pathname,
-      status: route.status,
-      agentId,
-      swapped: false,
-    });
-    res.writeHead(route.status, { "content-type": "text/plain" })
-      .end(`liquen proxy: ${route.reason}\n`);
+  const route = await routed(deps, url.hostname.replace(/^\[(.*)\]$/, "$1"));
+  if (!("status" in route)) {
+    return await serve(url.host, "http:", `${url.pathname}${url.search}`, req, res, deps, agentId);
+  }
+  (deps.audit ?? defaultAudit)({
+    method: req.method ?? "GET",
+    host: url.host,
+    path: url.pathname,
+    status: route.status,
+    agentId,
+    swapped: false,
   });
+  res.writeHead(route.status, { "content-type": "text/plain" })
+    .end(`liquen proxy: ${route.reason}\n`);
 }
 
 /** One request, as the HTTP server parsed it, through `proxyRequest` and back. One `fetch`
