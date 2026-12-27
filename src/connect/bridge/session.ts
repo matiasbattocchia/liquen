@@ -9,6 +9,7 @@
  */
 
 import type { ConnectionRow, Connections } from "../../store/connections.ts";
+import { SignedOut } from "../errors.ts";
 import { answerOf, ask, bridgeError, sessionPath } from "./call.ts";
 import type { Bridge } from "./child.ts";
 
@@ -17,13 +18,13 @@ export interface SessionStatus {
   connected: boolean;
 }
 
-/** The name a row's session goes by: what its pairing answered, else the account's address,
- *  which names it to its bridge as well. */
-export const sessionOf = (row: Pick<ConnectionRow, "address" | "extra">): string =>
-  typeof row.extra?.session === "string" ? row.extra.session : row.address;
+/** The name a row's session goes by, as its pairing answered it. A row that names none holds
+ *  none, and its account is signed out. */
+export const sessionOf = (row: Pick<ConnectionRow, "extra"> | null): string | undefined =>
+  typeof row?.extra?.session === "string" ? row.extra.session : undefined;
 
 /** Where a call about one of a service's accounts goes: the org's bridge as it stands, and
- *  the account's session. */
+ *  the account's session. Throws `SignedOut` for an account with none. */
 export type Reach = (account: string) => Promise<{ bridge: Bridge; session: string }>;
 
 export const reachOf = (
@@ -31,10 +32,13 @@ export const reachOf = (
   bridge: () => Promise<Bridge>,
   store: Pick<Connections, "connection">,
 ): Reach =>
-async (address) => ({
-  bridge: await bridge(),
-  session: sessionOf(await store.connection(service, address) ?? { address }),
-});
+async (address) => {
+  const session = sessionOf(await store.connection(service, address));
+  if (session === undefined) {
+    throw new SignedOut(`${service} ${address} has no session on its bridge: sign it in again`);
+  }
+  return { bridge: await bridge(), session };
+};
 
 /** `GET /sessions/{session}`: null when the bridge holds no such session; throws when it
  *  does not answer. */

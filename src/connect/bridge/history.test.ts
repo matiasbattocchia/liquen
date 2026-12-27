@@ -4,16 +4,17 @@ import { owedOf, readHistory } from "./history.ts";
 import { type Call, each, fakeBridge, refusal, type Route } from "./testing.ts";
 import type { BridgeBatch } from "./wire.ts";
 
+const SESSION = "700100@acme";
 const ROW: ConnectionRow = {
   service: "telegram",
   address: "700100",
   agentId: "ana",
   extra: {
-    session: "700100@acme",
+    session: SESSION,
     history: { since: "2026-12-01T00:00:00Z", until: "2026-12-20T00:00:00Z" },
   },
 };
-const HERE = "/sessions/700100@acme";
+const HERE = `/sessions/${SESSION}`;
 const lines = (...sent: [id: string, day: string][]): BridgeBatch => ({
   organization_address: "700100",
   messages: sent.map(([external_id, day]) => ({
@@ -30,12 +31,12 @@ async function read(routes: Record<string, Route>, signal = new AbortController(
   const taken: string[][] = [];
   const failed: string[] = [];
   const rows: ConnectionRow[] = [];
-  await readHistory(ROW, owedOf(ROW)!, {
+  await readHistory(ROW, SESSION, owedOf(ROW)!, {
     bridge: () => Promise.resolve(bridge),
     ingest: {
       take: ({ session, items: [{ body }] }) => {
         const batch = body as BridgeBatch;
-        assertEquals([session, batch.history], ["700100@acme", true]);
+        assertEquals([session, batch.history], [SESSION, true]);
         taken.push(batch.messages!.map((m) => m.external_id));
         return Promise.resolve();
       },

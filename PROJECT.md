@@ -8936,8 +8936,11 @@ What the move settled:
   from the bridge before their line lands.
 - **A send goes out once.** Every call carries an `Idempotency-Key` made of the row's id. A
   WhatsApp send whose answer was lost was offered again with nothing to tell it by, and could
-  go out twice. One whose outcome nobody knows is `unconfirmed`, said so to the agent, and not
-  offered again.
+  go out twice. One whose outcome nobody knows, a 504 or an answer that was lost, goes on the
+  sweeper's ladder like any 5xx, and its key settles it: the last offer comes at about 17
+  hours and a bridge keeps a key for 24. The row keeps when that happened
+  (`unconfirmed_at`), so one still unknown at the end is told `not confirmed`, never `not
+  delivered`, whatever the later tries met.
 - **What acts on a message the log does not hold** needed no code: the log already lands a
   line that names an id it has not seen, and lets go of a stamp with no row.
 - **The sign-in is one**, steps and all, and judges the account before anything of the
@@ -8945,11 +8948,20 @@ What the move settled:
   on the row, so an account refused to one agent could still change hands.
 - **A removal ends the session on WhatsApp too.**
 
-What changed for a Telegram account signed in before: its row, its conversations and their
-history stay, since the address is the user id as it was. It signs in again, the old session
-is ended by hand (Settings → Devices), and message ids are the bridge's from then on
-(`telegram:tgd.…`), so an edit or a reaction to an older line does not find it, and a line
-around the sign-in can be there twice. A forum's topics are one conversation, since the
+**On upgrading, every WhatsApp number and Telegram account is signed in again**, once:
+`liquen connect whatsapp` and `liquen connect telegram`, as at first. A row signed in before
+names no session on its bridge, and a row that names none is `signed_out`: the owner's agent
+is told, and `liquen status` lists it. The row, its conversations and their history stay.
+
+On WhatsApp the bridge takes the number's new session in the old one's place and logs the old
+device out, so the phone lists one (read in the code of v0.5.0, not run). Two cases leave the
+old one in the phone's list, to be taken out by hand: WhatsApp was not reached within 30
+seconds, or the old session's keys could not be opened.
+
+On Telegram the address is the user id as it was. The old session is ended by hand (Settings
+→ Devices), and message ids are the bridge's from then on (`telegram:tgd.…`), so an edit or
+a reaction to an older line does not find it, and a line around the sign-in can be there
+twice. A forum's topics are one conversation, since the
 contract names none, and a supergroup is not made from here.
 
 Checked by hand, with no network and no account: open-bsp-gotd built from source and started
@@ -8967,10 +8979,9 @@ Open:
 - **WhatsApp's pin is v0.2.1, which speaks contract 1**, and the connector refuses it by
   name. It moves to v0.5.0, the first that speaks 2.1: at 2.0 a push is still a post for
   each batch.
-- **A number paired through contract 1 has to be paired again** on v0.5.0: the bridge goes on
-  posting it contract 1's way, which nothing here reads.
-- The bridges say a send answered `unconfirmed` may be asked again under its key, which
-  settles it. liquen does not ask.
+- A machine that sleeps in the middle of the ladder may offer a send again past the 24 hours of
+  its key. The bridge has forgotten it by then, and only the platform's own message id, made
+  of the same key, tells it is the same one.
 - A `gap` is said in the run log and not read back, though the bridge can be asked for a
   chat's history.
 

@@ -133,6 +133,7 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
     const wanted = new Map<string, Read>();
     for (const row of (await log.connections()).filter((r) => r.service === service)) {
       const session = sessionOf(row);
+      if (session === undefined) continue;
       const deps = (what: string) => ({
         bridge,
         ingest,
@@ -146,7 +147,7 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
       const owed = owedOf(row);
       if (owed) {
         const what = `the history of ${session} from ${owed.since} to ${owed.until}`;
-        wanted.set(what, (signal) => readHistory(row, owed, deps(what), signal));
+        wanted.set(what, (signal) => readHistory(row, session, owed, deps(what), signal));
       }
     }
     return wanted;
@@ -184,7 +185,8 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
     status: async (row) => {
       const asked = await bridge();
       where = asked.where;
-      return await statusOf(asked, sessionOf(row));
+      const session = sessionOf(row);
+      return session === undefined ? null : await statusOf(asked, session);
     },
     store: log,
     onError: (err) => {

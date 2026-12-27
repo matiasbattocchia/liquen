@@ -1233,6 +1233,16 @@ Deno.test("a failed delivery says why on a search page, in the dispatcher's word
   );
 });
 
+Deno.test("a dead send that may have gone out reads unconfirmed on a search page, never failed", () => {
+  const t = "2026-08-07T11:00:00Z";
+  const lost = worldMsg("e2", t, { address: "wa:ana", kind: "direct" }, null, "hola", "failed");
+  lost.status = { state: "failed", unconfirmed_at: t, error: "Error: session not connected" };
+  assertStringIncludes(
+    renderHits([lost], SESSION, ROSTER, "UTC"),
+    'status="unconfirmed" error="session not connected">hola</msg>',
+  );
+});
+
 Deno.test("a send taken back reads withdrawn on a search page, even when a post in flight failed after", () => {
   const t = "2026-08-07T11:00:00Z";
   const taken = worldMsg(

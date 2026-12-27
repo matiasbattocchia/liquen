@@ -6,9 +6,11 @@ import { BRIDGES } from "../bridges.ts";
 import { DispatchError, SignedOut, Unconfirmed } from "../errors.ts";
 import { Unreached } from "../http.ts";
 import { FloodWait } from "./call.ts";
+import { RETRY_BACKOFF_MS } from "../../store/sweep.ts";
 import {
   type BridgeDispatchDeps,
   createBridgeDispatch,
+  FILE_SEND_MS,
   type SendCall,
   sendThrough,
   type Sent,
@@ -411,16 +413,35 @@ Deno.test("sendThrough: one post on the account's session, under its key, with w
   ]);
 });
 
-Deno.test("sendThrough: what may have gone out is unconfirmed and permanent; what did not keeps its class", async () => {
+Deno.test("a send whose answer was lost says so on its row from then on, and goes again under the same key", async () => {
+  const row = outbound({ id: ID });
+  const lost = await dispatched([row], { send: () => Promise.reject(new Unconfirmed("HTTP 504")) });
+  const { state, failed_at, unconfirmed_at, error_code } = lost.patches[0].status!;
+  assertEquals([state, error_code, unconfirmed_at], ["failed", 504, failed_at]);
+  // a later try that never got there takes nothing back: the stamp is not in its patch
+  const away = await dispatched([row], { send: () => Promise.reject(new Error("refused")) });
+  assert(!("unconfirmed_at" in away.patches[0].status!));
+  assertEquals([lost.calls[0].key, away.calls[0].key], [ID, ID]);
+});
+
+Deno.test("the last offer of a send comes inside the life of its key", () => {
+  const KEY_LIFE_MS = 24 * 60 * 60_000; // a bridge's, by its contract
+  const waited = RETRY_BACKOFF_MS.reduce((a, b) => a + b, 0);
+  const trying = (RETRY_BACKOFF_MS.length + 1) * FILE_SEND_MS;
+  assert(waited + trying < KEY_LIFE_MS);
+});
+
+Deno.test("sendThrough: what may have gone out is unconfirmed; what did not keeps its class", async () => {
   const failing = async (route: unknown) =>
     await assertRejects(() => sendThrough(fakeBridge({ [AT]: route }).bridge, "549@acme", CALL));
   const class_ = (err: unknown) =>
     err instanceof DispatchError ? [err.constructor, err.code] : [err, undefined];
 
-  // the bridge does not know, or its answer broke off
-  assertEquals(class_(await failing(refusal(504, "unconfirmed")))[0], Unconfirmed);
-  assertEquals(class_(await failing(() => new Response("{", { status: 200 })))[0], Unconfirmed);
-  // it sent nothing: the sweep offers the row again
+  // the bridge does not know, or its answer broke off: the sweep offers the row again
+  assertEquals(class_(await failing(refusal(504, "unconfirmed"))), [Unconfirmed, 504]);
+  const broke = await failing(() => new Response("{", { status: 200 }));
+  assertEquals(class_(broke), [Unconfirmed, 504]);
+  // it sent nothing: so it does this one
   assertEquals(class_(await failing(refusal(503, "not_connected"))), [DispatchError, 503]);
   assertEquals(class_(await failing(refusal(409, "in_flight"))), [DispatchError, 503]);
   const flood = await failing(refusal(429, "rate_limited", "wait", { retry_after: 30 }));

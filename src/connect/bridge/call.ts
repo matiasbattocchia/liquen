@@ -6,8 +6,8 @@
  * from 2.1 on it posts a session's stream as it answers it (`capabilitiesOf`).
  *
  * A refusal is a `DispatchError` with the class the retry reads (`connect/errors.ts`): the
- * bridge's status, save where its word says more. `unconfirmed` may have been done, so it
- * is `Unconfirmed`. `in_flight` is a call still running under the same key, which clears.
+ * bridge's status, save where its word says more. A 504 may have been done, so it is
+ * `Unconfirmed`. `in_flight` is a call still running under the same key, which clears.
  * What the bridge or the account cannot do (501) it will not do later. A session the bridge
  * does not hold is an account signed out. A flood wait names its seconds (`FloodWait`).
  */
@@ -86,7 +86,7 @@ export async function bridgeError(res: Response): Promise<DispatchError> {
     .map((s) => s.message ? `${s.address}: ${s.message}` : s.address);
   const words = [message, ...who].filter(Boolean).join(" · ").slice(0, 512) ||
     `HTTP ${res.status}`;
-  if (res.status === 504 || code === "unconfirmed") return new Unconfirmed(words);
+  if (res.status === 504) return new Unconfirmed(words);
   if (code === "unknown_session") return new SignedOut(words);
   if (code === "in_flight") return new DispatchError(words, 503);
   if (res.status === 501) return new DispatchError(words, 422);

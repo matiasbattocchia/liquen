@@ -18,7 +18,6 @@ import { again } from "./again.ts";
 import { answerOf, pagesOf, sessionPath } from "./call.ts";
 import type { Bridge } from "./child.ts";
 import type { BridgeIngest } from "./ingest.ts";
-import { sessionOf } from "./session.ts";
 import type { BridgeBatch } from "./wire.ts";
 
 /** The lines a sign-in left to be read. */
@@ -49,15 +48,15 @@ export interface HistoryDeps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** Read what `row` owes until `signal`. */
+/** Read what an account's row owes through its session, until `signal`. */
 export async function readHistory(
-  row: ConnectionRow,
+  { service, address }: Pick<ConnectionRow, "service" | "address">,
+  session: string,
   { since, until }: Owed,
   deps: HistoryDeps,
   signal: AbortSignal,
 ): Promise<void> {
   const { ingest, onError, sleep } = deps;
-  const session = sessionOf(row);
   const tries = { signal, failed: onError, ...(sleep ? { sleep } : {}) };
   const pages = <T extends { next_cursor?: string | null }>(path: string, query: string) =>
     pagesOf<T>((cursor) =>
@@ -88,6 +87,5 @@ export async function readHistory(
     }
   }
   if (signal.aborted) return;
-  const { service, address } = row;
   await deps.store.upsertConnections([{ service, address, extra: { history: null } }]);
 }

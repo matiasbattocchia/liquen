@@ -28,15 +28,13 @@
  * part passes through as it is. The token and the files stay broker-side (§9).
  *
  * A SEND IS SAID ONCE. Each call carries an `Idempotency-Key`, the row's id and the content's
- * place in it, so a row offered again (`store/sweep.ts`) says nothing twice: what went out
- * is answered as it was, and the rest goes on from there. What becomes of a call that fails
- * turns on whether it may have gone out:
- *
- *   refused, 4xx              it did not and will not: permanent
- *   not sent (429, 503, …)    the bridge says it sent nothing, or was not there: transient
- *   unconfirmed               the bridge does not know (504), or took the call and never
- *                             answered it: permanent, and the row says it may have gone
- *                             out (`Unconfirmed`)
+ * place in it, the same however often the row is offered (`store/sweep.ts`), and the bridge
+ * makes the platform's own message id out of it. So a row offered again says nothing twice:
+ * what went out is answered as it was, and the rest goes on from there. A call that fails is
+ * offered again unless the bridge refused it (4xx): one it says it did not send (429, 503),
+ * one that never reached it, and one whose outcome nobody knows, which asking again settles
+ * (`Unconfirmed`: a 504, or a call it took and never answered). A bridge keeps a key for 24
+ * hours, and the sweeper's last offer comes well inside them.
  */
 
 import { isExternal } from "../../store/media.ts";
@@ -257,7 +255,7 @@ function urlFor(c: BridgeContent, mediaUrl?: MediaUrl): Promise<string | undefin
 /** How long a send may take before its outcome is unknown: past the minute a bridge gives
  *  its platform, and with a file, the time the bridge takes to fetch it and upload it. */
 const SEND_MS = 2 * 60_000;
-const FILE_SEND_MS = 10 * 60_000;
+export const FILE_SEND_MS = 10 * 60_000;
 
 /** The bridge's dispatch call on one session. */
 export async function sendThrough(bridge: Bridge, session: string, call: SendCall): Promise<Sent> {

@@ -668,7 +668,9 @@ presence line have no turn to tell):
 - **undelivered** — the send failed **for good**: a permanent class (4xx, or a code that
   is not a number), a transient one the retry ladder (§5) has offered for the last time, or
   one the wire reported failed after naming the message. The final update on the send
-  call, the reason as its output (`status.reported_at`).
+  call, the reason as its output (`status.reported_at`). A send one of whose tries left and
+  was never answered (`status.unconfirmed_at`) is said **not confirmed**: it may have gone
+  out, whatever the tries after it met.
 - **stalled** — the send is still not out fifteen minutes after it was made, queued or
   failed and waiting for the ladder: past the blips its first rungs absorb, soon enough to
   change course. Not final: the update says why (the wire's refusal, or no connector there
@@ -1659,10 +1661,10 @@ are rarer than `#`/`[` in real message bodies, so honest text seldom needs escap
   session: which hands of an agent are talking is the conversation's business (a direct
   room's address names its members), and on the local service `from` is the session's address,
   the one word that wire has. A customer's line carries no mark.
-  The reply sits with what it answers. A dead delivery carries `status="failed"` on a search
-  page, never in the window, where a line is drawn once; wire mentions ride a `mentions=`
-  attribute. **Two elements, the
-  deviation marked** (§3): `<msg>` carries text — `action="edit"` renders the new
+  The reply sits with what it answers. A dead delivery carries `status="failed"`, or
+  `status="unconfirmed"` when it may have gone out, on a search page, never in the window,
+  where a line is drawn once; wire mentions ride a `mentions=` attribute. **Two elements,
+  the deviation marked** (§3): `<msg>` carries text — `action="edit"` renders the new
   content, `action="delete"` the removed content; `<reaction>` carries the glyph —
   `action="remove"` = un-react. Bare defaults: create and add wear no attribute.
   **References**: every `<msg>` wears an `id`, and a line that answers, reacts to, edits or
@@ -1828,9 +1830,10 @@ before plus new rows, until a checkpoint moves the floor:
   nothing. It weighs nothing toward `compactAt`: the system holds it.
 - **A line draws no delivery state.** A failure or a withdrawal lands late, and a line is
   drawn once: the session that sent it hears of both by update, and a search page — written
-  once, a snapshot of its moment — keeps `status="failed"` and `status="withdrawn"`. A room's
-  name on a line is the one it had at or before that row. A transient failure (the post never reached the
-  wire, a 5xx, a 429) is the **sweeper's** to retry: on the clock's tick it moves the row
+  once, a snapshot of its moment — keeps `status="failed"`, `status="unconfirmed"` and
+  `status="withdrawn"`. A room's name on a line is the one it had at or before that row. A
+  transient failure (the post never reached the wire, a 5xx, a 429) is the **sweeper's** to
+  retry: on the clock's tick it moves the row
   back to `queued` — one UPDATE, a backoff ladder as the WHERE clause, its length the
   ceiling — and the log's update stream hands the row to the dispatcher as one more offer,
   the same offer in whatever process the connector lives. An offer is a `queued` row, and

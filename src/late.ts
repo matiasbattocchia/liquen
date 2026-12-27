@@ -70,7 +70,7 @@ function whyUndelivered(e: Event): string {
   const status = e.status ?? {};
   const error = (status.error ?? "").replace(/^\w*Error: /, "");
   if (e.envelope.external_id && !error) return `${e.envelope.service} reported it failed`;
-  if (status.error_code !== "unconfirmed" && (status.attempts ?? 0) > 0) {
+  if ((status.attempts ?? 0) > 0) {
     return `still failing after ${status.attempts} retries${error ? `: ${error}` : ""}`;
   }
   return error || "the service refused it";
@@ -87,17 +87,20 @@ function takerOf(e: Event): string {
 }
 
 /** The update of a send that will not go out: failed for good, the call that sent it and
- *  why, or withdrawn, and by whom. Final: a message that will not be delivered has nothing
- *  left to tell. */
+ *  why, or withdrawn, and by whom. One that may have gone out (`unconfirmed_at`) is said so,
+ *  never undelivered. Final: a message that will not be delivered has nothing left to
+ *  tell. */
 export function undeliveredUpdate(e: Event, use: CallRef, call: string): Update | undefined {
   if (!e.agent) return undefined;
+  const unsure = e.status?.unconfirmed_at !== undefined;
   if (e.status?.withdrawn_at) {
     return {
       agentId: e.agent.id,
       sessionId: e.agent.session_id ?? MIND,
       use,
       call,
-      output: `withdrawn: ${takerOf(e)} took it back before it went out`,
+      output: `withdrawn: ${takerOf(e)} took it back ` +
+        (unsure ? "when it may already have gone out" : "before it went out"),
       final: true,
     };
   }
@@ -106,10 +109,10 @@ export function undeliveredUpdate(e: Event, use: CallRef, call: string): Update 
     sessionId: e.agent.session_id ?? MIND,
     use,
     call,
-    // a send that may have gone out is not said undelivered: its sender looks first
-    output: `${e.status?.error_code === "unconfirmed" ? "not confirmed" : "not delivered"}: ${
-      whyUndelivered(e)
-    }`,
+    output:
+      (unsure
+        ? "not confirmed: it may have gone out, so look before sending it again; "
+        : "not delivered: ") + whyUndelivered(e),
     is_error: true,
     final: true,
   };
@@ -149,7 +152,8 @@ export function stalledUpdate(
     sessionId: e.agent.session_id ?? MIND,
     use,
     call,
-    output: `not delivered yet, ${took(now - Date.parse(e.ts))} after it was sent: ${why}. ` +
+    output: `not ${status.unconfirmed_at ? "confirmed" : "delivered"} yet, ` +
+      `${took(now - Date.parse(e.ts))} after it was sent: ${why}. ` +
       `${retried}, and you are told when it goes out or is given up. To keep it from ` +
       `going out late, take it back: cancel ${shortId(e.id)}.`,
     is_error: true,

@@ -2136,8 +2136,9 @@ export function renderHits(
  *  pruned object riding a `data` attribute as a TS literal; a message that IS one data part
  *  hoists the envelope attributes onto that element and spends no `<msg>` wrapper (`<reaction>`
  *  is this rule's oldest instance). Bare defaults: create and add wear no attribute.
- *  `status="failed"` = the dispatcher gave up on delivery (§5); `status="withdrawn"` = the
- *  agent took it back before it went out.
+ *  `status="failed"` = the dispatcher gave up on delivery (§5); `status="unconfirmed"` = so
+ *  it did, and a try whose answer was lost may have gone out; `status="withdrawn"` = the
+ *  agent took it back.
  *
  *  **References** (§5): every `<msg>` wears an `id` — the handle a reply, a reaction or a
  *  delete points back at with `re`, and the one `send` takes to author them. It is derived
@@ -2319,7 +2320,8 @@ function msgLine(
     ? ` status="withdrawn"`
     : e.envelope.status !== "failed"
     ? ""
-    : ` status="failed"${why ? ` error="${escAttr(why)}"` : ""}`;
+    : ` status="${e.status?.unconfirmed_at ? "unconfirmed" : "failed"}"` +
+      (why ? ` error="${escAttr(why)}"` : "");
   // the hoisting rule again, for attachments: a message that IS one file part — a bare
   // voice note, a lone photo — wears the envelope on the marker itself and spends no
   // `<msg>` wrapper. A caption keeps the wrapper: the words are the message's body.

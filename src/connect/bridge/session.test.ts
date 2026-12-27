@@ -1,5 +1,5 @@
 import { assertEquals, assertRejects } from "@std/assert";
-import { DispatchError } from "../errors.ts";
+import { DispatchError, SignedOut } from "../errors.ts";
 import { endSession, hear, reachOf, sessionOf, statusOf } from "./session.ts";
 import { fakeBridge, refusal } from "./testing.ts";
 
@@ -33,7 +33,7 @@ Deno.test("endSession: the bridge is told, and a session it does not hold is out
   await assertRejects(() => endSession(away.bridge, "549@acme"), DispatchError);
 });
 
-Deno.test("reachOf: an account's session is what its pairing answered, else its address", async () => {
+Deno.test("reachOf: an account's session is what its pairing answered, and one with none is signed out", async () => {
   const { bridge } = fakeBridge();
   const rows: Record<string, Record<string, unknown>> = { "549": { session: "549@acme" }, "7": {} };
   const reach = reachOf("telegram", () => Promise.resolve(bridge), {
@@ -41,7 +41,8 @@ Deno.test("reachOf: an account's session is what its pairing answered, else its 
       Promise.resolve(rows[address] ? { service, address, extra: rows[address] } : null),
   });
   assertEquals((await reach("549")).session, "549@acme");
-  assertEquals((await reach("7")).session, "7");
-  assertEquals((await reach("8")).session, "8");
-  assertEquals(sessionOf({ address: "7" }), "7");
+  await assertRejects(() => reach("7"), SignedOut, "telegram 7 has no session on its bridge");
+  await assertRejects(() => reach("8"), SignedOut);
+  assertEquals(sessionOf({ extra: { session: "7@acme" } }), "7@acme");
+  assertEquals(sessionOf({}), undefined);
 });

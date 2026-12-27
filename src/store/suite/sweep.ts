@@ -67,6 +67,21 @@ export function sweepSuite(s: Substrate): void {
     });
   });
 
+  Deno.test("a send that may have gone out is offered again as any 5xx, and says so through whatever comes after", async () => {
+    await withLog(async (log) => {
+      const id = await failed(log, 504, 2 * MIN);
+      const unsure = iso(T0 - 2 * MIN);
+      await log.setDelivery(id, { status: { unconfirmed_at: unsure } });
+      assertEquals(await log.sweep(iso(T0)), 1);
+      assertEquals((await row(log, id)).envelope.status, "queued");
+      await log.setDelivery(id, {
+        status: { state: "failed", failed_at: iso(T0), error: "away", error_code: null },
+      });
+      const e = await row(log, id);
+      assertEquals([e.envelope.status, e.status?.unconfirmed_at], ["failed", unsure]);
+    });
+  });
+
   Deno.test("the class decides: 4xx stays failed; 429 and a failure with no class go again", async () => {
     await withLog(async (log) => {
       const refused = await failed(log, 422, 5 * MIN);

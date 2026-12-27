@@ -576,9 +576,12 @@ the platform.
 **A send is said once.** Each content is one `POST /sessions/{session}/dispatch` under an
 `Idempotency-Key`, the row's id and the content's place in it, and the bridge derives the
 platform's own message id from it. A row offered again is answered as it was, and a send cut
-short between two files goes on from there. A call that may have gone out and nobody can say,
-a 504 or an answer that never came, is `unconfirmed`: the row says so and is never offered
-again. Anything the bridge says it did not send is, on the sweeper's steps.
+short between two files goes on from there. So everything but a refusal is offered again, on
+the sweeper's steps and under the same key: what the bridge says it did not send, and what
+nobody can say went out, a 504 or an answer that never came, which asking again settles. A
+bridge keeps a key for 24 hours, and the last step comes at seventeen. Until a try lands,
+the row of such a send says it may have gone out (`status.unconfirmed_at`), and its agent is
+told `not confirmed`, never `not delivered`.
 
 **The sign-in** (`pairing.ts`). `POST /sessions` opens a pairing with the tenant, where the
 traffic goes and the history it asks for, and the platform says what the person does next:
@@ -587,8 +590,10 @@ and the two-step password (Telegram by number). Once the account is in, main jud
 against its ticket, by its address and its phone, writes the session's rule (every chat, or
 `self` alone for an account kept to its chat with itself), then the row, the membership and
 the note. A refused account's session is ended, unless a connection stands on it. Signing
-in again replaces the session and keeps its stream. `liquen connect --remove` logs the
-account out through the bridge, so its devices no longer list liquen.
+in again replaces the session, keeps its stream and logs the old device out. `liquen connect
+--remove` logs the account out through the bridge, so its devices no longer list liquen. The
+row names its session as the pairing answered it, and a row that names none is `signed_out`:
+its owner is told, and signs it in again.
 
 **Names, marks and rooms.** Each line names its people and its room, and carries the chat's
 marks (`muted`, `archived`), how many are in the room, whether the account is an admin there

@@ -47,7 +47,7 @@ Deno.test("a refusal is an error of the class the retry reads, in the bridge's w
     422,
     "no lists here",
   ]);
-  assertEquals((await of(refusal(504, "unconfirmed")))[0], Unconfirmed);
+  assertEquals((await of(refusal(504, "unconfirmed"))).slice(0, 2), [Unconfirmed, 504]);
   assertEquals((await of(refusal(404, "unknown_session", "gone"))).slice(0, 2), [SignedOut, 401]);
   assertEquals((await of(refusal(429, "rate_limited"))).slice(0, 2), [DispatchError, 429]);
   // whoever could not be seated is named

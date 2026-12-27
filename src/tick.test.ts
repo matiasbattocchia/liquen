@@ -381,6 +381,56 @@ Deno.test("a withdrawn send is told to the session that sent it, final, naming w
   }
 });
 
+Deno.test("a send that may have gone out is never told undelivered: still tried, taken back or given up", async () => {
+  const dir = await Deno.makeTempDir();
+  const log = await openLog(`${dir}/log`);
+  await members(log, "a1");
+  try {
+    const now = Date.now();
+    const stamp = new Date(now).toISOString();
+    await log.upsertConnections([{ service: "whatsapp", address: "5491100000000", agentId: "a1" }]);
+    const uses = await log.publish([call("hola", "t1"), call("¿seguís?", "t2"), call("ya", "t3")]);
+    const [given, trying, back] = await log.publish([
+      sent("hola", "t1", uses[0].id),
+      sent("¿seguís?", "t2", uses[1].id),
+      sent("ya", "t3", uses[2].id),
+    ]);
+    // one try was lost, and what the tries after it met does not take it back
+    const lost = (attempts: number) => ({
+      status: {
+        state: "failed",
+        failed_at: stamp,
+        error: "Error: session not connected",
+        error_code: 503,
+        unconfirmed_at: stamp,
+        attempts,
+      },
+    });
+    await log.setDelivery(given.id, lost(RETRY_BACKOFF_MS.length));
+    await log.setDelivery(trying.id, lost(3)); // its next rung is an hour off
+    await log.setDelivery(back.id, lost(1));
+    await log.withdraw(back.id, stamp, { id: "a1", session_id: "mind" });
+    assertEquals((await tick(log, NOBODY, now + 16.5 * 60_000)).reported, 3);
+    const told = new Map(
+      ((await log.read({ types: ["tool_result"] })) as ToolResultEvent[])
+        .map((r) => [r.payload.ref_id, outcomeLine(r)]),
+    );
+    assertStringIncludes(
+      told.get(uses[0].id)!,
+      "— not confirmed: it may have gone out, so look before sending it again; still failing " +
+        `after ${RETRY_BACKOFF_MS.length} retries: session not connected`,
+    );
+    assertStringIncludes(told.get(uses[1].id)!, "— not confirmed yet, 16m after it was sent");
+    assertStringIncludes(
+      told.get(uses[2].id)!,
+      "withdrawn: you took it back when it may already have gone out",
+    );
+  } finally {
+    await log.close();
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 Deno.test("a failing pass is reported in the beat, and the passes after it still run", async () => {
   const dir = await Deno.makeTempDir();
   const log = await openLog(`${dir}/log`);
