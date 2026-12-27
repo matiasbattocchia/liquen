@@ -111,12 +111,12 @@ export function hasSetsid(): boolean {
 }
 
 /** Whether a `cd` in a call moves where the next one starts: the job writes where its
- *  command ended (`.cwd`), and with this on that is the next call's start. Off: every call starts where
- *  the shell stands (the workspace, or the place `stand` was given), and a `cd` lasts its
- *  call. The model writes `cd dir && …` at the head of a call by habit; with the cwd kept,
- *  that `cd` fails on the next call from inside dir, silently in a `;` chain (a vibes
- *  session, 2026-10-09: four times, one false result). The sticky code stays for a second
- *  look. */
+ *  command ended (`.cwd`), and with this on that is the next call's start. Off: every call
+ *  starts in the workspace, and a `cd` lasts its call. The model writes `cd dir && …` at the
+ *  head of a call by habit; with the cwd kept, that `cd` fails on the next call from inside
+ *  dir, silently in a `;` chain (a vibes session, 2026-10-09: four times, one false result).
+ *  The sticky code stays for a second look; turned on, it needs a way back to the workspace
+ *  for a shell whose folder is gone, on both planes. */
 export const STICKY_CWD = false;
 
 // User space starts with an EMPTY pocket (clearEnv): the harness process's environment —
@@ -493,37 +493,23 @@ export function bashTool(opts: BashOptions): ExecTool {
       // nothing of it dies with the harness
       const isolated = hasSetsid();
       const args = ["-c", JOB_SHELL, "liquen-job", files.base, jobCommand(command, files)];
-      let child: Deno.ChildProcess;
-      try {
-        // in a bubble the job's shell has the bubble's own pid: its group is written from
-        // outside, where the number is the one the harness probes and kills
-        const entry = opts.bubble
-          ? ["sh", "-c", `echo "$$" > ${quote(files.pgid)} && exec "$@"`, "liquen-job"]
-            .concat(await opts.bubble.enter(state.cwd))
-          : [];
-        const shell = [...entry, "bash", ...args];
-        child = new Deno.Command(isolated ? "setsid" : shell[0], {
-          args: isolated ? shell : shell.slice(1),
-          cwd: state.cwd,
-          clearEnv: true,
-          env: { ...env, [JOB_ENV]: id },
-          ...(opts.user ? { uid: opts.user.uid, gid: opts.user.gid } : {}),
-          stdin: "null",
-          stdout: "null",
-          stderr: "null",
-        }).spawn();
-      } catch (err) {
-        // the shell could not stand where it was: the directory is gone, or this uid may
-        // not enter it. Said once, and the next call starts from the workspace — a place
-        // the shell can always stand — instead of every call failing before `cd` can run.
-        if (state.cwd === opts.workspace) throw err;
-        const lost = state.cwd;
-        state.cwd = opts.workspace;
-        throw new Error(
-          `${lost}: cannot stand there (${err instanceof Error ? err.message : String(err)})` +
-            ` — the next call starts in ${opts.workspace}`,
-        );
-      }
+      // in a bubble the job's shell has the bubble's own pid: its group is written from
+      // outside, where the number is the one the harness probes and kills
+      const entry = opts.bubble
+        ? ["sh", "-c", `echo "$$" > ${quote(files.pgid)} && exec "$@"`, "liquen-job"]
+          .concat(await opts.bubble.enter(state.cwd))
+        : [];
+      const shell = [...entry, "bash", ...args];
+      const child = new Deno.Command(isolated ? "setsid" : shell[0], {
+        args: isolated ? shell : shell.slice(1),
+        cwd: state.cwd,
+        clearEnv: true,
+        env: { ...env, [JOB_ENV]: id },
+        ...(opts.user ? { uid: opts.user.uid, gid: opts.user.gid } : {}),
+        stdin: "null",
+        stdout: "null",
+        stderr: "null",
+      }).spawn();
       const pgid = child.pid; // setsid exec's bash → pid == group id
       const onAbort = () => {
         try {
@@ -796,13 +782,12 @@ export function localHost(): JobHost {
   };
 }
 
-/** One SESSION's shell on its agent's ground (§9): its own cwd and its own job set.
- *  Two sessions of one agent stand in one folder but never in one place — a client placing
- *  one session's shell, or a `cd` in it, moves nothing for its siblings. */
+/** One SESSION's shell on its agent's ground (§9): its own job set. It starts in the
+ *  agent's folder, its workspace, whoever is attached and from wherever: a folder beside it
+ *  is reached by path. */
 export interface ExecPlane {
   exec: Record<string, ExecTool>;
-  /** Where the shell stands now: where its next call starts, and what a relative file
-   *  reference is from. */
+  /** Where the shell's next call starts, and what a relative file reference is from. */
   cwd(): string;
   /** Live environment lines for the ambient block (§5): cwd · git (if a repo) · background
    *  jobs (dead ones pruned here — the reliable, every-think place, not at registration). */
@@ -816,13 +801,6 @@ export interface ExecPlane {
   /** Follow on a job a call left, which the last harness answered async and never told
    *  the end of (late.ts): false when the call left none. */
   resume(use: CallRef, input: BashInput): Promise<boolean>;
-  /** Where the next call starts: the principal's own directory while an interface attached
-   *  from one is connected (the door passes it along), the workspace when none is given.
-   *  The place is tried first, by the same spawn a call makes and as the same uid, so a
-   *  directory the agent cannot stand in is refused here — at the attach — and the shell
-   *  never moves. In a bubble it is the directory as the bubble shows it, or the workspace
-   *  when the bubble does not (`Bubble.place`). A `cd` in a call lasts the call (STICKY_CWD). */
-  stand(path?: string): Promise<void>;
   /** The programs the org's folder puts on PATH, by directory in PATH order — the prefix
    *  lists them after the docs (§5). */
   bins?(): Promise<BinDir[]>;
@@ -1144,33 +1122,6 @@ export async function installExecGround(
         cwd: () => state.cwd,
         ambient: () => bashAmbient(state, jobs, command),
         bins: () => binsIn(binDirs, shipped),
-        async stand(path?: string) {
-          if (path === undefined) {
-            state.cwd = workspace;
-            return;
-          }
-          const place = bubble?.place(path) ?? path;
-          try {
-            const shell = [...(await bubble?.enter(place) ?? []), "bash", "-c", ":"];
-            const o = await new Deno.Command(shell[0], {
-              args: shell.slice(1),
-              cwd: place,
-              clearEnv: true,
-              ...(user ? { uid: user.uid, gid: user.gid } : {}),
-              stdin: "null",
-              stdout: "null",
-              stderr: "piped",
-            }).output();
-            if (!o.success) throw new Error(new TextDecoder().decode(o.stderr).trim());
-          } catch (err) {
-            throw new Error(
-              `${place}: the agent cannot stand there (${
-                err instanceof Error ? err.message : String(err)
-              })`,
-            );
-          }
-          state.cwd = place;
-        },
         reap: () => jobs.reap(),
         leave: () => jobs.leave(),
         resume: (use, input) => resumed(jobs, `${workspace}/.out`, input, use),

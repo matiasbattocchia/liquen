@@ -147,17 +147,14 @@ cases("a run reports its exit code and the bytes it printed", async (shell) => {
 });
 
 cases(
-  "a cd lasts its call, the shell is stood, and a lost place is said once",
-  async (shell, place) => {
-    const { workspace, gateway } = place;
-    await run(shell, { command: "mkdir -p sub/deeper && cd sub/deeper" });
-    assertEquals(await run(shell, { command: "pwd" }), workspace); // the cd was the call's
-    await shell.stand(`${workspace}/sub/deeper`);
-    assertEquals(await run(shell, { command: "pwd" }), `${workspace}/sub/deeper`);
-    assertEquals((await shell.ambient())[0], `cwd: ${workspace}/sub/deeper`);
-    await gateway.exec(`rm -rf ${quote(`${workspace}/sub`)}`);
-    await assertRejects(() => run(shell, { command: "pwd" }), Error, "cannot stand there");
+  "every call starts in the workspace; a cd lasts its call",
+  async (shell, { workspace }) => {
+    assertEquals(
+      await run(shell, { command: "mkdir -p sub/deeper && cd sub/deeper && pwd" }),
+      `${workspace}/sub/deeper`,
+    );
     assertEquals(await run(shell, { command: "pwd" }), workspace);
+    assertEquals((await shell.ambient())[0], `cwd: ${workspace}`);
   },
 );
 
@@ -366,16 +363,15 @@ cases("a file the agent attaches is kept in the object store", async (shell, pla
     assertEquals((await files.resolve(part.file.uri)).part.file.uri, part.file.uri);
     await assertRejects(() => files.resolve("gone.png"), Error, "no such file");
     await assertRejects(() => files.resolve("/etc/passwd"), Error, "outside your files");
-    // with the shell's cwd, a relative reference is from where the shell stands
+    // with a cwd, a relative reference is from there
     await run(shell, { command: "mkdir -p shots && cp pic.png shots/b.png" });
-    await shell.stand(`${place.workspace}/shots`);
-    const standing = gatewayFiles(place.gateway, {
+    const within = gatewayFiles(place.gateway, {
       home: place.workspace,
-      cwd: shell.cwd,
+      cwd: () => `${place.workspace}/shots`,
       storage,
     });
-    assertEquals((await standing.resolve("b.png")).named, "shots/b.png");
-    await assertRejects(() => standing.resolve("../../etc/passwd"), Error, "outside your files");
+    assertEquals((await within.resolve("b.png")).named, "shots/b.png");
+    await assertRejects(() => within.resolve("../../etc/passwd"), Error, "outside your files");
   } finally {
     await Deno.remove(dataDir, { recursive: true });
   }

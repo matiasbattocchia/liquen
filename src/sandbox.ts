@@ -6,7 +6,7 @@
  * commits through its door when it signs (secrets.ts), the ground it stands on (its folder,
  * the PATH cascade, its uid), and the shell each session opens there. One provider
  * owns all of it, and main holds only the provider: `sandbox.forAgent(id).session(sid)` is
- * where a session's `exec`, `ambient`, `stand`, `reap` and `files` come from, and `close`
+ * where a session's `exec`, `ambient`, `reap` and `files` come from, and `close`
  * ends or leaves every shell's jobs and stops the proxy. The proxy travels with bash because
  * it exists for bash — user space is what must hold a placeholder instead of a credential — so a host
  * with no exec plane has no proxy either, and a remote sandbox brings its own.
@@ -340,9 +340,6 @@ export function openCloudflareSandbox(
           const files = gatewayFiles(reading, { home: REMOTE_HOME, cwd: shell.cwd, storage });
           return {
             ...shell,
-            // the place an attach names is the principal's, on this machine: no address
-            // in the sandbox, so the shell stands in the workspace whoever is connected
-            stand: () => shell.stand(undefined),
             bins: () => Promise.resolve([shippedAt(REMOTE_SHIPPED)]),
             home: REMOTE_HOME,
             files,

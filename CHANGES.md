@@ -37,7 +37,7 @@ carries no payload, as a poke carries none.
 - **What it holds.** The scheduling main keeps in memory: each agent's tail of the log,
   the debounce timer, the look owed after a held lease, and the look a hold defers.
 - **What it leaves alone.** Who works a session stays in `locks`. What an attachment chose
-  (model, effort, `cwd`) is no wake. Deltas and a turn's edges stay unstored.
+  (model, effort) is no wake. Deltas and a turn's edges stay unstored.
 
 ## 2. A look's life
 

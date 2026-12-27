@@ -2711,7 +2711,7 @@ Registers (same substrate, different rules):
   **bodies of `load:"always"` docs** (persona, core instructions). `load:"lazy"` docs appear
   as index pointers only; **mu pulls a body on demand via the substrate read** (`aread`/`read`
   — "doc-read = the substrate read", §9). **A doc is named by its absolute path**, which
-  opens it wherever the shell stands — an attach puts the shell in the caller's directory.
+  opens it wherever a command has gone (`cd ~/code/repo && aread …`).
   One handle — the provenance
   header over an inlined body, the index line, and the argument that opens the file are the
   same string, so nothing has to be translated to be read. The handle is a column of the
@@ -3042,30 +3042,25 @@ truncation discipline and edit engine, Claude Code's timeout and workspace disci
 
 - **`bash(command, wait?, wake?)`** — starts in the agent's **workspace**, which IS its own
   scope folder (`{dir}/agents/<id>`): one GROUND per agent — the folder, the PATH cascade,
-  the uid — and one SHELL per session on it, so where a session stands and what it left
-  running is never another's, while the docs a shell writes land where the doc
-  cascade already reads (`awrite memories/x.md` from where it stands). Binaries stay
-  org-wide. **A `cd` lasts its call**: every call starts where the shell stands (a pwd
-  sentinel appended to each command reports the shell's final dir + real exit code; keeping
-  that dir as the next call's start — the sticky cwd, `STICKY_CWD` — is off, since the model
-  writes `cd dir && …` at the head of a call by habit and a kept cwd made that `cd` fail,
-  silently in a `;` chain; env/venv state does NOT persist either). The background jobs in
-  the ambient block are listed by their live processes (first member's command line, its pid,
-  the group when there are more), never by the call that launched them.
-  An interface's `tail` carries the directory it was attached from, and the session's
-  shell starts THERE while that connection lives — the principal's shell and the agent's
-  stand in the same place — returning to the workspace when it hangs up. That place is
-  the principal's to name: only the principal's door takes one outside the agent's
-  folder, `shared/` and `system/` (the door, below), and in a bubble the shell stands there
-  only where the bubble's view holds it. A place the
-  shell cannot stand in (gone, or closed to its uid) is said once and the next call starts
-  from the workspace. The `.out` spool stays in the workspace wherever the shell stands, so
-  a spill never lands in a repo the agent walked into. PATH is prefixed with the scope cascade in binary form — `{dir}/system/bin` · `{dir}/org/bin` ·
-  `{dir}/agents/<id>/bin` — ahead of the process's inherited PATH (in a bubble, the folders
-  of it the bubble shows). stdout+stderr
-  merged in arrival order. **Default wait 120s**: the turn holds its lock that long at
-  most, and a command still running then answers async and runs on as a job (§9,
-  background processes).
+  the uid — and one SHELL per session on it, so what a session left running is never
+  another's, while the docs a shell writes land where the doc cascade already reads
+  (`awrite memories/x.md`). Binaries stay org-wide. **The shell starts there on every exec
+  plane, whoever is attached and from wherever**: an org is a project, and its agents work
+  from their own folders, so an interface names no place and `--dir` names the org. A
+  folder beside it is reached by its path, in a bubble one `deployment.mounts` shows.
+  **A `cd` lasts its call**: every call starts in the workspace (a pwd sentinel appended to
+  each command reports the shell's final dir + real exit code; keeping that dir as the next
+  call's start — the sticky cwd, `STICKY_CWD` — is off, since the model writes `cd dir && …`
+  at the head of a call by habit and a kept cwd made that `cd` fail, silently in a `;`
+  chain; env/venv state does NOT persist either). The background jobs in the ambient block
+  are listed by their live processes (first member's command line, its pid, the group when
+  there are more), never by the call that launched them. The `.out` spool stays in the
+  workspace wherever a command goes, so a spill never lands in a repo the agent walked
+  into. PATH is prefixed with the scope cascade in binary form — `{dir}/system/bin` ·
+  `{dir}/org/bin` · `{dir}/agents/<id>/bin` — ahead of the process's inherited PATH (in a
+  bubble, the folders of it the bubble shows). stdout+stderr merged in arrival order.
+  **Default wait 120s**: the turn holds its lock that long at most, and a command still
+  running then answers async and runs on as a job (§9, background processes).
   Non-zero exit ⇒ `is_error` result carrying the output + exit code — the agent's
   self-correction path, not a harness failure.
 - **Truncation discipline** (pi's, wholesale): two independent limits, whichever hits
@@ -3201,18 +3196,12 @@ call on the root side, the `secret` op: an operation of the secrets service (bel
 secrets service"), done for the socket's agent with a secret its shell never holds, and
 naming no session.
 
-**Where a session stands is the principal's.** main serves each agent's door on a second
+**The principal has a socket of its own.** main serves each agent's door on a second
 socket, `run/doors/<name>.sock` (`principalDoor`), in the harness's own `run/`: 0700, the
 org's user's, absent from every bubble's view, so wherever the exec plane fences an
-agent's shell, that shell does not reach it. Both sockets speak every op for the same agent
-and differ in one: a `tail`'s `cwd`. On the principal's socket it is wherever the principal
-stands; on the agent's own it must lie in the agent's folder, `shared/` or `system/` — what
-every exec plane already shows the agent — and any other place refuses the tail before the
-shell moves, on a paused agent's door as on a running one's. Naming a place shows the agent
-nothing more: a bubble's view is the same whoever is attached. A bare shell reaches `run/`
-as it reaches everything, and there the line is convention, like the rest of the exec plane;
-a gateway's sandbox reaches neither socket, and its shells stand in the sandbox's workspace
-whoever names a place.
+agent's shell, that shell does not reach it. A bare shell reaches `run/` as it reaches
+everything, and there the line is convention, like the rest of the exec plane; a gateway's
+sandbox reaches neither socket.
 
 **The door is also the attach seam.** An interface — the REPL, a one-turn CLI, whatever
 else — never holds a log handle: it speaks to its agent through the principal's socket
@@ -3222,21 +3211,19 @@ which serves five ops: `call` (above), `message` (the principal's half of the co
 running turn, §2), `permission_response` (a gate answered: the principal's line, read
 against the open cards by the same rule the mirror reads a surface's by), and `tail` (the agent's scoped
 view pushed from a cursor, model deltas riding the same wire — `onDelta` is a fan-out over
-the tailers; its `cwd` is where the client stands, and the session's shell starts there for
-as long as the connection lives — tried as the agent's uid before the tail opens, so a place
-the agent cannot stand in refuses the attach itself; its `recall` asks the reply to carry the
-last N messages of that session's room — both halves of every complex, read off the scoped
-view like anything else — which is how a surface that only ever holds the present opens
-knowing what was said through it; its `model` · `effort` · `provider` are what the session
-thinks with for as long as the connection lives — `liquen repl --model … --effort …
---provider …`, the CLI alike — checked as boot checks the roster, so a provider that cannot
-run the model at that effort refuses the attach, and the hang-up puts the roster's values
-back, the lifetime `cwd` has; the tune lives in main alone, laid back over the row each
-time a store write retunes the agent, and the store's settings stay what the daemon
-thinks with on its own). The tail also carries the turn's **edges**: `{status: "busy"}` when a turn
-begins, `{status: "idle", after}` when `decide` answers `ignore` — the one fact an attach
-client cannot compute, since only the deciding read runs under the lease. `after` is the
-last event that read saw, so a client that wrote id M knows its line was weighed once
+the tailers; its `recall` asks the reply to carry the last N messages of that session's
+room — both halves of every complex, read off the scoped view like anything else — which
+is how a surface that only ever holds the present opens knowing what was said through it;
+its `model` · `effort` · `provider` are what the session thinks with for as long as the
+connection lives — `liquen repl --model … --effort … --provider …`, the CLI alike —
+checked as boot checks the roster, so a provider that cannot run the model at that effort
+refuses the attach, and the hang-up puts the roster's values back; the tune lives in main
+alone, laid back over the row each time a store write retunes the agent, and the store's
+settings stay what the daemon thinks with on its own).
+The tail also carries the turn's **edges**: `{status: "busy"}` when a turn begins,
+`{status: "idle", after}` when `decide` answers `ignore` — the one fact an attach client
+cannot compute, since only the deciding read runs under the lease. `after` is the last
+event that read saw, so a client that wrote id M knows its line was weighed once
 `after >= M` (UUIDv7 order) — an address comparison, never a judgment. Edge-triggered and
 ephemeral like a delta: never stored, correctness never rides it. The door discloses the
 whole session; what to do with a gate, `<|SILENCE|>`, an error row, or an idle over an
@@ -3283,13 +3270,12 @@ the log until the org is started.
 
 **Watching is a tail that says nothing.** `liquen log tail` is the door's plainest client: it
 opens the session's tail with `observe` and sends no other verb — no line, no verdict, no
-cut, no `cwd`, no model — so it is no principal and nothing it does reaches the agent. An
-observer's tail carries what a watcher needs and a principal's surface folds away: the
-recall holds the thinking too, the reply the spend of the steps it recalled, and each
-model call's spend crosses as `{usage}` the moment the step it paid for has crossed that
-tail — metered before its step lands, held until then, so it stands under its step and
-never reaches a tail that does not hold the step. The painter draws it watching (every
-outcome a row, with the run's facts); `--json` is the same rows, one object a line, for
+cut, no model — so nothing it does reaches the agent. An observer's tail carries what a
+watcher needs and a principal's surface folds away: the recall holds the thinking too,
+the reply the spend of the steps it recalled, and each model call's spend crosses as
+`{usage}` the moment the step it paid for has crossed that tail — metered before its step
+lands, held until then, so it stands under its step and never reaches a tail that does not
+hold the step. The painter draws it watching (every outcome a row, with the run's facts); `--json` is the same rows, one object a line, for
 a program. A watcher never raises a daemon: a boot answers whatever the log owes, and
 watching must never be what set the agent working.
 
@@ -3939,10 +3925,8 @@ the boot says so on Linux, once per run.
   is told so and does not run; every opening of a bubble makes it again, for a main an
   interface raised and for a link that moved. It goes by path: a second name the same folder
   has, as a bind mount gives it, passes, and what is mounted under that name is shown.
-- **One view and one bubble per agent**, whoever is attached: the folder an interface
-  attached from adds nothing to it. The session's shell stands in that folder where the
-  view holds it, as the agent's own, `shared/`, `system/` or one of the org's mounts,
-  compared by real path, and in the agent's own otherwise.
+- **One view and one bubble per agent**, whoever is attached and from wherever: its shells
+  start in the agent's own folder, and reach the rest of the view by path.
 - **The org shows more by naming it** (`deployment.mounts`): each entry a path of this
   machine, read-only unless it ends in `:rw`. What it names is shown whole, a `.env` or a key
   in it too: a file that is there for the person and not for the agent surprises both, so a
@@ -4138,15 +4122,14 @@ what makes `liquen start` spawn the connector.
 the image, and the project marker itself: `findRoot` walks up from cwd to the nearest one,
 the way git finds `.git`, and everything else (`data/`, the connectors, the processors) is
 addressed from the root it names — the org lives where you run liquen and cwd selects it;
-`--dir <path>` is the one flag every entry point accepts, for an agent that stands in a
-directory its org does not contain (a repo, a task's workdir — `liquen cli` hands the door
-the cwd it attached from). `liquen init` lays it once, the catalog as a commented template;
-from then on humans and repos write it, and no command does. Whoever raises main APPLIES
-it to the store first, and main only reads the store: the supervisor at `liquen start`, an
-interface before it raises an ephemeral main (attach.ts), an embedder through the
-package's `start` (raise.ts); and `liquen reload` applies an edit to a running org. The
-apply is THREE-WAY (`applyFile`, org.ts). The store keeps a base, what the file said at
-its last apply (`config_base`), and each leaf the file states is weighed against it and
+`--dir <path>` is the one flag every entry point accepts, for whoever runs one from a
+directory the org does not contain (a repo, a task's workdir). `liquen init` lays it
+once, the catalog as a commented template; from then on humans and repos write it, and
+no command does. Whoever raises main APPLIES it to the store first, and main only reads
+the store: the supervisor at `liquen start`, an interface before it raises an ephemeral
+main (attach.ts), an embedder through the package's `start` (raise.ts); and
+`liquen reload` applies an edit to a running org. The apply is THREE-WAY (`applyFile`,
+org.ts). The store keeps a base, what the file said at its last apply (`config_base`), and each leaf the file states is weighed against it and
 against the store. A leaf the file states as the base had it is left alone, so a
 command's write survives; one the file moved and the store did not takes the file's
 value; one both moved apart is a conflict: the store's value stays, and the apply says

@@ -289,49 +289,23 @@ Deno.test("bash: the spill lands under the workspace wherever the shell stands",
   });
 });
 
-Deno.test("exec plane: stand() refuses a place the shell cannot stand in, and moves nothing", async () => {
+Deno.test("exec plane: every call starts in the workspace; a cd lasts its call", async () => {
   const dir = await Deno.makeTempDir();
   const plane = (await installExecGround(dir, "a1")).shell();
   try {
     const run = async (command: string) =>
       String(await plane.exec.bash.execute({ command }, live()));
-    const gone = await assertRejects(() => plane.stand(`${dir}/nowhere`), Error);
-    assertStringIncludes(gone.message, `${dir}/nowhere`);
-    assertStringIncludes(gone.message, "cannot stand there");
-    if (Deno.uid() !== 0) { // root enters anything: the closed door is only a door to others
-      await Deno.mkdir(`${dir}/closed`);
-      await Deno.chmod(`${dir}/closed`, 0o000);
-      const closed = await assertRejects(() => plane.stand(`${dir}/closed`), Error);
-      assertStringIncludes(closed.message, `${dir}/closed`);
-      await Deno.chmod(`${dir}/closed`, 0o700);
-    }
-    assertEquals(await run("pwd"), await Deno.realPath(wsOf(dir))); // still home
+    const home = await Deno.realPath(wsOf(dir));
+    assertEquals(await run("pwd"), home);
+    assertEquals(await run("mkdir proj && cd proj && pwd"), `${home}/proj`);
+    assertEquals(await run("pwd"), home);
   } finally {
     await plane.reap();
     await Deno.remove(dir, { recursive: true });
   }
 });
 
-Deno.test("exec plane: stand() moves where the next call starts; bare, it is the workspace", async () => {
-  const dir = await Deno.makeTempDir();
-  const plane = (await installExecGround(dir, "a1")).shell();
-  try {
-    const run = async (command: string) =>
-      String(await plane.exec.bash.execute({ command }, live()));
-    await Deno.mkdir(`${dir}/proj`);
-    await plane.stand(`${dir}/proj`);
-    assertEquals(await run("pwd"), await Deno.realPath(`${dir}/proj`));
-    await run("cd .."); // a cd lasts its call (STICKY_CWD off)
-    assertEquals(await run("pwd"), await Deno.realPath(`${dir}/proj`));
-    await plane.stand();
-    assertEquals(await run("pwd"), await Deno.realPath(wsOf(dir)));
-  } finally {
-    await plane.reap();
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("exec ground: two sessions' shells share the folder, never the place or the jobs", async () => {
+Deno.test("exec ground: two sessions' shells share the folder, never the jobs", async () => {
   const dir = await Deno.makeTempDir();
   const ground = await installExecGround(dir, "a1");
   const mind = ground.shell();
@@ -339,35 +313,13 @@ Deno.test("exec ground: two sessions' shells share the folder, never the place o
   try {
     const run = (shell: typeof mind) => async (command: string) =>
       String(await shell.exec.bash.execute({ command }, live()));
-    await Deno.mkdir(`${dir}/proj`);
-    await build.stand(`${dir}/proj`);
-    assertEquals(await run(build)("pwd"), await Deno.realPath(`${dir}/proj`));
-    assertEquals(await run(mind)("pwd"), await Deno.realPath(wsOf(dir))); // unmoved
-    await run(build)("sleep 30 &");
+    await run(build)("echo mine > note.md; sleep 30 &");
+    assertEquals(await run(mind)("cat note.md"), "mine");
     assert((await build.ambient()).some((l) => l.startsWith("background — 1 job")));
     assert(!(await mind.ambient()).some((l) => l.startsWith("background —")));
   } finally {
     await mind.reap();
     await build.reap();
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("bash: a cwd the shell cannot stand in is said once, and the next call is home", async () => {
-  const dir = await Deno.makeTempDir();
-  const shell = (await installExecGround(dir, "a1")).shell();
-  try {
-    const run = async (command: string) =>
-      String(await shell.exec.bash.execute({ command }, live()));
-    await Deno.mkdir(`${dir}/gone`);
-    await shell.stand(`${dir}/gone`);
-    await Deno.remove(`${dir}/gone`);
-    const err = await assertRejects(() => run("pwd"), Error);
-    assertStringIncludes(err.message, `${dir}/gone`);
-    assertStringIncludes(err.message, wsOf(dir));
-    assertEquals(await run("pwd"), await Deno.realPath(wsOf(dir)));
-  } finally {
-    await shell.reap();
     await Deno.remove(dir, { recursive: true });
   }
 });

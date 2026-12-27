@@ -8797,7 +8797,7 @@ or start, once its job is over.
 Open: the org's own command hands over to `deno task` in the org's folder, so what `liquen repl`
 and `liquen cli` name as their folder is the org's, wherever the person ran them. In a bubble the
 shell then stands in the agent's own folder; bare, in the org's. Whether an attach names a folder
-at all is to be decided.
+at all is to be decided. *Decided the same day: it names none (below).*
 
 Tests: a stand in each declared place, a link into a mount and one out of it, a place inside
 `data/` that is not the agent's, and the org's folder; a read-only mount stays so; one bubble for
@@ -8840,6 +8840,25 @@ elsewhere, named in `deployment.mounts`, is shown.
 
 The first start on this release adopts no bubble the release before left, since each one's identity
 changed: one with nothing running in it ends, and one with a job stays until the job is over.
+
+### A shell starts in the agent's own folder, on every plane (2026-12-27) — LANDED
+
+Decided with the user. A coding agent installed once makes a project of any folder it is started
+in; a liquen installation is itself the project, so running it from another folder takes `--dir`,
+and its sessions open in the agent's folder. There is no start folder in the protocol.
+
+What went: `cwd` from the door's `tail`, with the rule on which places the agent's own socket could
+name; `stand` from the door, the shell, the gateway and main; `Bubble.place`; and the recovery of a
+shell whose folder was gone, which nothing could put there any more. An older client's `cwd` is
+ignored.
+
+**What changes with no sandbox:** `liquen repl` and `liquen cli` used to start the agent's shell in
+the folder they ran from, or, through the org's own command, in the org's. It starts in the agent's
+now, and a relative path in a message is from there: another folder is named by its path.
+
+What is left of a moving cwd is the sticky one, off since 2026-10-09 (`STICKY_CWD`): the job's
+`.cwd` file, `ExecPlane.cwd` and the files port's `cwd` serve it alone. Turned on, it needs the
+recovery back.
 
 ### What is open (2026-10-20)
 

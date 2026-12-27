@@ -821,12 +821,11 @@ export async function start(
 
   // what a session thinks with, as an attachment asked (§9): the tail's `model` · `effort`
   // · `provider` hold while the connection lives, and the hang-up (`undefined`) puts the
-  // roster's back — the same lifetime the tail's `cwd` has. Checked the way boot checks
-  // the roster, so a provider that cannot run the model at that effort refuses the attach,
-  // never a turn. The runner's config and transport are read at every invocation, so the
-  // next turn thinks with the new ones; a turn already running finishes as it began. A
-  // tune is the attachment's alone: held here, never in the store, and laid back over the
-  // row each time the agent is retuned.
+  // roster's back. Checked the way boot checks the roster, so a provider that cannot run
+  // the model at that effort refuses the attach, never a turn. The runner's config and
+  // transport are read at every invocation, so the next turn thinks with the new ones; a
+  // turn already running finishes as it began. A tune is the attachment's alone: held here,
+  // never in the store, and laid back over the row each time the agent is retuned.
   const tunes = new Map<string, Tune>();
   const tune = async (agentId: string, sessionId: string, t: Tune | undefined) => {
     const key = sessionAddress(agentId, sessionId);
@@ -873,8 +872,6 @@ export async function start(
           const r = sessionId === a.config.sessionId ? a : (await runnerOf(agentId, sessionId))!;
           return answerCall(use, r.config, r.ports, signal);
         },
-        // where the principal stands is where the session's shell starts (§9)
-        stand: (session, path) => sandbox.forAgent(agentId).session(session).stand(path),
         tune: (session, settings) => tune(agentId, session, settings),
         spend: (turns) => log.spend({ agentId, turns }),
         storage,

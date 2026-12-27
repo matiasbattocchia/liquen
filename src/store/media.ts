@@ -401,9 +401,8 @@ export interface Files {
   resolve(ref: string): Promise<Attached>;
   /** A folder below the agent's own or the shared one, never either root itself, read
    *  whole within the caps. Named from the agent's folder, `shared/…` from the shared one,
-   *  or absolute: never from where the shell stands, which moves while a card waits, so
-   *  the folder a card shows is the one its call reads. Throws when it is elsewhere,
-   *  missing, or past a cap. */
+   *  or absolute: never from the shell's `cwd`, so the folder a card shows is the one its
+   *  call reads. Throws when it is elsewhere, missing, or past a cap. */
   folder(ref: string, most: { files: number; bytes: number }): Promise<Folder>;
   /** The same folder found and not read: where it lies, and which of `names` stand
    *  directly in it. Throws where `folder` would for where it is. */

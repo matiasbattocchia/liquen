@@ -30,15 +30,6 @@
  * as this agent's principal, and `sender` is how they sign that speech — a display name,
  * inside an envelope the door already pinned to this agent's mind.
  *
- * WHERE A SESSION STANDS IS THE PRINCIPAL'S. Both sockets speak every op for the same
- * agent, and differ in one: a `tail`'s `cwd`. On the principal's socket it is wherever the
- * principal stands; on the agent's own it must lie in the agent's folder, `shared/` or
- * `system/`, which every exec plane already shows the agent, and any other place refuses
- * the tail before the shell moves. Naming a place shows the agent nothing more: in a bubble
- * the shell stands there only where its view holds it (exec/bubble.ts). A bare shell reaches
- * `run/` as it reaches everything, and there the rule is convention, like the rest of the
- * exec plane.
- *
  * The wire, newline-JSON, requests answered in order per connection. Every verb takes an
  * optional `session` — the bare name of the session it speaks to (§4); absent, the mind.
  * Naming one is what births it:
@@ -70,7 +61,7 @@
  *                                                          what `liquen-sign` asks a
  *                                                          signature of. No session: it
  *                                                          writes nothing to the log
- *   tail          {op, from?, session?, cwd?, recall?,
+ *   tail          {op, from?, session?, recall?,
  *                  model?, effort?, provider?,
  *                  observe?}                     → {ok, recalled?, spend?} — then the
  *                                                  connection also PUSHES: {event} per row
@@ -103,7 +94,6 @@
  * needs no bookkeeping a dead client could fail to update.
  */
 
-import { posix } from "node:path";
 import { accepting } from "./accept.ts";
 import { agentUser, own } from "./exec/user.ts";
 import { EFFORTS } from "./config.ts";
@@ -149,11 +139,6 @@ export interface DoorAgent {
    *  reads the rooms, a search answers — and REFUSES an order: a message, a call, a
    *  verdict, a control. Nobody would take it, and a row nobody takes reads as ignored. */
   paused?: boolean;
-  /** Where a SESSION's shell starts (§9): the tail's `cwd` while its connection lives,
-   *  the workspace (`undefined`) once it hangs up. Rejects a place the agent cannot stand
-   *  in, and the tail is refused with it. Only the principal's socket hands it a place
-   *  outside the agent's folder, `shared/` and `system/`. */
-  stand?(sessionId: string, path: string | undefined): Promise<void>;
   /** What a SESSION thinks with (§9): the tail's `model` · `effort` · `provider` while its
    *  connection lives, the roster's (`undefined`) once it hangs up. Rejects a provider
    *  that cannot run the model at that effort, and the tail is refused with it. */
@@ -314,21 +299,13 @@ export async function installDoors(dir: string, agents: DoorAgent[] = []): Promi
     // the agent's alone: connecting takes write permission on the socket, so its owner
     // is the agent's uid and no peer holds a bit on it
     await own(mine.path, agentUser(agent.agentId));
-    // what the agent's own socket may stand a shell in: what every exec plane shows it
-    const view = [home, `${dir}/shared`, `${dir}/system`];
     const cast = new Set<Tailer>();
     casts.set(agent.agentId, cast);
     const door: Door = { agent, sockets: [mine, principal], conns: new Set(), serving: [] };
     door.serving = door.sockets.map(({ listener }) =>
       accepting(listener, (conn) => {
         door.conns.add(conn);
-        serve(
-          conn,
-          door.agent,
-          cast,
-          (session) => running.has(`${agent.agentId}/${session}`),
-          listener === mine.listener ? view : undefined,
-        )
+        serve(conn, door.agent, cast, (session) => running.has(`${agent.agentId}/${session}`))
           .catch((err) => console.error(`[door] ${agent.agentId}:`, err))
           .finally(() => {
             door.conns.delete(conn);
@@ -390,15 +367,12 @@ export async function installDoors(dir: string, agents: DoorAgent[] = []): Promi
 /** One connection: newline-JSON requests, answered in order; after a `tail`, pushed
  *  {event}/{delta} lines share the wire (every write rides one chain, so lines never
  *  interleave). A framing error is fatal to the connection; a request error is an
- *  `{ok: false}` reply and the loop continues. `view` is where a connection on the
- *  agent's own socket may stand a session's shell; the principal's has none and stands it
- *  anywhere. */
+ *  `{ok: false}` reply and the loop continues. */
 async function serve(
   conn: Deno.Conn,
   agent: DoorAgent,
   cast: Set<Tailer>,
   busy: (session: string) => boolean,
-  view?: string[],
 ) {
   // one run, one synthetic turn (§2): a key no session ever held, so no step of the mind
   // claims the run's calls — and render welds use to answer under it, like any turn's
@@ -423,19 +397,7 @@ async function serve(
 
   let untail: (() => void) | undefined;
   let tailer: Tailer | undefined;
-  const stood = new Set<string>(); // the sessions this client placed: the hang-up takes them home
-  const stand = async (session: string, path: string) => {
-    const place = view ? posix.normalize(path) : path;
-    if (view && !view.some((root) => place === root || place.startsWith(`${root}/`))) {
-      throw new Error(
-        `${path}: the agent's own door stands a shell only in its folder, shared/ or ` +
-          "system/ — a place beyond them is its principal's to give",
-      );
-    }
-    await agent.stand?.(session, place);
-    stood.add(session);
-  };
-  const tuned = new Set<string>(); // …and the ones it set a model on: the hang-up restores them
+  const tuned = new Set<string>(); // the sessions it set a model on: the hang-up restores them
   const tune = async (session: string, settings: Tune) => {
     await agent.tune?.(session, settings);
     tuned.add(session);
@@ -485,7 +447,7 @@ async function serve(
       buffered = buffered.slice(nl + 1);
       if (!line.trim()) continue;
       try {
-        await write(await handle(JSON.parse(line), agent, turnId, tail, stand, tune));
+        await write(await handle(JSON.parse(line), agent, turnId, tail, tune));
       } catch (err) {
         await write({ ok: false, error: err instanceof Error ? err.message : String(err) });
       }
@@ -493,7 +455,6 @@ async function serve(
   } finally {
     untail?.();
     if (tailer) cast.delete(tailer);
-    for (const session of stood) await agent.stand?.(session, undefined);
     for (const session of tuned) await agent.tune?.(session, undefined);
   }
 }
@@ -506,7 +467,6 @@ async function handle(
   agent: DoorAgent,
   turnId: string,
   tail: (session: string, from?: string, observe?: boolean) => Promise<void>,
-  stand: (session: string, path: string) => Promise<void>,
   tune: (session: string, settings: Tune) => Promise<void>,
 ): Promise<Record<string, unknown>> {
   // an operation with a secret the agent never holds, for the agent the socket names: it
@@ -652,16 +612,9 @@ async function handle(
     return { ok: true, mime, data: encodeBase64(bytes) };
   }
   if (req.op === "tail") {
-    // where the client stands is where the session's shell starts (§9) — tried before the
-    // tail opens, so a refused place leaves nothing attached and the client can say so
-    if (req.cwd !== undefined) {
-      if (typeof req.cwd !== "string" || !req.cwd.startsWith("/")) {
-        throw new Error("tail cwd must be an absolute path");
-      }
-      await stand(session, req.cwd);
-    }
-    // what the session thinks with, likewise tried before the tail opens: a provider that
-    // cannot run the model at that effort refuses the attach, never a turn
+    // what the session thinks with (§9), tried before the tail opens: a provider that cannot
+    // run the model at that effort refuses the attach, never a turn, and nothing is left
+    // attached
     const settings = tuneOf(req);
     if (settings) await tune(session, settings);
     // read the past before opening on the present, so the two never name the same row

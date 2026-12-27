@@ -34,8 +34,8 @@
  *   <root>/system/**  ·  <root>/shared/**  ·  <root>/agents/<agentId>/**
  * A doc's `name` is its path relative to the scope dir, minus `.md` (so `instructions`, or a
  * foldered `skills/deploy`); its handle is the file's absolute path, the argument `aread`
- * takes wherever the shell stands — an attach puts it in the caller's directory, and a path
- * counted from anywhere else sends the model looking. The columns are the file's header,
+ * takes wherever a command has gone: a path counted from anywhere else sends the model
+ * looking. The columns are the file's header,
  * read by `readHeader` and projected by `columnsOf`. Reads are fresh from disk
  * (multi-process, like the log). On the table (`doctable.ts` on SQLite, `pg/docs.ts` on
  * Postgres) this same port is SELECTs over `docs`, the columns projected from the row's

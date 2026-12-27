@@ -67,9 +67,8 @@ const hasBwrap = (() => {
   }
 })();
 
-/** Where the agent's shell stands for `liquen cli` run from a folder outside the org and
- *  outside every folder the agent has: there, or in the agent's own when it is in a bubble. */
-const standing = (sandbox: null | "bwrap") => async () => {
+/** `liquen cli` run from a folder outside the org: the agent's shell starts in the agent's. */
+const starting = (sandbox: null | "bwrap") => async () => {
   const root = await Deno.realPath(await Deno.makeTempDir());
   const here = await Deno.realPath(await Deno.makeTempDir({ prefix: "mu-here-" }));
   await Deno.writeTextFile(
@@ -102,10 +101,7 @@ const standing = (sandbox: null | "bwrap") => async () => {
     }).output();
     assertEquals(out.code, 0, new TextDecoder().decode(out.stderr));
     const [result] = await main.log.read({ types: ["tool_result"] }) as ToolResultEvent[];
-    assertEquals(
-      String(result.parts[0].data.output).trim(),
-      sandbox ? `${root}/data/agents/ana` : here,
-    );
+    assertEquals(String(result.parts[0].data.output).trim(), `${root}/data/agents/ana`);
   } finally {
     await main.stop();
     await Deno.remove(root, { recursive: true });
@@ -114,16 +110,16 @@ const standing = (sandbox: null | "bwrap") => async () => {
 };
 
 Deno.test({
-  name: "liquen cli: the agent's shell stands in the folder its principal attached from",
+  name: "liquen cli: the agent's shell starts in the agent's folder, wherever its principal is",
   sanitizeResources: false,
   sanitizeOps: false,
-  fn: standing(null),
+  fn: starting(null),
 });
 
 Deno.test({
-  name: "liquen cli: …and in its own folder when it is in a bubble that does not show that one",
+  name: "liquen cli: …in a bubble too",
   ignore: !hasBwrap,
   sanitizeResources: false,
   sanitizeOps: false,
-  fn: standing("bwrap"),
+  fn: starting("bwrap"),
 });

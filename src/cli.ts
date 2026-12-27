@@ -25,7 +25,7 @@
  * `/cancel` to cut a running turn. Steering is said and the CLI exits on the door's reply.
  */
 
-import { attach, resolveAgent, STANDS, steering, tuneFlags, type Wire, wire } from "./attach.ts";
+import { attach, resolveAgent, steering, tuneFlags, type Wire, wire, WORKS } from "./attach.ts";
 import { shortId } from "./render.ts";
 import { MIND, sessionAddress } from "./session.ts";
 import { painter } from "./paint.ts";
@@ -45,7 +45,7 @@ export const USAGE =
   with --fail-on-tool-error, when a call the session made after the instruction failed
   (a refusal or a cancel is not a failure).
 
-  ${STANDS}`;
+  ${WORKS}`;
 
 /** `/y` · `/n` · `/cancel`, said through the door as the REPL says them: the door reads a
  *  verdict against the cards still open in the session, and the answer is the exit code —
@@ -178,9 +178,9 @@ async function instruct(): Promise<void> {
     }
   });
 
-  // live: the transcript starts at our instruction. The agent's shell stands where its
-  // principal does — a place it cannot stand in is the failure, before anything is sent.
-  const t = await w.request({ op: "tail", session, cwd: Deno.cwd(), ...a.tune });
+  // live: the transcript starts at our instruction. Settings the agent cannot run with are
+  // the failure, before anything is sent.
+  const t = await w.request({ op: "tail", session, ...a.tune });
   if (!t.ok) {
     console.error(String(t.error));
     leaving = true;

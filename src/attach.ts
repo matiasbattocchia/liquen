@@ -37,16 +37,13 @@ export interface Attached {
   paused: boolean; // no session runs (mind: false, §4): the door reads, it takes no orders
 }
 
-/** What attaching shows the agent of this machine, as each surface's help says it (§9). */
-export const STANDS =
-  `The agent's shell starts in the folder you run this in and sees it whole, a .env and keys
-  in it included: the org's own .env, in the org's folder. An agent also reads messages from
-  outside, so run this from a folder you would share with it, and name the org with --dir.
-  In a bubble (deployment.sandbox "bwrap") it sees its own folder, shared/, system/ and what
-  deployment.mounts names, wherever you run this, and starts in its own when yours is none
-  of them.`;
+/** Where the agent works, as each surface's help says it (§9). */
+export const WORKS =
+  `The agent's shell starts in the agent's own folder, wherever you run this; --dir names the
+  org. Any other folder you name by its path: with no sandbox the agent reaches what you do,
+  in a bubble (deployment.sandbox "bwrap") what deployment.mounts names.`;
 
-/** `--model <name>` · `--effort <level>` · `--provider <name>`: a session choice, like the
+/** `--model <name>` · `--effort <level>` ·`--provider <name>`: a session choice, like the
  *  session itself, so flags and never config. Spliced OUT of `args`, so a surface's own
  *  parsing sees only its own words; a level or a provider the harness has no word for
  *  fails here, before anything attaches — the daemon judges the model's name against the

@@ -6,11 +6,11 @@
  *
  * An ATTACH client like the REPL and the CLI (§9), and the door's plainest one: it opens
  * the session's tail as an observer and publishes nothing — no line, no verdict, no cut,
- * no place to stand, no model to think with — so it is no principal, and nothing it does
- * reaches the agent. What it shows is what the door discloses: the room's recent history
- * first, the calls with their outcomes and the run's facts, the thinking, each model
- * call's spend under the step it paid for, the checkpoints, the errors; then, with
- * `--follow`, the same as it happens. Without `--follow` it prints the history and exits.
+ * no model to think with — so nothing it does reaches the agent. What it shows is what the
+ * door discloses: the room's recent history first, the calls with their outcomes and the
+ * run's facts, the thinking, each model call's spend under the step it paid for, the
+ * checkpoints, the errors; then, with `--follow`, the same as it happens. Without
+ * `--follow` it prints the history and exits.
  *
  * It never raises a daemon: a daemon's boot answers whatever the log owes, and watching
  * must not be what set the agent working. With nothing running there is nothing to watch,

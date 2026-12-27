@@ -32,10 +32,8 @@
  * the system and the tools as much as the mounts, may hold it or lie in it: an org where one
  * does neither starts nor opens a bubble (`outsideOrg`).
  *
- * That is one view and one bubble per agent, whoever is attached to it: the folder an
- * interface attached from adds nothing to it. A session stands in that folder where the view
- * declares it, as the agent's own, shared/, system/ or one of the mounts, and in the agent's
- * own otherwise (`place`).
+ * That is one view and one bubble per agent, whoever is attached to it and from wherever: its
+ * shells start in the agent's own folder, and reach the rest of the view by path.
  *
  * A mount that lies in the user's home, unless it is a PATH folder, is laid a second time at
  * the same place in the agent's folder, the HOME of its shells, where a CLI looks for the
@@ -75,9 +73,6 @@ import { denoDir } from "./bash.ts";
 export interface Bubble {
   /** The argv a spawn runs under to be inside the bubble, standing at `cwd`. */
   enter(cwd: string): Promise<string[]>;
-  /** Where a session attached from the folder at `path` stands: that folder as the view shows
-   *  it, found by its real path, or the agent's own when the view does not declare it. */
-  place(path: string): string;
   /** The PATH this process inherited, without the folders the view leaves out. */
   path(): string;
   /** Let go of the bubble, and of those left for another view: with `"end"` they end, and
@@ -707,7 +702,6 @@ export async function openBubble(
     { path: `${dir}/shared`, mode: "rw" },
     { path: `${dir}/system`, mode: "ro" },
   ];
-  const declared = [...named, ...parts];
   const cache = await denoDir();
   await Deno.mkdir(records, { recursive: true });
   // a network of its own where pasta can give it one, else this machine's
@@ -887,19 +881,11 @@ export async function openBubble(
   const nsenter = onPath("nsenter") ?? "nsenter";
   return {
     path() {
-      const shown = [...SYSTEM, ...toolPaths(cache), ...declared.map((d) => d.path)];
+      const shown = [...SYSTEM, ...toolPaths(cache), ...[...named, ...parts].map((d) => d.path)];
       // an entry that is no absolute path names a place from where the shell stands
       return pathEntries()
         .filter((d) => !d.startsWith("/") || shown.some((path) => under(clean(d), path)))
         .join(":");
-    },
-    place(path) {
-      const at = real(path);
-      for (const { path: folder } of declared) {
-        const from = real(folder);
-        if (under(at, from)) return `${folder}${at.slice(from.length)}`;
-      }
-      return home;
     },
     async enter(cwd) {
       const { target, network } = await hold();

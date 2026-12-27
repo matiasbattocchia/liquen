@@ -34,7 +34,7 @@
  */
 
 import meta from "../deno.json" with { type: "json" };
-import { attach, resolveAgent, STANDS, steering, tuneFlags, wire } from "./attach.ts";
+import { attach, resolveAgent, steering, tuneFlags, wire, WORKS } from "./attach.ts";
 import { createScreen } from "./line.ts";
 import { orgFlag } from "./config.ts";
 import { MIND, sessionAddress } from "./session.ts";
@@ -47,7 +47,7 @@ import { helpFlag } from "./connect/help.ts";
 export const USAGE = "usage: liquen repl [--dir <org>] [agent] [--session <name>] " +
   `[--model <name>] [--effort <level>] [--provider <name>]
 
-  ${STANDS}`;
+  ${WORKS}`;
 
 /** How much of the room the REPL opens on: the last N messages, read off the log the door
  *  already keeps. They are the screen's first paint and the up arrow's reach both — one
@@ -172,9 +172,8 @@ async function converse(): Promise<void> {
   });
 
   // live: the tail opens on the present, and carries the room's last messages back with
-  // it. The agent's shell stands where its principal does — a place it cannot stand in
-  // ends the REPL before a word is typed.
-  const t = await w.request({ op: "tail", session, cwd: Deno.cwd(), recall: RECALL, ...a.tune });
+  // it. Settings the agent cannot run with end the REPL before a word is typed.
+  const t = await w.request({ op: "tail", session, recall: RECALL, ...a.tune });
   if (!t.ok) {
     write(`${RED}${t.error}${RESET}\n`);
     leaving = true;

@@ -12,7 +12,6 @@ import {
   shownFolder,
 } from "./bubble.ts";
 import { installDoors } from "../door.ts";
-import { wire } from "../attach.ts";
 import { principalDoor } from "../run.ts";
 import { openLog } from "../store/log.ts";
 import { fileStorage } from "../store/storage.ts";
@@ -485,7 +484,13 @@ Deno.test({
           assertEquals(await run(words), "two new later");
           // and one that leads to the org since is refused when a bubble opens again
           await lead(org);
+          const records = `${dir}/log/bubbles/a1`;
+          const [record] = [...Deno.readDirSync(records)].filter((e) => e.name.endsWith(".json"));
+          const { init } = JSON.parse(Deno.readTextFileSync(`${records}/${record.name}`));
           await endBubbles(dir);
+          while (await Deno.stat(`/proc/${init}`).then(() => true, () => false)) {
+            await new Promise((r) => setTimeout(r, 10));
+          }
           assertStringIncludes(
             await run("echo ran").catch((err: Error) => err.message),
             `a bubble shows ${at}/link, which holds the org's folder`,
@@ -986,7 +991,7 @@ Deno.test({
 
 Deno.test({
   name:
-    "bubble: one for every place a session stands in, where the view declares it and by its real path",
+    "bubble: what is declared is reached by path from the agent's own folder, in one bubble, and nothing else is there",
   ignore: !hasBwrap,
   fn: async () => {
     const at = await Deno.realPath(await Deno.makeTempDir({ prefix: "mu-places-" }));
@@ -994,50 +999,31 @@ Deno.test({
       await Deno.mkdir(`${at}/${d}`, { recursive: true });
     }
     await Deno.writeTextFile(`${at}/apart/note.md`, "nobody declared it");
-    await Deno.symlink(`${at}/repo`, `${at}/to-repo`);
+    await Deno.writeTextFile(`${at}/linked/note.md`, "declared by its link");
     await Deno.symlink(`${at}/apart`, `${at}/repo/to-apart`);
     await Deno.symlink(`${at}/linked`, `${at}/entry`);
     try {
-      await withBubble(async ({ run, org, dir, shell }) => {
+      await withBubble(async ({ run, org, dir }) => {
         const home = `${dir}/agents/a1`;
         for (const d of [`${home}/work`, `${dir}/shared/plans`, `${dir}/agents/a2`]) {
           await Deno.mkdir(d, { recursive: true });
         }
         // one bubble throughout, by its own namespace
         const bubble = await run("readlink /proc/self/ns/mnt");
-        const stands = async (path: string) => {
-          await shell.stand(path);
-          assertEquals(shell.cwd(), await run("pwd"));
-          assertEquals(await run("readlink /proc/self/ns/mnt"), bubble);
-          return shell.cwd();
-        };
-        // each declared place, the shell writing where the view lets it
+        assertEquals(await run("pwd"), home);
+        // each declared place, written where the view lets it
         for (const path of [`${home}/work`, `${dir}/shared/plans`, `${at}/repo/src`]) {
-          assertEquals(await stands(path), path);
-          assertEquals(await run("touch x && echo ok"), "ok");
+          assertEquals(await run(`cd ${path} && touch x && pwd`), path);
         }
         for (const path of [`${dir}/system`, `${at}/tools`]) {
-          assertEquals(await stands(path), path);
-          assertEquals(await run("touch x 2>/dev/null || echo refused"), "refused");
+          assertEquals(await run(`cd ${path} && touch x 2>/dev/null || pwd`), path);
         }
-        // a link is what it leads to, and a mount that is one has the entry's path
-        assertEquals(await stands(`${at}/to-repo/src`), `${at}/repo/src`);
-        assertEquals(await stands(`${at}/linked`), `${at}/entry`);
-        // anywhere else the shell is at home, and the place as absent as ever
-        for (
-          const path of [
-            `${at}/apart`,
-            `${at}/repo/to-apart`,
-            at,
-            org,
-            dir,
-            `${dir}/log`,
-            `${dir}/agents/a2`,
-            "/",
-          ]
-        ) assertEquals(await stands(path), home, path);
+        // a mount that is a link has the entry's path, and its own is not there
+        assertEquals(await run(`cat ${at}/entry/note.md`), "declared by its link");
         const absent = [
+          `${at}/linked`,
           `${at}/apart`,
+          `${at}/repo/to-apart`,
           `${org}/config.yaml`,
           `${org}/.env`,
           `${dir}/log`,
@@ -1046,6 +1032,7 @@ Deno.test({
         for (const path of absent) {
           assertEquals(await run(`test -e ${path} || echo absent`), "absent", path);
         }
+        assertEquals(await run("pwd; readlink /proc/self/ns/mnt"), `${home}\n${bubble}`);
       }, { mounts: [`${at}/tools`, `${at}/repo:rw`, `${at}/entry`] });
     } finally {
       await Deno.remove(at, { recursive: true });
@@ -1054,55 +1041,25 @@ Deno.test({
 });
 
 Deno.test({
-  name:
-    "bubble: a tail from inside naming a place beyond the agent's folders is refused, and one of its principal's shows the agent nothing more",
+  name: "bubble: the principal's door is nowhere in it",
   ignore: !hasBwrap,
   sanitizeResources: false,
   sanitizeOps: false,
   fn: () =>
-    withBubble(async ({ run, dir, shell }) => {
-      const home = `${dir}/agents/a1`;
-      const repo = await Deno.realPath(await Deno.makeTempDir({ prefix: "mu-repo-" }));
-      await Deno.writeTextFile(`${repo}/README.md`, "the principal's repo");
+    withBubble(async ({ run, dir }) => {
       const log = await openLog(`${dir}/log`);
       const doors = await installDoors(dir, [{
         agentId: "a1",
         sessionId: "mind",
         port: () => Promise.resolve(log),
-        stand: (_session, path) => shell.stand(path),
       }]);
       try {
-        // the principal's door is nowhere in the view
+        assert((await Deno.stat(principalDoor(dir, "a1"))).isSocket);
         assertEquals(await run(`test -e ${dir}/run || echo absent`), "absent");
-        // a tail sent from inside, on the agent's own door, naming the repo
-        await Deno.writeTextFile(
-          `${home}/ask.js`,
-          `const c = await Deno.connect({ transport: "unix", path: Deno.args[0] });\n` +
-            `await c.write(new TextEncoder().encode(JSON.stringify({ op: "tail", cwd: Deno.args[1] }) + "\\n"));\n` +
-            `const b = new Uint8Array(4096);\n` +
-            `console.log(new TextDecoder().decode(b.subarray(0, (await c.read(b)) ?? 0)).trim());\n`,
-        );
-        const said = JSON.parse(
-          await run(`'${Deno.execPath()}' run -A --no-config ask.js "$HOME/door.sock" ${repo}`),
-        );
-        assertEquals(said.ok, false);
-        assertStringIncludes(said.error, "principal's to give");
-        assertEquals(shell.cwd(), home);
-        assertEquals(await run("pwd"), home);
-        assertEquals(await run(`test -e ${repo} || echo absent`), "absent");
-        // the same place, named on the principal's door, attaches and leaves the view as it is
-        const conn = await Deno.connect({ transport: "unix", path: principalDoor(dir, "a1") });
-        const w = wire(conn, { event: () => {}, delta: () => {} });
-        assertEquals((await w.request({ op: "tail", cwd: repo })).ok, true);
-        assertEquals(await run("pwd"), home);
-        assertEquals(await run(`test -e ${repo} || echo absent`), "absent");
-        conn.close();
-        await w.hangup;
+        assertEquals(await run(`test -S ~/door.sock && echo its own`), "its own");
       } finally {
         await doors.close();
         await log.close();
-        await shell.reap();
-        await Deno.remove(repo, { recursive: true });
       }
     }),
 });
@@ -1173,16 +1130,4 @@ Deno.test({
       await Deno.remove(tmp, { recursive: true });
     }
   },
-});
-
-Deno.test({
-  name: "bubble: a declared place that is not there is refused at the stand",
-  ignore: !hasBwrap,
-  fn: () =>
-    withBubble(async ({ run, shell, dir }) => {
-      const gone = `${dir}/shared/gone`;
-      await assertRejects(() => shell.stand(gone), Error, "cannot stand there");
-      // the shell never moved
-      assertEquals(await run("pwd"), String(await run("echo $HOME")));
-    }),
 });

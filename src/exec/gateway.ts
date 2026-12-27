@@ -281,8 +281,6 @@ export function lease(gateway: Gateway, minutes: number, now = Date.now): Lease 
 const UP = "/tmp/.liquen-up";
 /** The line a script opens with when it found no `UP`. */
 const FRESH = "__MU_FRESH__";
-/** The exit code the script answers when the shell cannot stand where it was. */
-const LOST = 97;
 /** How often a remote shell looks at its jobs: one round trip for all of them, and the
  *  request that keeps the container awake at the gateway while one runs. */
 export const REMOTE_PROBE_MS = 5_000;
@@ -428,8 +426,8 @@ function remoteHost(gateway: Gateway, out: string, lease?: Lease): JobHost {
 }
 
 /** One session's shell in a remote sandbox: the same contract as the local one — the bash
- *  tool, its jobs, its ambient lines, `stand`, `reap` and `leave` — carried by the scripts
- *  it sends. */
+ *  tool, its jobs, its ambient lines, `reap` and `leave` — carried by the scripts it
+ *  sends. */
 export function remoteShell(
   gateway: Gateway,
   opts: RemoteShellOptions,
@@ -478,7 +476,7 @@ export function remoteShell(
       const script = [
         `[ -f ${UP} ] || echo ${FRESH}; touch ${UP}`,
         `mkdir -p ${q(out)}; ${sweep(out)}`,
-        `cd ${q(state.cwd)} 2>/dev/null || exit ${LOST}`,
+        `cd ${q(state.cwd)} || exit`,
         `setsid env -i ${env} ${JOB_ENV}=${q(id)} bash -c ${q(JOB_SHELL)} liquen-job ` +
         `${q(f.base)} ${q(jobCommand(call.command, f))} < /dev/null > /dev/null 2>&1 &`,
         // the job's shell records its group as it starts
@@ -516,11 +514,6 @@ export function remoteShell(
       if (said.startsWith(`${FRESH}\n`)) {
         said = said.slice(FRESH.length + 1);
         if (warm) lease!.restarted();
-      }
-      if (end.code === LOST && !said.includes("@@ answer")) {
-        const lost = state.cwd;
-        state.cwd = opts.workspace;
-        throw new Error(`${lost}: cannot stand there — the next call starts in ${opts.workspace}`);
       }
       const answer = said.slice(said.indexOf("@@ answer\n") + "@@ answer\n".length).split("\n");
       const pgid = Number(answer.find((l) => l.startsWith("pgid "))?.slice(5));
@@ -598,17 +591,6 @@ export function remoteShell(
       }
       const members = [...said.matchAll(/^member (.*)$/gm)].map((m) => m[1]).join("\n");
       return [...lines, ...jobLines(jobs, parseMembers(members, pgids))];
-    },
-    async stand(path?: string) {
-      if (path === undefined) {
-        state.cwd = opts.workspace;
-        return;
-      }
-      const end = await gateway.exec(`cd ${quote(path)}`);
-      if (end.code !== 0) {
-        throw new Error(`${path}: the agent cannot stand there (${end.stderr.trim()})`);
-      }
-      state.cwd = path;
     },
     reap: () => jobs.reap(),
     leave: () => jobs.leave(),

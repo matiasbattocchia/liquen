@@ -12,27 +12,30 @@ import { openCA } from "./proxy/ca.ts";
 import { signerAt } from "./exec/bash.ts";
 import { findPasta } from "./exec/bubble.ts";
 
-Deno.test("a session's shell is its own and kept: where one stands, its sibling does not", async () => {
+Deno.test("a session's shell is its own and kept, and starts in the agent's folder", async () => {
   const dir = await Deno.makeTempDir();
   const sandbox = await openLocalSandbox(dir, {
     store: storeAt({ engine: "sqlite", dir, docs: "filesystem" }),
     agents: ["a1"],
   });
   try {
-    await Deno.mkdir(`${dir}/proj`);
     const mind = sandbox.forAgent("a1").session("mind");
     const build = sandbox.forAgent("a1").session("build");
-    await build.stand(`${dir}/proj`);
-    assertEquals((await build.ambient())[0], `cwd: ${dir}/proj`);
-    assertEquals((await mind.ambient())[0], `cwd: ${dir}/agents/a1`);
-    // the same session again is the same shell: the place it took stands
-    assertEquals((await sandbox.forAgent("a1").session("build").ambient())[0], `cwd: ${dir}/proj`);
-    assertEquals(build.home, `${dir}/agents/a1`);
+    const live = new AbortController().signal;
+    await build.exec.bash.execute({ command: "sleep 30 &" }, live);
+    const jobs = async (s: typeof mind) =>
+      (await s.ambient()).filter((l) => l.startsWith("background — 1 job")).length;
+    // the same session again is the same shell, its job with it; the sibling has none
+    assertEquals(await jobs(sandbox.forAgent("a1").session("build")), 1);
+    assertEquals(await jobs(mind), 0);
+    for (const s of [mind, build]) {
+      assertEquals((await s.ambient())[0], `cwd: ${dir}/agents/a1`);
+      assertEquals(s.home, `${dir}/agents/a1`);
+    }
     // the files port is the ground's: the agent's folder rides, the substrate is refused;
-    // a relative reference is from where the session's own shell stands
+    // a relative reference is from the agent's folder
     await Deno.writeTextFile(`${dir}/agents/a1/note.md`, "mine");
     assertEquals((await mind.files.resolve("note.md")).named, "note.md");
-    assertEquals((await build.files.resolve("../agents/a1/note.md")).named, "note.md");
     await Deno.writeTextFile(`${dir}/log/log.db`, "x");
     await assertRejects(() => build.files.resolve(`${dir}/log/log.db`), Error, "outside");
     assertThrows(() => sandbox.forAgent("nobody"), Error, "no ground prepared");
