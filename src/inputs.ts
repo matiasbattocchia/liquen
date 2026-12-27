@@ -5,8 +5,8 @@
  * contents stay where they live — the docs store, the org's folder.
  *
  * An input's name is what a person would look for: a doc by its scope and name
- * (`shared/instructions/sonar`), a tool by its name (`tool/bash`), a program file by its
- * path under the folder that put it on PATH (`bin/sonar-cli/api.ts`), the agent's settings
+ * (`shared/instructions/crm`), a tool by its name (`tool/bash`), a program file by its
+ * path under the folder that put it on PATH (`bin/crm-cli/api.ts`), the agent's settings
  * as `config`, the package as `liquen` (whose value is its version, not a hash).
  *
  * A step stamps the set on its first row (`extra.inputs`) only when it differs from the

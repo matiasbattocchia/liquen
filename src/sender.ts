@@ -53,7 +53,7 @@ export function senderFacts(e: Event): Record<string, unknown> {
   return out;
 }
 
-/** A crossing's text with the name its tag wears (`` `[Matias via sonar]` ``) replaced by
+/** A crossing's text with the name its tag wears (`` `[Ana via crm]` ``) replaced by
  *  the one a surface knows the person by — unchanged when the tag is not the one said. */
 export function retag(text: string, tagged: string, name: string): string {
   const open = `\`[${tagged} `;

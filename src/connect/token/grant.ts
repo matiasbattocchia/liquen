@@ -68,7 +68,7 @@ export function parseTokenArgs(argv: string[]): TokenArgs {
  *  outside the declaration. Returns the args it was given. */
 export function checkTokenArgs(args: TokenArgs): TokenArgs {
   const { name, env, hosts, paths, probe } = args;
-  if (!name) throw new Error("a name is required — what the token is for: `crm`, `sonar`");
+  if (!name) throw new Error("a name is required — what the token is for: `crm`, `billing`");
   if (!NAME.test(name)) {
     throw new Error(`the name is lowercase letters, digits, dashes — got "${name}"`);
   }

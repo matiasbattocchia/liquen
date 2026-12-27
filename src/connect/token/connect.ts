@@ -43,7 +43,7 @@ const USAGE = `usage: liquen connect token <name> --env <VAR> --hosts <h1,h2,…
   spends the real token, which never enters user space. The token is pasted at a prompt,
   or piped (one line) for a secret manager. Picked up at the next \`liquen start\`.
 
-  <name>          what the token is for (\`crm\`, \`sonar\`): the vault key is token:<name>
+  <name>          what the token is for (\`crm\`, \`billing\`): the vault key is token:<name>
   --env <VAR>     the environment variable the agent reads the handle from
   --hosts <list>  the only authorities the token is spent toward — exact hostnames or
                   *.suffix wildcards, comma-separated; a :port binds that port alone
