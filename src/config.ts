@@ -451,7 +451,9 @@ const DEPLOYMENT: Entry[] = [
       '":rw". What is named here is shown whole, a .env and keys in it included, to every ' +
       "agent, also while it reads messages from outside: name one tool's folder rather than " +
       "all of ~/.config, which holds every login kept there, and keep a secret you do not " +
-      "want to share out of it. No entry may hold the org's folder or lie in it",
+      "want to share out of it. Of two entries, one inside the other, the inner one says how " +
+      "its own folder shows; it is named by where it is, not by a link in the outer. No entry " +
+      "may hold the org's folder or lie in it",
   },
   {
     key: "network",

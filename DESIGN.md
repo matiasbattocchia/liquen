@@ -3948,8 +3948,11 @@ the boot says so on Linux, once per run.
   in it too: a file that is there for the person and not for the agent surprises both, so a
   secret is kept from the agents by its folder, one no view shows. The boot names a vault
   key (`deployment.vaultKey`) that lies in a folder every bubble shows, where every agent
-  can read it, so it can be moved. A PATH folder outside the system's is in view when an entry is it or holds it, and
-  the PATH a shell is issued is the harness's without the folders its view leaves out. The
+  can read it, so it can be moved. Entries are laid a folder before what lies in it, so of
+  two, one inside the other, the inner says how its folder shows, whichever the org names
+  first. An entry that a link in a folder the bubble shows leads to is refused with what to
+  name instead: the view has that name already, and bubblewrap lays nothing on a link. A
+  PATH folder outside the system's is in view when an entry is it or holds it, and the PATH a shell is issued is the harness's without the folders its view leaves out. The
   boot prints both halves: the PATH folders a bubble shows, and the ones left out, each as
   the entry that shows it, which for a tool that runs on files beside its PATH folder
   (mise, nvm, uv, the Google Cloud SDK, Homebrew) is the tool's whole folder.
@@ -3996,10 +3999,12 @@ the boot says so on Linux, once per run.
   to ignore.
 - **A bubble outlives the harness**, as its jobs do: each is recorded under
   `log/bubbles/<agent>/`, and the next harness adopts the one whose view (and holder) it
-  would open itself. One opened by another version stays while a job runs in it and ends
-  once none does. A stop ends them all, by their records once main is down, so a main
-  killed before its close (a turn wedged past the supervisor's grace) leaves none; a
-  restart and a reload leave them.
+  would open itself, its folders the very ones it was laid on, by inode: a link that leads
+  elsewhere since, or a folder cloned again, makes it another view. One opened for another
+  view, by another version too, stays while a job runs in it and ends once none does. A
+  stop ends them all, by their records once main is down, so a main killed before its
+  close (a turn wedged past the supervisor's grace) leaves none; a restart and a reload
+  leave them.
 - **What it asks of the machine**: Linux, bubblewrap and util-linux (2.38 or later, for
   `unshare --map-current-user` and `nsenter --keep-caps`), pasta and iproute2 for a network
   of its own, and a harness that is not root (the per-agent users of a root harness are the other way to enforce the same

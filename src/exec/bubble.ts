@@ -204,6 +204,11 @@ const real = (path: string): string => {
   }
 };
 
+/** The org's mounts in the order they are laid: a folder before what lies in it, so the
+ *  innermost entry says how a path shows, in whatever order the org names them. */
+const mountsOf = (entries: string[]) =>
+  entries.map(mountOf).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+
 /** How a path touches a folder, as written or by where its links lead, or null. */
 function touches(path: string, folder: string): "holds" | "lies in" | null {
   for (const [p, f] of [[path, folder], [real(path), real(folder)]]) {
@@ -294,15 +299,16 @@ function checkout(): string | null {
   return pkg.protocol === "file:" ? pkg.pathname.replace(/\/$/, "") : null;
 }
 
-/** The files among a view's binds, each with its inode: a file bind keeps the file it was
- *  laid on, so a view one of whose files was replaced since (a pull's lock, a
- *  `deno upgrade`) is another view, and its bubble is not adopted. */
-const filesOf = (view: string[]) =>
+/** What a view's binds are laid on, each by its inode: a bind keeps the file or folder it was
+ *  laid on, so a view one of whose sources is another since (a link led elsewhere, a folder
+ *  cloned again, a pull's lock, a `deno upgrade`) or was not there yet is another view, and
+ *  its bubble is not adopted. */
+const sourcesOf = (view: string[]) =>
   view.flatMap((a, i) => {
     if (!BINDS.has(a)) return [];
     try {
       const s = Deno.statSync(view[i + 1]);
-      return s.isFile ? [`${view[i + 1]}:${s.ino}`] : [];
+      return [`${view[i + 1]}:${s.dev}:${s.ino}`];
     } catch {
       return [];
     }
@@ -334,13 +340,16 @@ const shownBy = (view: string[]) => view.flatMap((a, i) => BINDS.has(a) ? [view[
  *  or lies in it, or does so to the data root where that is a link to elsewhere, since the vault
  *  is there: at `liquen start`, before a process is raised, and at every opening of a bubble,
  *  for a link may have moved since. By path, so another name of the same folder (a bind mount
- *  of it) is not seen. */
+ *  of it) is not seen. Refused too while a mount is a link in a folder the bubble shows, or
+ *  lies past one there: the view has that name already, and nothing is laid on a link. */
 export async function outsideOrg(
   { dir, root = posix.dirname(dir), mounts = [] }: OrgShown,
 ): Promise<string[]> {
   const tools = toolPaths(await denoDir()).map((path) => ({ path, mode: "ro" as const }));
-  const binds = [...systemBinds(), ...[...tools, ...mounts.map(mountOf)].flatMap(bindOf)];
-  for (const path of shownBy(binds)) {
+  const named = mountsOf(mounts);
+  const binds = [...systemBinds(), ...[...tools, ...named].flatMap(bindOf)];
+  const shown = shownBy(binds);
+  for (const path of shown) {
     for (const folder of [root, dir]) {
       const how = touches(path, folder);
       if (how) {
@@ -350,6 +359,21 @@ export async function outsideOrg(
             "deployment.mounts",
         );
       }
+    }
+  }
+  for (const { path } of named) {
+    let at: string;
+    try {
+      at = Deno.realPathSync(path);
+    } catch {
+      continue; // not on this machine: nothing to lay
+    }
+    const over = shown.find((s) => under(path, s) && at !== `${real(s)}${path.slice(s.length)}`);
+    if (over) {
+      throw new Error(
+        `deployment.mounts names ${path}, and a link in ${over}, which a bubble shows too, ` +
+          `leads there: name what it leads to, ${at}`,
+      );
     }
   }
   return binds;
@@ -676,7 +700,7 @@ export async function openBubble(
 ): Promise<Bubble> {
   const home = `${dir}/agents/${agentId}`;
   const records = `${dir}/log/bubbles/${agentId}`;
-  const named = mounts.map(mountOf);
+  const named = mountsOf(mounts);
   /** The org's own parts the agent sees, laid over everything else. */
   const parts: { path: string; mode: "rw" | "ro" }[] = [
     { path: home, mode: "rw" },
@@ -776,7 +800,7 @@ export async function openBubble(
     sha256(JSON.stringify({
       view,
       holder: HOLDER,
-      files: filesOf(view),
+      sources: sourcesOf(view),
       network,
       proxy: network === "own" ? proxyPort ?? null : null,
     }));

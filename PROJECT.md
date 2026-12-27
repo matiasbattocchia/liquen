@@ -8824,6 +8824,23 @@ org's folder for a home does. The first moves; the second moves too, or keeps de
 The check goes by path, so it does not see a second name of the org's folder: a bind mount of it
 elsewhere, named in `deployment.mounts`, is shown.
 
+### A mount shows what its entry says, in any order and after a restart (2026-12-27) — LANDED
+
+- **A bubble is adopted only over the folders it was laid on.** Its identity held the inodes of the
+  files it binds, not of the folders, so after a restart a link that led elsewhere, a folder cloned
+  again or one made since still showed the old thing, or nothing. Every source's inode counts now.
+- **Entries are laid a folder before what lies in it.** `["/a/b", "/a:rw"]` made `/a/b` writable,
+  and `["/a/b:rw", "/a"]` lost its `:rw`.
+- **An entry that is a link in a folder the bubble shows**, or lies past one there, is refused with
+  what to name instead, by `liquen start` too. Main stopped on bubblewrap's own "Can't mount on
+  symlink destination". Laying the entry where the link leads was tried and dropped: with the outer
+  entry itself a link the inner one lost its `:rw`, and a link through a second link led nowhere in
+  the view. A relative link on the way to an entry (`/a/current/sub`) worked, and is refused with
+  the rest: the rule is one.
+
+The first start on this release adopts no bubble the release before left, since each one's identity
+changed: one with nothing running in it ends, and one with a job stays until the job is over.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones
@@ -8869,6 +8886,10 @@ their entries.
   remote exec plane" (2026-09-26). Until the proxy is its outbound handler, its egress
   passes the proxy by and leaves no audit rows.
 - The proxy's CA key ships with the package; it wants minting per install.
+- A link swapped between `outsideOrg`'s check and bubblewrap's bind is laid unchecked. It takes
+  someone who can write where the link is, so a mount whose path passes through a folder an agent
+  writes in (`:rw`, or on a plane beside the bubble). Comparing the bubble's inodes with the checked
+  ones once it is open, before a call enters it, closes it.
 - Gemini audio is not inlined: `inlineable` is the Anthropic set, hardcoded. The rule and
   its smoke are in "A second provider" (2026-09-14).
 - The edge host, in "The edge-tier plan is closed" (2026-09-25), is deferred.

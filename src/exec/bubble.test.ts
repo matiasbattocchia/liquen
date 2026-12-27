@@ -382,6 +382,123 @@ Deno.test({
   },
 });
 
+Deno.test({
+  name:
+    "bubble: a mount inside another shows as its own entry says, in any order, and one a link leads to is told what to name",
+  ignore: !hasBwrap,
+  fn: async () => {
+    const at = await Deno.realPath(await Deno.makeTempDir({ prefix: "mu-nested-" }));
+    const outer = `${at}/repo`;
+    for (const d of ["repo/releases/3", "apart/sub"]) {
+      await Deno.mkdir(`${at}/${d}`, { recursive: true });
+    }
+    await Deno.symlink("releases/3", `${outer}/current`);
+    await Deno.symlink(`${at}/apart`, `${outer}/out`);
+    /** Which of the folders a bubble with these mounts may write in. */
+    const writable = async (mounts: string[], ...folders: string[]) => {
+      const out: string[] = [];
+      await withBubble(async ({ run }) => {
+        for (const f of folders) {
+          if (await run(`touch ${f}/x 2>/dev/null && echo ok || echo refused`) === "ok") {
+            out.push(f);
+          }
+        }
+      }, { mounts });
+      return out;
+    };
+    try {
+      const inner = `${outer}/releases/3`;
+      for (const mounts of [[inner, `${outer}:rw`], [`${outer}:rw`, inner]]) {
+        assertEquals(await writable(mounts, outer, inner), [outer]);
+      }
+      for (const mounts of [[`${inner}:rw`, outer], [outer, `${inner}:rw`]]) {
+        assertEquals(await writable(mounts, outer, inner), [inner]);
+      }
+      // the outer one a link itself: the inner is still at the path it was named by
+      const [link, within] = [`${at}/link`, `${at}/link/releases`];
+      await Deno.symlink(outer, link);
+      assertEquals(await writable([`${within}:rw`, link], link, within), [within]);
+      // an entry that is a link in the other, or lies past one, is told what to name
+      for (
+        const [entry, leads] of [
+          [`${outer}/current`, inner],
+          [`${outer}/current/sub`, `${inner}/sub`],
+          [`${outer}/out/sub`, `${at}/apart/sub`],
+        ]
+      ) {
+        await Deno.mkdir(leads, { recursive: true });
+        const err = await assertRejects(() => writable([outer, `${entry}:rw`]), Error);
+        assertEquals(
+          err.message,
+          `deployment.mounts names ${entry}, and a link in ${outer}, which a bubble shows too, ` +
+            `leads there: name what it leads to, ${leads}`,
+        );
+        assertEquals(await writable([outer, `${leads}:rw`], outer, leads), [leads]);
+      }
+      // one that is not on this machine is let be, wherever it lies
+      assertEquals(await writable([link, `${link}/gone`, `${outer}/gone`], link), []);
+    } finally {
+      await Deno.remove(at, { recursive: true });
+    }
+  },
+});
+
+Deno.test({
+  name: "bubble: a mount that is another folder since is shown as it is now by the next harness",
+  ignore: !hasBwrap,
+  fn: () =>
+    withOrg(async ({ org, dir }) => {
+      const at = await Deno.realPath(await Deno.makeTempDir({ prefix: "mu-since-" }));
+      const folder = async (name: string, word: string) => {
+        await Deno.mkdir(`${at}/${name}`);
+        await Deno.writeTextFile(`${at}/${name}/word`, word);
+      };
+      const lead = async (to: string) => {
+        await Deno.remove(`${at}/link`).catch(() => {});
+        await Deno.symlink(to, `${at}/link`);
+      };
+      const mounts = ["link", "clone", "later"].map((n) => `${at}/${n}`);
+      const ground = () =>
+        installExecGround(
+          dir,
+          "a1",
+          undefined,
+          undefined,
+          () => openBubble({ dir, agentId: "a1", mounts }),
+        );
+      const words = `cat ${mounts.map((m) => `${m}/word`).join(" ")} 2>/dev/null; echo`;
+      try {
+        await folder("one", "one ");
+        await folder("two", "two ");
+        await folder("clone", "old ");
+        await lead(`${at}/one`);
+        const first = await ground();
+        assertEquals(await runOn(first.shell())(words), "one old");
+        await first.close("leave");
+        await lead(`${at}/two`);
+        await Deno.rename(`${at}/clone`, `${at}/clone.old`);
+        await folder("clone", "new ");
+        await folder("later", "later");
+        const next = await ground();
+        try {
+          const run = runOn(next.shell());
+          assertEquals(await run(words), "two new later");
+          // and one that leads to the org since is refused when a bubble opens again
+          await lead(org);
+          await endBubbles(dir);
+          assertStringIncludes(
+            await run("echo ran").catch((err: Error) => err.message),
+            `a bubble shows ${at}/link, which holds the org's folder`,
+          );
+        } finally {
+          await next.close("end");
+        }
+      } finally {
+        await Deno.remove(at, { recursive: true });
+      }
+    }),
+});
+
 Deno.test("outsideOrg: nothing a bubble shows holds the org's folder or lies in it, whatever shows it", async () => {
   const refused = (org: string, how: string) =>
     assertRejects(() => outsideOrg({ dir: `${org}/data` }), Error, `${how} the org's folder`);
@@ -630,6 +747,15 @@ Deno.test({
         assertEquals(await Deno.readTextFile(`${own}/log`), "used\n");
         assertEquals(tree(`${dir}/agents/a1`), []);
       }, { mounts: ["~/tools", "~/.config/fakecli:rw", "~/.config/none"] });
+      // and one inside another, whichever the org names first
+      await withOrg(async ({ ground, dir }) => {
+        const opened = await ground();
+        const run = runOn(opened.shell());
+        assertEquals(await run("touch ~/.config/x 2>/dev/null || echo refused"), "refused");
+        assertEquals(await run("touch ~/.config/fakecli/x && echo ok"), "ok");
+        await opened.close("end");
+        assertEquals(tree(`${dir}/agents/a1`), []);
+      }, { mounts: ["~/.config/fakecli:rw", "~/.config"] });
     }),
 });
 
@@ -877,9 +1003,12 @@ Deno.test({
         for (const d of [`${home}/work`, `${dir}/shared/plans`, `${dir}/agents/a2`]) {
           await Deno.mkdir(d, { recursive: true });
         }
+        // one bubble throughout, by its own namespace
+        const bubble = await run("readlink /proc/self/ns/mnt");
         const stands = async (path: string) => {
           await shell.stand(path);
           assertEquals(shell.cwd(), await run("pwd"));
+          assertEquals(await run("readlink /proc/self/ns/mnt"), bubble);
           return shell.cwd();
         };
         // each declared place, the shell writing where the view lets it
@@ -917,9 +1046,6 @@ Deno.test({
         for (const path of absent) {
           assertEquals(await run(`test -e ${path} || echo absent`), "absent", path);
         }
-        // and it was one bubble throughout
-        const records = [...Deno.readDirSync(`${dir}/log/bubbles/a1`)];
-        assertEquals(records.filter((e) => e.name.endsWith(".json")).length, 1);
       }, { mounts: [`${at}/tools`, `${at}/repo:rw`, `${at}/entry`] });
     } finally {
       await Deno.remove(at, { recursive: true });
