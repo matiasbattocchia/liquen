@@ -3331,7 +3331,7 @@ event, and no ingest has to be listening. `--probe` spends the token once before
 and refuses a bad paste; the door reads the roster off the catalog (a door runs before any
 start), and says what `frontedFor` will do with the var when another row already claims
 it. `token` joins `SHIPPED` without a run.ts: `start` looks one up only for a declared
-connection. The turtle sonar migration files its per-tenant bearers through this door.
+connection. A deployment of one org per tenant files each tenant's bearer through this door.
 
 ### The operator arms a standing wake (2026-09-22) — LANDED
 
@@ -3354,10 +3354,10 @@ the table joined `status`, beside the roster and the vault.
 `durationMs` and `momentOf` moved beside `nextFire`), so the tool and the door refuse the
 same things in the same words, horizon included.
 
-The turtle sonar migration is what asked for it: one liquen org per tenant, each arming
-`*/15 8-21 * * 1-5` against its own bearer, the agent pulling sonar's digest under the
+A deployment of one liquen org per tenant is what asked for it: each arms
+`*/15 8-21 * * 1-5` against its own bearer, the agent pulling its CRM's digest under the
 note and filing what it shows. The cost is a turn per fire, empty digest or not — accepted
-deliberately over a connector, which would have put every sonar event in the log.
+deliberately over a connector, which would have put every CRM event in the log.
 
 ### A checkpoint is open ends, written under the agent's prefix (2026-09-23) — LANDED
 
@@ -3621,8 +3621,8 @@ org that symlinks the folder reads it live.
 
 A checkpoint cuts as late as `keepRecent` allows, so a turn heavier than that was cut through
 its own steps whenever the window crossed `compactAt`, even with closed history enough to
-cover. On a Sonar org (one turn = one batch of CRM events worked through `sonar api` reads)
-the batch the turn was working from went under a summary halfway through the turn, and the agent
+cover. On an org that keeps a CRM (one turn = one batch of its events worked through reads of
+its API) the batch the turn was working from went under a summary halfway through the turn, and the agent
 fetched it again. `compactTurnAt` (default 150K est.) was the running turn's own ceiling: under
 it a checkpoint covered closed turns only, or waited for the turn to close; past it the old
 between-steps cut applied. Superseded 2026-09-26: a checkpoint never runs while a turn runs
@@ -3635,9 +3635,9 @@ this and the entry above's gap.
 
 Deno reads none of the trust variables user space was handed, so a Deno program the agent
 ran against a fronted host refused the proxy's leaf; only the `fetch` shim, which named the
-bundle as `DENO_CERT` itself, got through (a Sonar org's `sonar` CLI carried the same line).
+bundle as `DENO_CERT` itself, got through (one org's own CLI carried the same line).
 `DENO_CERT` now rides the environment with the CA alone, as `NODE_EXTRA_CA_CERTS` does —
-deno adds it to its own roots — and the shim's own line is gone. Building the Sonar image
+deno adds it to its own roots — and the shim's own line is gone. Building that org's image
 showed the other half: `denoland/deno` ships no `ca-certificates`, so the trust bundle was
 the liquen CA alone and every tool reading `SSL_CERT_FILE` trusted nothing else, the
 proxy's own dials included. The scaffold image installs them, and `start` refuses a box with
@@ -5282,7 +5282,7 @@ bare `/y` against several cards as the newest; the gate called it ambiguous.
 A live org ran one turn of 24 tool steps, and the checkpoint written after it covered the
 turn's opening message through step 20: `keepRecent` (20K) fell inside the turn, and the
 cut only had to avoid splitting a tool step. The steps left in view included the decisive
-one (`sonar ack 93516ebf`), so the record said the batch was unworked and unacked under
+one (the batch's ack), so the record said the batch was unworked and unacked under
 `## Open` while the visible tail showed it acked; the next turn opened on a checkpoint that
 contradicted its own window. A cut now falls only where a turn ends (`turnEnds`,
 `compact.ts`): after a closing step's last row, the error that killed a turn, or a standing
@@ -5294,7 +5294,7 @@ holds its own copy diffs it.
 
 ### Gemini's thinking and its prompt cache, read off a live run (2026-10-13) — MEASURED
 
-A sonar run on `gemini-3.8-flash` (25 steps, effort null) looked as if it logged no reasoning
+An org's run on `gemini-3.8-flash` (25 steps, effort null) looked as if it logged no reasoning
 and paid full price for its first five steps. Both came down to the API, not the transport.
 
 - **Thinking is recorded where the API gives it.** 13 of the 25 `thinking` rows hold a
@@ -5372,7 +5372,7 @@ are untouched: they name the deployment and the tenant, which is all the word me
 
 A live org renames its folder (`mv data/organization data/shared`) before the boot that
 brings the package in; the docs inside need no change, since the index reprints handles
-every turn. `~/new`, `~/vibes` and `~/turtle/sonar-agents/turtle` were moved with it.
+every turn. The orgs on this machine were moved with it.
 
 ### Work that ends after its turn is reported to the session (2026-10-15) — LANDED
 
@@ -5427,8 +5427,8 @@ Migration: `payload.deferred` → `payload.gated` in each org's events (one UPDA
 
 ### A steering room on an org account, and surfaces that render (2026-10-19) — LANDED
 
-Sonar, the CRM the org runs, wants a group chat with its agent: every portal user of the
-tenant talks to the agent in one room, and the room shows the agent's work as the UI draws
+The CRM an org runs wants a group chat with its agent: every user of the CRM
+talks to the agent in one room, and the room shows the agent's work as the UI draws
 it (a tool call as a card, presence as a status, a turn folded by its steps). Neither fit:
 a mind surface was a self-talk or a DM, and every crossing reached a surface as a tagged
 line in the org's tongue.
@@ -5686,7 +5686,7 @@ this host, so neither probes.
 
 ### Mind surfaces are recorded under `extra.mirrors`, and ownership decides who steers (2026-10-20) — LANDED
 
-Decided with the user while wiring Sonar's room: three ways a mind meets a wire, each with
+Decided with the user while wiring a CRM's room: three ways a mind meets a wire, each with
 its own condition, and every record in one place on the connection row.
 
 - **Self-talk** only on a connection an agent owns (`mirrors.self`; WhatsApp derives it).
@@ -5697,7 +5697,7 @@ its own condition, and every record in one place on the connection row.
   one mechanism an account several agents share can host. Slack adopts a channel named
   exactly as an agent that owns no account, once, by id, and lets it go when the bot is
   out; both moves are a `room` line in the mind, crossing to surfaces as `[system]`.
-  Sonar's connector will write `{ sonar: "sonar" }` at connect.
+  A CRM's connector writes `{ <agent>: <room> }` at connect.
 
 `extra.agent` and `extra.steering` are gone, and so is the `speaks` view with its handle
 scan of ownerless rows. An agent speaks through what it owns and every credentialed org
@@ -5784,14 +5784,14 @@ with no mobile `9`, so whether they are on WhatsApp at all is the check's to say
 ### A token is held to its paths (2026-10-22) — LANDED
 
 A grant was bound to hosts only, so a service key that opens every tenant of an API opened
-every tenant for the agent too: Sonar's agent bearer is one such key, and `sonar` pinning
+every tenant for the agent too: a CRM's agent bearer is one such key, and its CLI pinning
 the tenant is a courtesy the agent's own `fetch` does not owe. `liquen connect token` takes
 `--paths`, written as `extra.paths` beside the hosts, and the broker spends the token only
 on a request whose path lies under one of them, by whole segments (`/organization/42/`
 holds `/organization/42`, never `/organization/420`). The path judged is the one the proxy
 re-originates, dot segments already resolved by the URL parser; one the origin could still
 read as another, an escaped slash, backslash or dot, is refused rather than read, since an
-origin that decodes before it routes would walk `…/42/sonar/..%2F..%2F7/` into tenant 7. A
+origin that decodes before it routes would walk `…/42/events/..%2F..%2F7/` into tenant 7. A
 refusal is the host binding's 401. Rows written before declare no paths and stay unbound.
 
 ### A model key lives in the vault (2026-10-22) — LANDED
@@ -5812,7 +5812,7 @@ call with no `GEMINI_API_KEY` in the environment answered from the agent's row.
 
 The system prompt names the org's timezone and every stamp the harness renders is on it,
 but a program the agent ran printed on the machine's: the laptop's zone in a bubble, UTC in
-a container. So a tool's own stamps (Sonar's batch, `date`) stood beside the harness's on
+a container. So a tool's own stamps (a CRM's digest, `date`) stood beside the harness's on
 another clock, and the model converted between them. The shell now gets `TZ` from
 `organization.timezone`, beside `LANG` from the locale, locally and in a Cloudflare
 sandbox alike, and a tool reads the zone the way every program does, with no flag or
@@ -5927,9 +5927,8 @@ Decided with the user, from the lines parked on 2026-09-28.
   not know (a paused one) now has its asks lapse too, where before they stood.
 - **`bashWaitMs` says what it is**: how long a call holds the turn in the foreground before
   it goes to the background.
-- The orgs on this machine moved with it (`new`, `vibes`, `sole-bot`, and turtle's template
-  and its `sync.ts`). `sole-bot` still named `system.bashTimeoutMs`, which no release reads,
-  and was failing at boot on it; it says `bashWaitMs` now.
+- The orgs on this machine moved with it. `sole-bot` still named `system.bashTimeoutMs`,
+  which no release reads, and was failing at boot on it; it says `bashWaitMs` now.
 
 ### The checkpoint is the window's floor, and a flood is skipped (2026-10-24) — LANDED
 
@@ -5960,8 +5959,7 @@ sliding tail, voiding the cache every turn with no sign.
   raised `compactAt` to 150000 for turns that read a whole game, which gives it a 300000 cap.
 - Tests that forced a checkpoint with `compactAt: 1` now set a budget just under the
   window's weight, since 1 makes every window a flood.
-- The orgs on this machine dropped `windowLimit` (`new`, `vibes`, `sole-bot`, and turtle's
-  config; its generated org file follows on the next sync).
+- The orgs on this machine dropped `windowLimit`.
 
 ### A flood is the world's, and the WUM cap is `compactAt`, shared equally (2026-10-25) — LANDED
 
@@ -6206,9 +6204,9 @@ another date left its wake behind.
   v8 drop it), the anchor's `scheduled` section, `cancel` for wakes, and `status`'s wakes.
 - **`tomorrow — N:`** follows `today`, in its grammar, and both read every doc the agent
   reads, a shared or system doc named under its scope.
-- **Open**: turtle arms its polls with `liquen schedule --cron` from `sync.ts`. It moves to a
-  doc it lays, `every 90 minutes from 19:30 to 12:00` for the hare and lunar polls and
-  `every day` at 13:00 for the report, before it takes this release. An org whose
+- **Open**: an org that arms its polls with `liquen schedule --cron` moves to a doc it lays,
+  `every 90 minutes from 19:30 to 12:00` for a poll and `every day` at 13:00 for a report,
+  before it takes this release. An org whose
   `config.jsonc` still lists `schedule` among its tools offers nothing under that name.
 
 ### The deployment section names its places (2026-11-05) — LANDED
@@ -6216,7 +6214,8 @@ another date left its wake behind.
 `database` is `"sqlite"` or a Postgres URL, and `docs` is `"filesystem"` or `"database"`:
 each value names where the part lives, and a sandbox off this machine needs the docs in the
 database. The old `null`, `files` and `table` are boot errors. `new` and `vibes` changed in
-step. **Open**: turtle's `config.jsonc` moves to the new words when it takes this release.
+step. **Open**: any other org's `config.jsonc` moves to the new words when it takes this
+release.
 
 ### A quiet mind keeps its cache, and a cache write is priced at the hour (2026-11-06) — LANDED
 
@@ -6765,7 +6764,7 @@ was a 40-match search over voice notes for a monthly-fees record, and its defaul
 
 ### The org's configuration lives in the store (2026-11-13) — LANDED
 
-The batch of `CHANGES.md`, driven by turtle-agents' eight requirements for agents made at
+The batch of `CHANGES.md`, driven by one deployment's eight requirements for agents made at
 runtime. The architecture is DESIGN §9 ("the catalog") and §4 (the steering room); this is
 what landed, and where it differs from the plan.
 
@@ -6831,7 +6830,7 @@ mtcute (`jsr:@mtcute/deno`), the MTProto SDK that ships for Deno. The map of it 
 CONNECTORS §10; what the building showed:
 
 - **One session, one holder.** A second client on a session costs the account the session
-  (`AUTH_KEY_DUPLICATED`), which sonar's sensor learned first. So the connector's process
+  (`AUTH_KEY_DUPLICATED`). So the connector's process
   alone holds each account's connection, and main's ports ask it across
   `data/run/telegram.port.sock`. The dot keeps the path out of the edge's grammar, and
   the file opens for its owner alone.
@@ -7005,8 +7004,8 @@ Open:
 
 ### Every installation a Slack delivery reached, and a DM with the bot kept private (2026-11-14) — LANDED
 
-Driven by turtle, where the shared bot steers sonar from `#sonar` and each member's DM with
-the bot is their augmented self's. CONNECTORS §4 holds the mechanics; what the building
+Driven by an org where the shared bot steers its agent from a channel named after it and each
+member's DM with the bot is their augmented self's. CONNECTORS §4 holds the mechanics; what the building
 did:
 
 - **The installations, completed.** Slack names one installation per event. When it names
@@ -7019,7 +7018,7 @@ did:
   `D` of its channel id). A member's DM is recorded there when the bot is among the
   installations, so their lines, the agent's copies out and the echoes all ride the stub,
   and a paused agent's own lines never fall into the shared inbox. A stranger's DM is read
-  by nobody: sonar never sees, nor answers, a DM meant for someone's own agent.
+  by nobody: the org's agent never sees, nor answers, a DM meant for someone's own agent.
 - **The door lists the app-level token's scopes**, `connections:write` and
   `authorizations:read` (`APP_TOKEN_SCOPES`), at the paste and in what it says is owed.
 
@@ -7027,7 +7026,7 @@ Open:
 
 - A bot-named delivery enrolls no member, which nothing reads while a row the bot saw is
   read by every agent; per-agent access to shared rows would revisit it.
-- Nothing here has met a live workspace; turtle's app-level token needs
+- Nothing here has met a live workspace; an app-level token made before needs
   `authorizations:read` added by hand.
 
 ### An agent signs accounts in, and makes agents (2026-11-14) — LANDED
@@ -7349,7 +7348,7 @@ an offer (`offerOf`), and fan-in's guard skips only rows with an agent and no wi
 transcript stored before carries no author and reads as nobody's: legacy stays legacy.
 
 new runs it from its next start: `decision.enabled: true`, `digestMinutes: 60`,
-`engagedMinutes: 10` in its `config.yaml`. vibes and turtle keep it off.
+`engagedMinutes: 10` in its `config.yaml`. The other orgs keep it off.
 
 Open:
 
@@ -7634,7 +7633,7 @@ went with the old routes; the buscador comes back as an app once its server is D
 
 ### Root ran a command an agent wrote, and an agent could be root (2026-11-24) — FIXED
 
-A security advisor reported, of turtle-agents, that liquen gives the agent a git tool that
+A security advisor reported, of an org in production, that liquen gives the agent a git tool that
 runs as root. The model has no git tool, but the harness read the ambient block's git line
 as itself, root in that image, in the directory the agent stood in, and `git status` runs
 the repo's `core.fsmonitor`. Git's ownership check refused a repo the agent owned, so the
@@ -7738,8 +7737,8 @@ value is the rest of the line, indented continuations, `- ` items, one pair of q
 quoting; it never fails whole. What it cannot read, a field set twice, a `kind` or `load`
 it does not know, `conditional` with no conversations (which went lazy in silence too) and
 a conversation that is not `service:address` ride the header as `problems`, which render
-puts on the doc's heading and index line. Every header in the seed, new, vibes, turtle's
-two orgs and sole-bot reads the same columns as before, but for that note, which got its
+puts on the doc's heading and index line. Every header in the seed and in five live orgs
+reads the same columns as before, but for that note, which got its
 description and keywords back.
 
 ### A person is their address, and a name only reaches it (2026-11-25) — LANDED
@@ -7929,8 +7928,8 @@ went out.
 
 ### A doc names the agents it is for (2026-12-15) — LANDED
 
-An org whose agents do different work, as turtle-agents' tenants with `sonar` and `kb` in
-one org, keeps each agent's rules in `system/` or `shared/`, and every agent's cascade
+An org whose agents do different work, one the CRM's and another the knowledge base's,
+keeps each agent's rules in `system/` or `shared/`, and every agent's cascade
 listed them all. A `load: conditional` doc now takes an `agents` list beside
 `conversations`, in the same list forms, naming roster ids. An agent it does not name is
 listed nothing of the doc: no body, no index line, no search hit, no reminder. One it names
@@ -8011,7 +8010,7 @@ in its hosts is issued a helper for `https://github.com` in git's config list
 there, public repos included. An end-to-end test in `sandbox.test.ts` runs real git and gh
 in an agent's shell against `git http-backend` behind the real proxy: clone, push,
 submodules, `gh repo clone`, a chunked push, a public clone by an agent with no grant, and a
-host no grant names. It passes too in the turtle-agents pod image, whose Debian git runs on
+host no grant names. It passes too in a pod image in production, whose Debian git runs on
 libcurl-gnutls (no gh there, so that case is skipped), when the container has an init.
 
 Open: without one it does not. The pods `exec` `liquen start` as PID 1, which reaps no
@@ -8061,17 +8060,17 @@ guardrails; a sealed vault; and an end-to-end run of a running org in which real
 commits, amends and a `git tag -s` in an agent's shell, `git verify-commit`,
 `git verify-tag` and `ssh-keygen -Y verify` accept the signatures, a plain `git tag` stays
 lightweight and an annotated one unsigned, `git log --show-signature` is refused without a wait, and an agent
-with signing off is refused by its own door. It runs bare, in a bubble, and in the
-turtle-agents pod image (`29bf6cc7d`, git 2.47, no ssh-keygen) as root, each agent its own
+with signing off is refused by its own door. It runs bare, in a bubble, and in a
+pod image in production (git 2.47, no ssh-keygen) as root, each agent its own
 user, where a peer's shell cannot reach the door and the signature is checked by a reading
 of the format made apart from the writer; a commit and a tag signed in that image verify
 with ssh-keygen on the host. No schema change: to roll back to 0.1.85, take `sign` out of
 `config.yaml`, which that release refuses as an unknown key; the store's `sign` rows and
 the `sign:` vault rows are inert to it.
 
-Open: registering the public half on the member's GitHub account is the Sonar GitHub
-gateway's work, and until it is done a signed commit shows Unverified. Follow-up: key
-rotation has no command, and waits for that gateway, which will register keys; until then a
+Open: nothing registers the public half on the member's GitHub account, and until it is
+there a signed commit shows Unverified. Follow-up: key
+rotation has no command, and waits for what will register keys; until then a
 key goes only by its row's removal by hand (`connect --remove` takes connector rows alone),
 after which main makes a new one. A gateway sandbox's shells get no signer.
 
@@ -8141,7 +8140,7 @@ opens `<root>/data/log/log.db` as the path reads (only main resolves its data ro
 real path), so an org built on `denoland/deno:latest` (2.9.8) died at that first open. The image now declares
 `VOLUME /app/data` and the run mounts the volume there (`-v ./data:/app/data`), with no link;
 the entrypoint is down to `exec deno task start`, and an agent's home is
-`/home/<name> → /app/data/agents/<name>`. turtle-agents mounted at `/app/data` already. An
+`/home/<name> → /app/data/agents/<name>`. An
 org scaffolded earlier moves its mount and drops the two lines of its entrypoint by hand.
 
 ### The scaffold's image has python3, rg and fd (2026-12-21) — LANDED
@@ -8149,7 +8148,7 @@ org scaffolded earlier moves its mount and drops the two lines of its entrypoint
 An agent reaches for python3 to read a file or a JSON answer, and DESIGN.md's exec plane
 already said the image ships `rg` and `fd`, which the bash tool's description points at;
 the scaffold's image had none of them. It now installs `python3`, `ripgrep` and `fd-find`,
-with `/usr/local/bin/fd` linked to Debian's `fdfind`, as turtle-agents' image does. Its apt
+with `/usr/local/bin/fd` linked to Debian's `fdfind`. Its apt
 layer grows from 105 MB to 156 MB. Each runs in an agent's shell as the agent's own user.
 
 ### The scaffold's image caches what the org runs by URL, and has `liquen` (2026-12-21) — LANDED
@@ -8163,7 +8162,7 @@ off that release's `_meta.json` every export and every `src/main.ts`, `src/edge.
 `src/connect/<service>/{run,connect,config}.ts` and `src/bin/*.ts`, and caches them, so the
 list follows the release with no names in the template. `/usr/local/bin/liquen` runs
 `@liquen/liquen/liquen` with `/app/deno.jsonc`, so `docker exec <container> liquen status`
-works where the exec lands, as in turtle-agents' image.
+works where the exec lands.
 
 Built from the scaffold on denoland/deno:2.9.8 at 0.1.85: with the network cut, 37 of the
 49 listed modules loaded before and all 49 after; making an agent in a running container
@@ -8353,7 +8352,7 @@ agents should reach local services.
   for) is opened on this machine's network, says so in the run log, and `liquen status`
   names its agent.
 - **Scope.** A root harness's per-agent users and a gateway's sandboxes are not bubbles and
-  read no `deployment.network`. The scaffold's image and turtle-agents' run a root harness,
+  read no `deployment.network`. The scaffold's image runs a root harness,
   so neither needs passt or iproute2.
 
 What changes for an agent on the default: a server it runs on its bubble's loopback is no

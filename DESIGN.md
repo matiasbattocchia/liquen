@@ -1125,7 +1125,7 @@ colleague, so a shared account's DMs and rooms can steer there. WhatsApp, Telegr
 Google reach anyone, and a shared account there is the shared inbox alone. Teams is owned
 only: a shared Microsoft account is its mail and calendar, its Teams unread
 (`readsTeams`). So the shared account that steers is the Slack bot, and the connector
-of a system the org runs (sonar), which records its own rooms.
+of a system the org runs (its CRM), which records its own rooms.
 
 No other room hosts a mind. A group or a channel on a wire is room-defined —
 its identity survives churn, and whoever administers it on the wire decides who reads it;
@@ -1195,7 +1195,7 @@ teams:  the self-chat of an account the agent owns
         a principal's oneOnOne chat with an account the agent owns
 tg:     Saved Messages on the agent's own account
         a principal's DM with the agent's own account
-sonar:  a steering room the connector records on the shared account (one per tenant)
+crm:    a steering room the connector of a system the org runs records on its shared account
 email:  not a mind surface
 cli/ui: native local conversations, through the door (§9) — the socket proves the
         speaker may, `sender` says which principal they are

@@ -7,7 +7,7 @@ import { openCredentials } from "../../store/credentials.ts";
 import { membersAt } from "../../testing.ts";
 import type { Appender, Draft, Event, MessageEvent } from "../../connector.ts";
 
-const SELF = "78777806";
+const SELF = "10000001";
 const KEY = `mercadopago:${SELF}`;
 const NOW = "2026-11-10T20:00:00.000Z";
 
@@ -25,7 +25,7 @@ function captor(): { publish: Appender["publish"]; rows: Draft<MessageEvent>[] }
 }
 
 const paidIn: Payment = {
-  id: 184795054122,
+  id: 100000000001,
   status: "approved",
   status_detail: "accredited",
   operation_type: "money_transfer",
@@ -37,23 +37,23 @@ const paidIn: Payment = {
   live_mode: true,
   collector_id: Number(SELF),
   collector: null,
-  payer: { id: "1433184923", email: "ana@example.com" },
+  payer: { id: "2000000001", email: "ana@example.com" },
 };
 
 const paidOut: Payment = {
-  id: 188679711338,
+  id: 100000000002,
   status: "approved",
   status_detail: "partially_refunded",
   operation_type: "regular_payment",
-  transaction_amount: 42624,
-  transaction_amount_refunded: 15429,
+  transaction_amount: 42000,
+  transaction_amount_refunded: 15000,
   currency_id: "ARS",
-  description: "Dlo*uber*eats",
+  description: "Dlo*acme*food",
   payment_method_id: "account_money",
   date_last_updated: "2026-11-09T13:12:18.000-04:00",
   live_mode: true,
   collector_id: null,
-  collector: { id: 246176764 },
+  collector: { id: 300000001 },
   payer: null,
 };
 
@@ -63,16 +63,16 @@ Deno.test("paymentRow — money in: the payer speaks, by email, in their convers
   assertEquals(row.envelope, {
     service: "mercadopago",
     connection_address: SELF,
-    conversation: { address: "1433184923", kind: "broadcast", name: "ana@example.com" },
-    sender: { address: "1433184923", name: "ana@example.com" },
-    external_id: "mp:184795054122:approved:accredited",
+    conversation: { address: "2000000001", kind: "broadcast", name: "ana@example.com" },
+    sender: { address: "2000000001", name: "ana@example.com" },
+    external_id: "mp:100000000001:approved:accredited",
   });
   assertEquals(row.extra, { sender_email: "ana@example.com" });
   assertEquals(row.parts, [{
     type: "data",
     kind: "payment",
     data: {
-      id: "184795054122",
+      id: "100000000001",
       way: "in",
       status: "approved",
       detail: "accredited",
@@ -86,17 +86,17 @@ Deno.test("paymentRow — money in: the payer speaks, by email, in their convers
 });
 
 Deno.test("paymentRow — money out: the account speaks, in the payee's conversation", () => {
-  const row = paymentRow(paidOut, SELF, NOW, "PREDAIDCOLLECTOR")!;
+  const row = paymentRow(paidOut, SELF, NOW, "ACMECOLLECTOR")!;
   assertEquals(row.envelope.conversation, {
-    address: "246176764",
+    address: "300000001",
     kind: "broadcast",
-    name: "PREDAIDCOLLECTOR",
+    name: "ACMECOLLECTOR",
   });
   assertEquals(row.envelope.sender, { address: SELF });
   assertEquals(row.extra, undefined);
   const data = (row.parts[0] as { data: Record<string, unknown> }).data;
   assertEquals(data.way, "out");
-  assertEquals(data.refunded, 15429);
+  assertEquals(data.refunded, 15000);
 });
 
 Deno.test("paymentRow — each state is its own row; test mode is none", () => {
@@ -192,8 +192,8 @@ Deno.test("poll — reads behind the cursor, publishes every row, counts and adv
       if (url.pathname === "/v1/payments/search") {
         return Promise.resolve(Response.json({ results: [older, paidOut] }));
       }
-      if (url.pathname === "/users/246176764") {
-        return Promise.resolve(Response.json({ nickname: "PREDAIDCOLLECTOR" }));
+      if (url.pathname === "/users/300000001") {
+        return Promise.resolve(Response.json({ nickname: "ACMECOLLECTOR" }));
       }
       return Promise.resolve(new Response("not here", { status: 404 }));
     };
@@ -213,7 +213,7 @@ Deno.test("poll — reads behind the cursor, publishes every row, counts and adv
     assertEquals(search.searchParams.get("sort"), "date_last_updated");
     assertEquals(search.searchParams.get("criteria"), "asc");
     assertEquals(rows.length, 2); // the overlap's row is published again — it merges
-    assertEquals(rows[1].envelope.conversation.name, "PREDAIDCOLLECTOR");
+    assertEquals(rows[1].envelope.conversation.name, "ACMECOLLECTOR");
     assertEquals(polled, [1]);
     assertEquals(await cursorFor(creds, KEY, "payments", "updated"), "2026-11-09T17:12:18.000Z");
   });

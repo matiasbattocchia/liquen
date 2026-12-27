@@ -44,7 +44,7 @@ async function withVault(
   }
 }
 
-const whoami = () => Promise.resolve({ id: 78777806, nickname: "RESCAT" });
+const whoami = () => Promise.resolve({ id: 10000001, nickname: "ANASHOP" });
 
 Deno.test("door — the grant, fronted as MP_ACCESS_TOKEN, mapped to its principal", async () => {
   await withVault(async (creds) => {
@@ -58,21 +58,21 @@ Deno.test("door — the grant, fronted as MP_ACCESS_TOKEN, mapped to its princip
       whoami,
       now: () => "2026-11-10T20:00:00.000Z",
     });
-    assertEquals(account, { id: "78777806", nickname: "RESCAT" });
+    assertEquals(account, { id: "10000001", nickname: "ANASHOP" });
     assertEquals(contention, undefined);
-    const row = await creds.get("mercadopago:78777806");
+    const row = await creds.get("mercadopago:10000001");
     assertEquals(row?.value, { token: "APP_USR-x" });
     assertEquals(row?.agentId, "ana");
     assertEquals(row?.extra, { env: "MP_ACCESS_TOKEN", hosts: ["api.mercadopago.com"] });
     assertEquals(c.connections, [{
       service: "mercadopago",
-      address: "78777806",
+      address: "10000001",
       agentId: "ana",
-      credentialKey: "mercadopago:78777806",
+      credentialKey: "mercadopago:10000001",
       extra: { state: "connected", connected_at: "2026-11-10T20:00:00.000Z", error: null },
     }]);
     assertEquals(c.memberships, [
-      { service: "mercadopago", connection: "78777806", conversation: "connect", agentId: "ana" },
+      { service: "mercadopago", connection: "10000001", conversation: "connect", agentId: "ana" },
     ]);
     assertEquals(c.notes.length, 1);
     // the agent holding the account learns where a payment link's notification_url points

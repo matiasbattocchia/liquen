@@ -5,7 +5,7 @@ import { openCredentials } from "../../store/credentials.ts";
 import { membersAt } from "../../testing.ts";
 import type { Appender, Draft, Event, MessageEvent } from "../../connector.ts";
 
-const SELF = "78777806";
+const SELF = "10000001";
 const KEY = `mercadopago:${SELF}`;
 
 function notification(body: Record<string, unknown>, dataId?: string): Request {
@@ -16,7 +16,7 @@ function notification(body: Record<string, unknown>, dataId?: string): Request {
 }
 
 const PAYMENT = {
-  id: 184795054122,
+  id: 100000000001,
   status: "approved",
   status_detail: "accredited",
   transaction_amount: 11000,
@@ -25,7 +25,7 @@ const PAYMENT = {
   date_last_updated: "2026-10-17T10:00:00.000-04:00",
   live_mode: true,
   collector_id: Number(SELF),
-  payer: { id: "1433184923", email: "ana@example.com" },
+  payer: { id: "2000000001", email: "ana@example.com" },
 };
 
 const BODY = {
@@ -33,7 +33,7 @@ const BODY = {
   action: "payment.updated",
   live_mode: true,
   user_id: Number(SELF),
-  data: { id: "184795054122" },
+  data: { id: "100000000001" },
 };
 
 /** A handler over a vault holding one grant, the API faked. */
@@ -75,19 +75,19 @@ async function withHandler(
 
 Deno.test("ingest — a payment notification is read back and published", async () => {
   await withHandler(async ({ handle, rows, asked }) => {
-    const res = await handle(notification(BODY, "184795054122"));
+    const res = await handle(notification(BODY, "100000000001"));
     assertEquals(res.status, 200);
-    assertEquals(asked, ["/v1/payments/184795054122"]);
+    assertEquals(asked, ["/v1/payments/100000000001"]);
     assertEquals(rows.length, 1);
-    assertEquals(rows[0].envelope.external_id, "mp:184795054122:approved:accredited");
-    assertEquals(rows[0].envelope.sender, { address: "1433184923", name: "ana@example.com" });
+    assertEquals(rows[0].envelope.external_id, "mp:100000000001:approved:accredited");
+    assertEquals(rows[0].envelope.sender, { address: "2000000001", name: "ana@example.com" });
   });
 });
 
 Deno.test("ingest — the payment id comes from the body when the query has none", async () => {
   await withHandler(async ({ handle, asked }) => {
     assertEquals((await handle(notification(BODY))).status, 200);
-    assertEquals(asked, ["/v1/payments/184795054122"]);
+    assertEquals(asked, ["/v1/payments/100000000001"]);
   });
 });
 
@@ -108,7 +108,7 @@ Deno.test("ingest — other topics, test mode, and other accounts are acknowledg
 Deno.test("ingest — a read that fails answers 500, so Mercado Pago retries", async () => {
   await withHandler(
     async ({ handle, rows }) => {
-      assertEquals((await handle(notification(BODY, "184795054122"))).status, 500);
+      assertEquals((await handle(notification(BODY, "100000000001"))).status, 500);
       assertEquals(rows, []);
     },
     () => new Response("down", { status: 503 }),
