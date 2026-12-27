@@ -1153,9 +1153,9 @@ steers itself.
 
 **A sign-in's history.** A sign-in imports what the log is missing of the account and no
 more: from where the listening stopped, the newest line the wire brought before it, never
-further back than the connection's `historyDays`. Telegram's process reads it so; a
-WhatsApp pairing asks the phone for that range, since the phone hears the ask at pairing
-and never after.
+further back than the connection's `historyDays`. A WhatsApp pairing asks the phone for
+that range, since the phone hears the ask at pairing and never after; Telegram keeps its
+history on the server, so the connection's process reads it once the account is in.
 
 **Who steers.** Derived from the same rows when the entry says nothing: an agent that owns
 an account — a revoked one included — is a person's, and steers itself; an agent that
@@ -1721,6 +1721,8 @@ are rarer than `#`/`[` in real message bodies, so honest text seldom needs escap
     at linking arriving as backfill. Every line carries the chat's silencing marks as a
     message does, except the line that archives, mutes or lifts either: it is the news of
     the silence, and is drawn. `was` is stamped by the bridge, so a re-posted batch merges.
+  - **Telegram** lines come from the same feed of its own bridge: the service messages of a
+    room, and the account's own view of its chats.
   - **Teams** reads every system event by its detail type, in its own fields; a
     team-wide event stands in the primary channel, and a deleted channel is also said
     deleted in itself. The account's chats are watched themselves too
@@ -1942,8 +1944,7 @@ The checkpoint weighs the pictures with the rows (`mediaTokens`), so a window he
 them reaches `compactAt` sooner, at the API's own rates: an image a token per 28×28 patch,
 capped at 4,784 on the high-resolution tier, a PDF page its text and an image of the page.
 An image's part carries its pixels (`file.width`, `file.height`), read off its header when
-the bytes land: `saveMedia` reads the bytes it stores, `filePartOf` the object it names, and
-the WhatsApp webhook the files the bridge landed through `/media` before their batch. A
+the bytes land: `saveMedia` reads the bytes it stores, `filePartOf` the object it names. A
 sticker without them weighs WhatsApp's 512×512, any other image the cap. A part carries no
 page count, so a PDF's pages are guessed from its size.
 
@@ -2112,10 +2113,10 @@ invalidates nothing) and **authority** (the non-spoofable operator channel — u
   down while the access stands: a WhatsApp socket dropped, every Slack socket gone two
   minutes), `failing` (the service answers with refusals or errors: a poll three sweeps
   without a read, each poll of the account keeping its own word on the row so it fails
-  while any does), `bridge_down` (the WhatsApp connector asks after each session every
-  30s, and three rounds without an answer are a bridge not there, which says nothing of
-  itself; a round it answers writes the bridge's word, `signed_out` for a session it does
-  not hold), `suspended` (WhatsApp barred the number for a while). A send the service
+  while any does), `bridge_down` (a bridged connector, WhatsApp's or Telegram's, asks after
+  each session every 30s, and three rounds without an answer are a bridge not there, which
+  says nothing of itself; a round it answers writes the bridge's word, `signed_out` for a
+  session it does not hold), `suspended` (WhatsApp barred the number for a while). A send the service
   refused as signed out (`SignedOut`) marks the account too, and the next one that lands
   marks it back. An owned row's move to `signed_out` also writes one line into its owner's
   mind, `<system kind="signed_out" since="…">google ana@example.com is signed out</system>`,
@@ -4162,11 +4163,11 @@ every write to `config` or `agents`, a hand edit included (`config_version`), so
 asks the count and reads the org again only when it moved; on the Supabase tier an
 invocation already builds itself from the store. Main reads this way the machinery's
 knobs, the clock, the policy, the processors, the edge a sign-in's link is made on and the
-WhatsApp bridge's address, and when the count moved it brings every agent in line with
+bridges' addresses, and when the count moved it brings every agent in line with
 its row beside the work, never under it. What a process reads only at its start is the
 exception, and short: where the store is, the edge's port, the tunnel's argv, and the keys
 a connector's spec names (`ConnectorSpec.start`: the surfaces Google and Microsoft listen
-to, the address Teams subscribes at, whether the WhatsApp bridge is liquen's own). `liquen
+to, the address Teams subscribes at, whether a bridge is liquen's own). `liquen
 restart` takes those up, and code.
 
 **Commands write the store, never the file.** `liquen agent <name>` is an upsert: it makes
@@ -4359,13 +4360,13 @@ loudly, the same law as an unknown config key.
   single process, so a connection is *up or down*: either half dying takes the connection
   down and the supervisor brings both back together. Half-alive (inbound flowing, outbound
   silently dead — the failure that reads as a broken agent) is not a representable state.
-  WhatsApp's unit holds a third part when the org names no bridge: the whatsmeow bridge,
-  started as the process's child, its lines tagged with the connection's, and ended with
-  the process however the process ends (CONNECTORS §3).
+  WhatsApp's unit and Telegram's hold a third part when the org names no bridge: the
+  service's own, started as the process's child, its lines tagged with the connection's,
+  and ended with the process however the process ends (CONNECTORS §3).
 - **One order, the door's, and no IPC.** The log is the bus; every process tails it, so
   main and the connections start in any order. The edge takes connections before the
   connections start (`raise`, src/start.ts), since a connection's start may be what makes
-  its service push: the whatsmeow bridge connects within a second. The wait is bounded
+  its service push: WhatsApp's bridge connects within a second. The wait is bounded
   (`EDGE_WAIT_MS`), so an edge that does not come up keeps no connection down. A child
   finds the org the way every process does (cwd walks up to `config.yaml`) and env rides
   through untouched (secrets only).
@@ -4409,7 +4410,7 @@ loudly, the same law as an unknown config key.
   src/edge.ts; `serveIngest`, src/connect/serve.ts). The location is the whole address, so a connector declares
   nothing to be reachable, two orgs on one machine never meet, and a socket somebody
   already answers on is refused rather than stolen. Whatever dials the org on this host —
-  a browser here, the whatsmeow bridge, `gh webhook forward` — dials the edge,
+  a browser here, a bridge, `gh webhook forward` — dials the edge,
   `http://localhost:<edge.port>/<service>/…`, and a door that needs the org up says so in
   a sentence and waits for it (`requireIngest` · `requireEdge`, src/connect/declare.ts).
 - **One public door, and the tunnel is nobody's business.** Every address a service is

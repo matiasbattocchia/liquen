@@ -1,0 +1,139 @@
+/** connect/bridge/testing.ts — a bridge in memory, for the tests of what speaks to one, and
+ *  the door a sign-in goes through to it. */
+
+import type { ConnectionRow, MembershipRow } from "../../store/connections.ts";
+import { newId } from "../../store/id.ts";
+import type { ReadQuery } from "../../store/log.ts";
+import type { Draft, Event } from "../../types.ts";
+import type { Bridge } from "./child.ts";
+import type { BridgeConfig } from "./config.ts";
+import type { BridgeKind } from "./kind.ts";
+import type { Door } from "./pairing.ts";
+import type { Reach } from "./session.ts";
+
+/** One request the bridge was asked. */
+export interface Call {
+  method: string;
+  /** Decoded, its query off. */
+  path: string;
+  query: Record<string, string>;
+  headers: Headers;
+  body?: Record<string, unknown>;
+}
+
+/** What a route answers: a JSON body, a whole response, or either worked out of the call. */
+export type Route = unknown | ((call: Call) => unknown);
+
+/** A bridge answering by `METHOD /path`, each call recorded; no route is a 404 with no
+ *  body, as something between would answer. `reach` finds an account's session on it, named
+ *  `<account>@acme`. */
+export function fakeBridge(
+  routes: Record<string, Route> = {},
+): { bridge: Bridge; reach: Reach; calls: Call[] } {
+  const calls: Call[] = [];
+  const answer = async (input: string | URL | Request, init?: RequestInit) => {
+    init?.signal?.throwIfAborted();
+    const url = new URL(String(input));
+    const call: Call = {
+      method: init?.method ?? "GET",
+      path: decodeURIComponent(url.pathname),
+      query: Object.fromEntries(url.searchParams),
+      headers: new Headers(init?.headers),
+      ...(typeof init?.body === "string" ? { body: JSON.parse(init.body) } : {}),
+    };
+    calls.push(call);
+    const route = routes[`${call.method} ${call.path}`];
+    if (route === undefined) return new Response(null, { status: 404 });
+    const said = typeof route === "function" ? await route(call) : route;
+    return said instanceof Response ? said : Response.json(said);
+  };
+  const bridge: Bridge = {
+    base: "http://bridge",
+    token: "tok",
+    fetch: answer as typeof fetch,
+    where: "http://bridge",
+  };
+  return {
+    bridge,
+    calls,
+    reach: (account) => Promise.resolve({ bridge, session: `${account}@acme` }),
+  };
+}
+
+/** A refusal as a bridge words it. */
+export const refusal = (
+  status: number,
+  code: string,
+  message = code,
+  more: Record<string, unknown> = {},
+): Response => Response.json({ code, message, ...more }, { status });
+
+/** A route that answers the next of `answers` at each call, and the last from then on. */
+export const each = (...answers: Route[]): Route => (call: Call) => {
+  const next = answers.length > 1 ? answers.shift() : answers[0];
+  return typeof next === "function" ? next(call) : next;
+};
+
+/** The door of a sign-in to `kind`'s bridge, over a map and a log kept in memory. The bridge
+ *  speaks liquen's contract, takes any rule and ends any session; `routes` says the rest.
+ *  `rows` are the connections that stand, `heard` the newest line the log holds of any. */
+export function fakeDoor(
+  kind: BridgeKind,
+  routes: Record<string, Route>,
+  opts: {
+    account?: string;
+    phone?: string;
+    rows?: ConnectionRow[];
+    heard?: string;
+    cfg?: Partial<BridgeConfig>;
+  } = {},
+) {
+  const account = opts.account ?? "5491100000000";
+  const { bridge, calls } = fakeBridge({
+    "GET /capabilities": { contract: "2.1", history: { at_pairing: true } },
+    [`PUT /sessions/${account}@acme/filter`]: {},
+    [`DELETE /sessions/${account}@acme`]: {},
+    ...routes,
+  });
+  const connections: ConnectionRow[] = [];
+  const memberships: MembershipRow[] = [];
+  const published: Event[] = [];
+  const read: ReadQuery[] = [];
+  const door = {
+    kind,
+    bridge,
+    root: "/nowhere/acme",
+    cfg: {
+      bridgeUrl: "http://bridge",
+      organizationId: null,
+      ingestUrl: null,
+      delivery: "push",
+      historyDays: 60,
+      bios: true,
+      ...opts.cfg,
+    },
+    edgePort: 8787,
+    log: {
+      agents: () =>
+        Promise.resolve([{
+          agentId: "ana",
+          mind: "mind@ana",
+          ...(opts.phone ? { phone: opts.phone } : {}),
+        }]),
+      connections: () => Promise.resolve(opts.rows ?? []),
+      aliases: () => Promise.resolve([]),
+      read: (q: ReadQuery) => {
+        read.push(q);
+        return Promise.resolve(opts.heard ? [{ ts: opts.heard } as Event] : []);
+      },
+      upsertConnections: (rows: ConnectionRow[]) => Promise.resolve(void connections.push(...rows)),
+      upsertMemberships: (rows: MembershipRow[]) => Promise.resolve(void memberships.push(...rows)),
+      publish: (e: Draft) => {
+        const stored = { ...e, id: e.id ?? newId() } as Event;
+        published.push(stored);
+        return Promise.resolve(stored);
+      },
+    },
+  } as unknown as Door;
+  return { door, calls, connections, memberships, published, read };
+}

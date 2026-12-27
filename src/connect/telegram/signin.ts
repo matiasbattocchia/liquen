@@ -1,36 +1,31 @@
 /**
- * connect/telegram/signin.ts — Telegram's sign-in as main holds it: a page
- * (connect/page.ts).
+ * connect/telegram/signin.ts — Telegram's sign-in as main holds it (connect/signin.ts): a
+ * page (connect/page.ts).
  *
  * The page asks for the phone number, filled from the row when it holds one. Telegram
  * sends the account a code, and the page asks for it, then for the two-step password when
  * the account has one. A wrong code or password asks again; any other failure asks for
- * the number again, the ticket left open. The sign-in runs here, in main, the library
- * loaded only for it, and is held in memory: a restart begins the page again. Once the
- * account is known the ticket judges it (its id pins a reconnect, its phone matches a
- * grant for another agent), and the grant is written by the CLI door's path
- * (`connectTelegram`).
+ * the number again, the ticket left open. The pairing is followed here, in main
+ * (`bridge/pairing.ts`), and what the page waits on is held in memory: a restart begins the
+ * page again, and the number given again goes on with the pairing the bridge holds for it.
  */
 
 import { digits, type FlowCtx, type Gate, SIGN_IN_MS, type SignInFlow } from "../signin.ts";
 import { endPage, type Form, formPage, pageHandler, pageStart, whose } from "../page.ts";
 import type { TicketRow } from "../../store/credentials.ts";
-import type { SignInOptions } from "./client.ts";
-import type { TgPeer } from "./wire.ts";
-import { APP_KEY } from "./config.ts";
-import { connectTelegram } from "./connect.ts";
-
-type Wants = "code" | "password";
+import { follow, openPairing, settle, type Step } from "../bridge/pairing.ts";
+import { type DoorOptions, doorway } from "../bridge/signin.ts";
+import { SPEC } from "./config.ts";
+import { KIND } from "./release.ts";
 
 /** What the page shows next: a step the sign-in waits on, how it ended, or why it failed
  *  before anyone was judged. */
-type Next = { wants: Wants; wrong: boolean } | { over: Response } | { error: string };
+type Next = { wants: Step; wrong: boolean } | { over: Response } | { error: string };
 
 /** One sign-in under way: what it waits on, and the page that answers next. */
 interface Run {
-  wants?: Wants;
+  wants?: Step;
   give?: (answer: string) => void;
-  wrong?: Wants;
   next: PromiseWithResolvers<Next>;
   abort: AbortController;
   timer?: ReturnType<typeof setTimeout>;
@@ -39,11 +34,10 @@ interface Run {
 /** How long a page waits on Telegram for its next step. */
 const STEP_WAIT_MS = 60_000;
 
-type SignIn = (o: SignInOptions) => Promise<{ session: string; self: TgPeer }>;
-
 export function createTelegramSignIn(
-  opts: { signIn?: SignIn; stepWaitMs?: number } = {},
+  opts: DoorOptions & { stepWaitMs?: number } = {},
 ): SignInFlow {
+  const { ready, door } = doorway(KIND, SPEC, opts);
   const runs = new Map<string, Run>();
   const stepWaitMs = opts.stepWaitMs ?? STEP_WAIT_MS;
 
@@ -110,72 +104,40 @@ export function createTelegramSignIn(
     runs.set(t.ticket, run);
     let waiting: PromiseWithResolvers<string> | undefined;
     run.abort.signal.addEventListener("abort", () => waiting?.reject(new Error("it lapsed")));
-    const ask = (kind: Wants): Promise<string> => {
-      waiting = Promise.withResolvers<string>();
-      const answer = waiting;
-      run.wants = kind;
+    const give = (wants: Step, wrong: boolean): Promise<string> => {
+      const answer = waiting = Promise.withResolvers<string>();
+      run.wants = wants;
       run.give = (s) => {
         run.give = undefined;
         answer.resolve(s);
       };
-      const wrong = run.wrong === kind;
-      run.wrong = undefined;
-      run.next.resolve({ wants: kind, wrong });
+      run.next.resolve({ wants, wrong });
       return answer.promise;
     };
 
+    const say = (next: Next) => {
+      end(t.ticket, run);
+      run.next.resolve(next);
+    };
     (async (): Promise<Next> => {
-      const app = await ctx.creds.get(APP_KEY);
-      if (!app?.value.api_id || !app.value.api_hash) {
-        throw new Error("Telegram's application is not in the vault");
-      }
-      const signIn = opts.signIn ?? (await import("./client.ts")).signIn;
-      const { session, self } = await signIn({
-        apiId: Number(app.value.api_id),
-        apiHash: app.value.api_hash,
+      const at = await door(ctx);
+      const opened = new Date().toISOString();
+      const pairing = await openPairing(at, {
+        ...(t.agentId ? { agent: t.agentId } : {}),
+        self: t.extra.self === true,
         phone,
-        code: () => ask("code"),
-        password: () => ask("password"),
-        onQr: () => {},
-        invalid: (kind) => void (run.wrong = kind),
-        sent: () => {},
-        signal: run.abort.signal,
       });
-      const verdict = await gate.judge(t.ticket, {
-        address: self.id,
-        ...(self.phone ? { phone: self.phone } : {}),
-      });
-      if ("refused" in verdict) {
-        return { over: endPage("Not connected", verdict.refused, false, 403) };
-      }
-      try {
-        await connectTelegram({
-          signIn: () => Promise.resolve({ session, self }),
-          ...(verdict.agent ? { principal: verdict.agent } : {}),
-          self: t.extra.self === true,
-          creds: ctx.creds,
-          store: ctx.log,
-          publish: ctx.log.publish,
-        });
-      } catch (err) {
-        await gate.failed(t.ticket, messageOf(err));
-        return { over: endPage("Not connected", messageOf(err), false, 502) };
-      }
-      await gate.landed(t.ticket, self.id);
-      const who = self.username ? `@${self.username}` : self.name ?? self.id;
+      const { signal } = run.abort;
+      const paired = await follow(at, pairing, { give }, { signal, pollMs: opts.pollMs });
+      const done = await settle(at, paired, t, gate, opened);
       return {
-        over: endPage("Connected", `Telegram ${who} is connected. You can close this page.`, true),
+        over: "refused" in done ? endPage("Not connected", done.refused, false, 403) : endPage(
+          "Connected",
+          `Telegram ${done.who} is connected. You can close this page.`,
+          true,
+        ),
       };
-    })().then(
-      (next) => {
-        end(t.ticket, run);
-        run.next.resolve(next);
-      },
-      (err) => {
-        end(t.ticket, run);
-        run.next.resolve({ error: messageOf(err) });
-      },
-    );
+    })().then(say, (err) => say({ error: err instanceof Error ? err.message : String(err) }));
     return run;
   };
 
@@ -208,13 +170,7 @@ export function createTelegramSignIn(
     life: () => SIGN_IN_MS,
 
     async prepare(ask, ctx) {
-      const app = await ctx.creds.get(APP_KEY);
-      if (!app?.value.api_id || !app.value.api_hash) {
-        throw new Error(
-          "no Telegram application in the vault yet: `liquen connect telegram app` at the " +
-            "terminal adds it",
-        );
-      }
+      await ready(ctx);
       const row = (await ctx.log.agents()).find((a) => a.agentId === ask.agent);
       const hint = ask.phone ?? row?.phone;
       return hint ? { hint } : {};
@@ -245,8 +201,4 @@ export function createTelegramSignIn(
       start: pageStart("telegram"),
     },
   };
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

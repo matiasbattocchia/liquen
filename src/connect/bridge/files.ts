@@ -1,0 +1,106 @@
+/**
+ * connect/bridge/files.ts — the files a batch names, brought from the bridge to the store.
+ *
+ * A bridge names each file by its own `media/<id>` and holds the bytes until the item is
+ * acknowledged. A live batch's are fetched before its lines are published, so a line never
+ * names a file that is not there. One that will not come becomes what a bridge sends in its
+ * place, a `media_placeholder` that says what the file was: at once when the bridge refuses
+ * it, and once it has failed for `FILE_WAIT_MS` otherwise, since the lines behind it wait.
+ * A history's files are named the same way and left on the platform.
+ *
+ * What was fetched for an item that is not in yet is remembered, so the item handed over
+ * again asks for nothing twice.
+ */
+
+import { saveMedia } from "../../store/media.ts";
+import type { Storage } from "../../store/storage.ts";
+import { ask, bridgeError, sessionPath } from "./call.ts";
+import type { Bridge } from "./child.ts";
+import type { BridgeBatch, BridgeContent, BridgeFile } from "./wire.ts";
+
+/** How long a file may take, from the platform to the bridge to here. */
+const FETCH_MS = 10 * 60_000;
+/** How long a file that keeps failing holds the lines behind it. */
+export const FILE_WAIT_MS = 20 * 60_000;
+/** How many files are remembered. */
+const KEPT = 1_000;
+
+/** A file the bridge names, by its uri there. */
+type Theirs = BridgeFile & { uri: string };
+
+const theirs = (file: BridgeFile | undefined): file is Theirs =>
+  file?.uri !== undefined && /^\/?media\//.test(file.uri);
+
+/** The content with no file to offer: what it was, and all else it said. */
+function placeholder(content: BridgeContent, { uri: _uri, ...was }: Theirs): BridgeContent {
+  return { ...content, type: "data", kind: "media_placeholder", file: was };
+}
+
+export interface FilesDeps {
+  bridge: () => Promise<Bridge>;
+  storage: Storage;
+  /** A file let go, and why. */
+  onError: (err: unknown) => void;
+  now?: () => number;
+}
+
+/** What names a batch's files as the store keeps them, for one session. Throws when one is
+ *  still to come. */
+export type Files = (session: string, batch: BridgeBatch) => Promise<BridgeBatch>;
+
+export function createFiles(deps: FilesDeps): Files {
+  const now = deps.now ?? Date.now;
+  const asked = new Map<string, { since: number; kept?: Promise<BridgeFile | null> }>();
+
+  /** The file as the store keeps it; null when the bridge refuses it. */
+  const fetched = async (session: string, file: Theirs): Promise<BridgeFile | null> => {
+    const id = file.uri.slice(file.uri.lastIndexOf("/") + 1);
+    const path = `${sessionPath(session)}/media/${encodeURIComponent(id)}`;
+    const res = await ask(await deps.bridge(), "GET", path, undefined, { timeoutMs: FETCH_MS });
+    if (!res.ok) {
+      const refusal = await bridgeError(res);
+      const { code } = refusal;
+      if (code === undefined || code >= 500 || code === 429) throw refusal;
+      deps.onError(
+        new Error(`${file.name ?? file.mime_type} is not to be had: ${refusal.message}`),
+      );
+      return null;
+    }
+    return await saveMedia(deps.storage, new Uint8Array(await res.arrayBuffer()), {
+      mime_type: file.mime_type,
+      ...(file.name ? { name: file.name } : {}),
+    });
+  };
+
+  const landed = (session: string, file: Theirs): Promise<BridgeFile | null> => {
+    const key = `${session} ${file.uri}`;
+    const one = asked.get(key) ?? { since: now() };
+    asked.set(key, one);
+    // the oldest goes first: a Map keeps insertion order
+    if (asked.size > KEPT) asked.delete(asked.keys().next().value!);
+    return one.kept ??= fetched(session, file).catch((err) => {
+      if (now() - one.since >= FILE_WAIT_MS) {
+        deps.onError(new Error(`${file.name ?? file.mime_type} never came: ${err}`));
+        return null;
+      }
+      one.kept = undefined;
+      throw err;
+    });
+  };
+
+  return async (session, batch) => {
+    if (!batch.messages) return batch;
+    const messages = [];
+    for (const m of batch.messages) {
+      const file = m.content?.file;
+      if (!theirs(file)) {
+        messages.push(m);
+        continue;
+      }
+      const kept = batch.history ? null : await landed(session, file);
+      const content = kept ? { ...m.content, file: kept } : placeholder(m.content, file);
+      messages.push({ ...m, content });
+    }
+    return { ...batch, messages };
+  };
+}

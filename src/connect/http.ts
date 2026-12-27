@@ -46,10 +46,19 @@ function transportFailure(err: unknown): string | null {
   return inner.replace(/^error sending request for url \([^)]*\): /, "");
 }
 
-/** A request that never reached the service, said as a sentence: no host, or no answer
- *  within the bound. A plain `Error` to `entry` (§9); its class is for a caller that must
- *  tell "the wire refused" from "the wire was not there" (the poll's wedge). */
-export class Unreached extends Error {}
+/** A request the service never answered, said as a sentence: no host, or no answer within
+ *  the bound. A plain `Error` to `entry` (§9); its class is for a caller that must tell
+ *  "the wire refused" from "the wire was not there" (the poll's wedge), and `asked` for one
+ *  that must know whether the service may have heard: false when no connection was made. */
+export class Unreached extends Error {
+  constructor(message: string, readonly asked: boolean) {
+    super(message);
+  }
+}
+
+/** The transport's word for a connection it never made: whatever failed after one, a
+ *  service that heard and did not answer among it, wears another. */
+const NO_CONNECTION = /client error \(Connect\)/;
 
 /** `fetchImpl` whose transport failures are plain `Error`s with a sentence: the runtime's
  *  network failure (`transportFailure`) becomes `cannot reach <host> — <cause>`, and the
@@ -64,9 +73,14 @@ export function said(fetchImpl: typeof fetch, timeoutMs: number): typeof fetch {
       return await fetchImpl(input, init);
     } catch (err) {
       const cause = transportFailure(err);
-      if (cause !== null) throw new Unreached(`cannot reach ${hostOf(input)} — ${cause}`);
+      if (cause !== null) {
+        throw new Unreached(
+          `cannot reach ${hostOf(input)} — ${cause}`,
+          !NO_CONNECTION.test(cause),
+        );
+      }
       if (err instanceof DOMException && err.name === "TimeoutError") {
-        throw new Unreached(`no answer from ${hostOf(input)} within ${bound}`);
+        throw new Unreached(`no answer from ${hostOf(input)} within ${bound}`, true);
       }
       throw err;
     }

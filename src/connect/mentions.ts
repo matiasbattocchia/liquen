@@ -4,9 +4,9 @@
  * encoded at the frontier.
  *
  * Per wire: Slack's encoding is liquen's job (`@Name` → `<@U…>`, `#chan` → `<#C…>`,
- * specials → `<!here>`); WhatsApp's is the bridge's (`content.mentions` [{address, name}]
- * drives its `@<name>` → `@digits` rewrite and ContextInfo.MentionedJID on texts and
- * captions alike), so liquen hands it the mentions the text carries.
+ * specials → `<!here>`); WhatsApp's and Telegram's is their bridge's, which finds each
+ * `@<name>` of `content.mentions` [{address, name}] in a text or a caption, so liquen hands
+ * it the mentions the text carries, spelled as the text spells them.
  */
 
 import { claimMentions, type NameEntry } from "../mentions.ts";
@@ -40,13 +40,14 @@ export function encodeSlackText(text: string, mentions: NameEntry[]): string {
     .replace(SPECIAL, "<!$1>");
 }
 
-/** The line's people a WhatsApp text or caption writes, for the bridge's encoder, each
- *  once. WhatsApp has no channel mention. */
-export function whatsappMentions(text: string, mentions: NameEntry[]): NameEntry[] {
+/** The line's people a text or a caption writes, for a bridge's encoder, each spelling
+ *  once. No bridge has a channel mention. */
+export function bridgeMentions(text: string, mentions: NameEntry[]): NameEntry[] {
   const out: NameEntry[] = [];
   for (const c of claimMentions(text, mentions.filter((e) => e.type !== "#"))) {
-    if (out.some((m) => m.address === c.address && m.name === c.name)) continue;
-    out.push({ address: c.address, ...(c.name ? { name: c.name } : {}) });
+    const name = text.slice(c.index + 1, c.index + c.length);
+    if (out.some((m) => m.address === c.address && m.name === name)) continue;
+    out.push({ address: c.address, name });
   }
   return out;
 }

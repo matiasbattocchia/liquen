@@ -50,10 +50,10 @@ Deno.test("the address grammar: one base, the service first, the leg after", () 
 Deno.test("routeOf: an ingest is handed the path under its root, a door the path as it came, anything else is no route", () => {
   assertEquals(routeOf("/github/ingest"), { service: "github", leg: "ingest", rest: "/" });
   assertEquals(routeOf("/github/ingest/"), { service: "github", leg: "ingest", rest: "/" });
-  assertEquals(routeOf("/whatsapp/ingest/sessions/events"), {
+  assertEquals(routeOf("/whatsapp/ingest/media/a.jpeg"), {
     service: "whatsapp",
     leg: "ingest",
-    rest: "/sessions/events",
+    rest: "/media/a.jpeg",
   });
   assertEquals(routeOf("/google/oauth/callback"), {
     service: "google",

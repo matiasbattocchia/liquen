@@ -3,10 +3,9 @@
 *Companion to [DESIGN.md](DESIGN.md) (§3 ingest-as-classifier, §4 identity/credentials, §9
 deployment tiers) and [PROJECT.md](PROJECT.md) (the arc). This file is the per-service map:
 what each connector costs, what it reuses, and where it breaks the mould. Status
-2026-11-13. Landed: GitHub (v0.1 preview), Slack, WhatsApp (the bridge), Telegram (an
-account's MTProto session), Google (Gmail in
-and out, the calendar poll, the `gws` grant), Microsoft (Outlook mail in and out, the
-calendar poll, Teams pushed both ways, the Graph skill).*
+2026-12-27. Landed: GitHub (v0.1 preview), Slack, WhatsApp and Telegram (a bridge each, one
+connector), Google (Gmail in and out, the calendar poll, the `gws` grant), Microsoft
+(Outlook mail in and out, the calendar poll, Teams pushed both ways, the Graph skill).*
 
 | | Google | Microsoft |
 |---|---|---|
@@ -92,8 +91,8 @@ starts, the shape it takes, goes in the spec's `start` list, and `liquen reload`
 change to it with the `liquen restart <name>` that takes it up. Every connection has
 `enabled` beside its own knobs: false runs nothing for it and keeps the rest, and `liquen
 connect <name>` sets it true again. Secrets never enter the file — they live in the vault (slack and github keep
-their app, bot, and grants there, and the WhatsApp bridge liquen runs its bearer) or, for a
-bridge someone else runs, in env (`WA_BRIDGE_TOKEN`).
+their app, bot, and grants there, and a bridge liquen runs its bearer) or, for a bridge
+someone else runs, in env (`WA_BRIDGE_TOKEN`, `TG_BRIDGE_TOKEN`).
 
 A connector is reached through the org's edge (DESIGN §9, `src/edge.ts`), and it listens
 where it lives: `serveIngest(root, name, handler)` serves the ingest on
@@ -189,16 +188,16 @@ The model key is not a tool credential and is never fronted: `liquen connect ai 
 A connector's subsection holds what is **that service's**: the addresses of its wire, the
 scopes it asks for, the events it maps, the tenant it files the org under. A value that is
 merely *arbitrary and fixed* is a constant at the top of the file that uses it, not a knob:
-how often the pairing door polls the bridge is `POLL_MS` in `whatsapp/connect.ts`. And
+how often a pairing asks its bridge is `POLL_MS` in `bridge/pairing.ts`. And
 liquen's own address is stated once at most — to a service that keeps it, by the door
 that hands it over (below).
 
 A door may **decide** a knob's value the way `liquen init` decides the org's clock — what a
 human would otherwise type, typed once and written with the connection's scope in the
-store, so the org says it from then on. `connections.whatsapp.organizationId` is the case: the whatsmeow bridge is
-multi-tenant, orgs sharing one bridge each name their own, and the first pairing,
-whether `liquen connect whatsapp` or the `connect` tool asked it, names the tenant after
-the org's folder. Set it beforehand to
+store, so the org says it from then on. `connections.whatsapp.organizationId` is the case,
+and Telegram's: a bridge is multi-tenant, orgs sharing one each name their own, and the
+first pairing, whether `liquen connect` or the `connect` tool asked it, names the tenant
+after the org's folder. Set it beforehand to
 choose otherwise, in `config.yaml`; a connection already declared is left as found.
 
 When a connector also **prints an app definition** — slack's manifest, the prefill link
@@ -257,9 +256,9 @@ nothing, so the row in the log is what was sent.
 Where a conversation on your wire is a face of an agent's mind (DESIGN §4), the connector
 records it on the connection row under `extra.mirrors`, and the alias view reads it there:
 
-- `self` — the account's self-conversation, on a row an agent owns (the Slack self-DM;
-  Telegram's Saved Messages, the account's own id, written by its door; WhatsApp derives
-  its own and needs none).
+- `self` — the account's self-conversation, on a row an agent owns: the Slack self-DM, a
+  WhatsApp number's chat with itself, Telegram's Saved Messages. The last two are the
+  account's own address, written by the sign-in.
 - `dms` — member → conversation: a principal's DM with an account an agent owns, or in a
   workspace a member's DM with the shared bot, theirs when their own agent runs and counts
   them. Written by the ingest the first time that member writes there, when the DM's id is
@@ -324,17 +323,18 @@ const publish = keptToSelf(marked(log.publish, createMarks({ read, knobs })), lo
 
 which leaves out what the gate would refuse, by the same rows, so a publish tried again
 never meets a refusal. Skip the rest of the account before mapping it where the wire
-costs something: Telegram's ingest maps only Saved Messages, so nothing else has its file
-fetched or its stranger's about text read, and WhatsApp's leaves every other chat's lines
-out of a batch before reading it, so no picture of theirs is measured and no typing placed. Such an account imports no history: Telegram's
-import is skipped, a WhatsApp pairing asks the phone for none, and the ingest drops a
-history batch on the row whatever the bridge sends. The agent does not speak through the
-account (`speaksThrough`), so no send, book or room reaches it.
+costs something. On WhatsApp and Telegram the sign-in has the bridge hear that chat alone
+(`self` in the session's rule, §3), so nothing else reaches the ingest, and the ingest
+leaves out any other chat's lines before it reads them: no file of theirs is fetched, no
+about text read, no typing placed. Such an account imports no history: its pairing asks
+for none, and the ingest drops a history batch on the row whatever the bridge sends. The
+agent does not speak through the account (`speaksThrough`), so no send, book or room
+reaches it.
 
-A row must say it before its first line lands. Telegram's door writes the row before the
-process opens the session. A WhatsApp row is made by main when the pairing lands
-(`landWhatsApp`); the bridge's session events only move the state of a row that stands,
-and the batches it sends before then are refused at the gate and sent again.
+A row must say it before its first line lands. The sign-in writes the row of a bridged
+account when its pairing lands (`land`, `bridge/pairing.ts`); the bridge's words only move
+the state of a row that stands, and what it hands over before then waits there and comes
+again.
 
 ### A sign-in's history: from where the listening stopped
 
@@ -343,10 +343,11 @@ A connector that imports history at a sign-in imports what the log is missing an
 account before the sign-in, leaving out what lands whether the wire is up or not
 (imported history, the mirror's copies, an agent's sends, the door's note, the account's
 own mind surfaces), and `historySince` starts the range there, never further back than
-the connection's `historyDays`. Telegram's process imports every chat from that moment. A
-WhatsApp pairing names it to the bridge as `history_since` (or `no_history`), since the
-phone hears the ask at pairing alone: the bridge asks the phone for the whole days back to
-it and posts no message older.
+the connection's `historyDays`. A bridged pairing names it to the bridge as `history_since`
+(or `no_history`). WhatsApp's phone hears the ask at pairing alone, so the bridge asks it
+for the whole days back to that moment and hands over no message older. Telegram keeps its
+history on the server and brings none with the pairing (`history.at_pairing`), so the
+connection's process reads it after, chat by chat (§3).
 
 ### The address book: the service keeps it, the name carries it
 
@@ -379,7 +380,7 @@ on its accounts.
 ### The rooms: the service opens them, the port asks
 
 A service whose API opens and changes conversations — Slack's `conversations.*`, Graph's
-chats and channels, whatsmeow's groups — keeps them, and the connector's port
+chats and channels, a bridge's chats — keeps them, and the connector's port
 (`XiPorts.rooms`, one per service) asks it: `open` for `send` to a list of people there,
 `members` · `join` · `leave` · `add` · `remove` · `rename` for the `conversation` tool. Each
 leg answers within its call and keeps no queue, so the tool result is the whole outcome
@@ -410,24 +411,22 @@ name the wire gave it, which is what the send lands under.
 
 Most services take a file by **push** — Slack's `files.uploadV2`, Gmail's MIME body: liquen
 reads the bytes and sends them. Some take a **link** the service fetches instead (the
-whatsmeow bridge, Twilio's `MediaUrl`, the Cloud API's `link`), and that link has to
+WhatsApp and Telegram bridges, Twilio's `MediaUrl`, the Cloud API's `link`), and that link has to
 point back at liquen. It names a kept object: a file of the agent's workspace is put in
 the object store first.
 
 It points back **relatively**. `signMediaPath` (`store/media.ts`) mints
 `ingest/media/<payload>.<mac>` — the object's key and an expiry, HMAC'd with a key in the
-vault — and the service resolves it against the address it already delivers to. That
+vault — and it is resolved against the address the service delivers to. That
 address is the connector's own ingest, `<base>/<service>/ingest`; a relative reference
 replaces its last segment, so the path names `ingest` again and lands at
 `<base>/<service>/ingest/media/…`, a prefix in the base included. The edge hands the ingest
-`/media/…`, and the same door the service posts events at serves it, so the ingest's
-address is said once, not once per leg. Who says it is the pairing door: a whatsmeow
-bridge may serve many orgs, and `liquen connect whatsapp` registers this org's
-ingest as the session's `webhook_url`, which the bridge keeps with the session and dials
-for everything about it — batches, media, lifecycle, and the relative media path. The
-value is `connections.whatsapp.ingestUrl`, null ⇒ this machine's edge
-(`http://localhost:<edge.port>/whatsapp/ingest`), which holds for the bridge liquen runs
-and for any bridge on the same host; a bridge elsewhere declares the one it can reach.
+`/media/…`, and the same door the service posts to serves it, so the ingest's address is
+said once, in `connections.<service>.ingestUrl`: a bridged pairing registers it as the
+session's `webhook_url`, and each send resolves its file's link against it. Null is this
+machine's edge (`http://localhost:<edge.port>/<service>/ingest`), which holds for the
+bridge liquen runs and for any bridge on the same host; for a bridge elsewhere the org
+declares the one it can reach.
 
 Three properties come from signing rather than remembering: verification holds no state,
 so the ingest and the dispatch can be different processes; a restart doesn't invalidate a
@@ -442,7 +441,8 @@ Two homes, one shape (role-named files, each optional — `ingest.ts` · `dispat
   microsoft, mercadopago).
   Cross-service helpers (`flavor.ts`, `mentions.ts`, `mirror.ts`, `errors.ts`, `status.ts`)
   and the grammars a kind of connector shares (`poll.ts`, `calendar.ts`, `mail.ts`) live at
-  `src/connect/` root.
+  `src/connect/` root, and the connector the bridged services share in `src/connect/bridge/`
+  (§3).
 - **Custom** — `<org>/connectors/<name>/`, beside the org's `config.yaml`. Connectors are
   code and ship with the org's image (`data/` is the volume — state only); an org's
   deployment is the package + `connectors/` + config, and a package upgrade is a version
@@ -459,8 +459,9 @@ child process with the remaining args — a name with a slash is taken as a modu
 row soft-deleted (the gate closes, the ingested history stays readable), its secret out of
 the vault unless another live connection shares it, and `connections.<service>` out of the
 catalog with the service's last connection. A token grant, which has no row, is removed by
-its vault key. The platform's side — the app install, the OAuth grant, the paired device —
-is revoked on the platform, and the door's last line says where. `deno task start` runs
+its vault key. A bridged account is logged out through its bridge; elsewhere the platform's
+side, the app install or the OAuth grant, is revoked on the platform, and the door's last
+line says where. `deno task start` runs
 every declared connection the same way: `src/connect/<name>/run.ts` if it ships,
 else `<org>/connectors/<name>/run.ts`.
 
@@ -510,82 +511,131 @@ delta-sync helper.** Everything else is the Slack/GitHub shape repeated.
 
 ---
 
-## 3. WhatsApp — reuse the bridge, don't rewrite it
+## 3. WhatsApp and Telegram: a bridge each, one connector
 
-`~/open-bsp-whatsmeow` (Go, ~1.5kloc + whatsmeow) is the asset, and it is further along
-than a rewrite would reach in months:
+A WhatsApp number and a Telegram account speak protocols of their own over a session that
+must stay up. Two Go programs hold them, open-bsp-whatsmeow and open-bsp-gotd, and serve
+one HTTP contract, whose `API.md` is the same in both repositories. So a bridged account is
+ONE connector here, `src/connect/bridge/`, and a service's own folder holds what differs:
+its catalog, its door, and `release.ts`, whose `KIND` (`bridge/kind.ts`) is the whole list of
+what tells one bridge from the other. What an account does is written once, for both.
 
-- text · media (image/audio/video/document/sticker, encrypt+upload / fetch+decrypt) ·
-  reactions · locations · vCards · replies (quote ↔ `re_message_id`) · edits · revokes ·
-  delivery/read receipts in · typing in (a `typing` entry of the batch, logged; heard while the session shows online,
-  which a send's `engaged_until` holds it until) · read
-  receipts + typing out · pushnames · the address book,
-  both ways (`sender_saved` on every message it names, `POST /dispatch` `{type: "contact"}`
-  to write an entry, `GET /contacts/{address}?q=…` to look one up — on a fork of
-  whatsmeow carrying `tulir/whatsmeow#1247`)
-- **QR *and* phone-code pairing** with rotation polling, logout, session-death notification
-- history sync import (chunked; a pairing asks the phone for a full sync of 60 days,
-  `HISTORY_DAYS` on the bridge), group subjects → conversation names, **LID → phone
-  canonicalization**
-- polls and votes, orders (`order`, the Cloud API's shape), group invitations
-  (`group_invite`), each a data part the render draws as it is; a message it cannot read
-  arrives as `unsupported`, `type` naming its kind (`placeholder`, `undecryptable`,
-  `edit`, …), never as silence
+What each bridge hands over, item by item, and what liquen does with it is that bridge's
+`CONTRACT.md`. A change to what the ingest reads changes its column there. liquen speaks
+contract 2.1, and a bridge before it is refused in a sentence that says so.
 
-What the bridge posts, item by item, and what liquen and OpenBSP each do with it is the
-bridge's `CONTRACT.md`. A change to what this ingest reads changes its column there.
+| File | What it is |
+|---|---|
+| `kind.ts` | what tells one bridge from another |
+| `child.ts`, `release.ts` | the bridge liquen runs, or the one `bridgeUrl` names; the release and its checksums |
+| `call.ts` | one call, and what its refusal means |
+| `pairing.ts`, `signin.ts` | a sign-in: the pairing, followed until the account is in, and the map it writes |
+| `session.ts` | a session's standing, its rule, its end |
+| `ingest.ts`, `files.ts`, `entities.ts`, `bio.ts` | what the bridge says, read into the log: the lines, their files, a text's formatting, a stranger's about |
+| `pull.ts`, `history.ts`, `readers.ts`, `again.ts` | the reads liquen makes: a stream that is asked for, the history a pairing brings none of |
+| `dispatch.ts` | the agents' sends, each said once |
+| `contact.ts`, `rooms.ts` | the address book and the rooms, for main |
+| `probe.ts` | whether the bridge is there |
+| `run.ts` | the connection's process, all of it together |
 
-Its contract is already liquen-shaped:
+**The bridge liquen runs.** With `connections.<service>.bridgeUrl` null, the connection's
+process takes the release this package pins, a static binary for Linux or macOS checked
+against its SHA-256 and kept in the user's cache, and starts it as its child. Its store is
+a SQLite file in `data/<service>/`, its door a socket at `data/run/<service>.bridge.sock`
+that only the org's user may open, and its bearer a vault row minted before it first
+starts. The bridge, the ingest and the dispatch are one restart unit, and the bridge holds a
+pipe from the process, so it ends when the process does, however that happens. Nobody
+installs Go, runs Docker or sets a token. A URL in `bridgeUrl` names a bridge someone else
+runs instead, on `WA_BRIDGE_TOKEN` or `TG_BRIDGE_TOKEN`; the connection's process reads which
+it is at its start.
 
-- **Inbound**: it POSTs webhook batches to an OpenBSP-side endpoint.
-- **Outbound**: `POST /dispatch` `{type, record, media_url?}` → `{external_id, status}`;
-  4xx = permanent, 5xx = transient.
-- **Pairing**: `POST /sessions` → `{session_id, status: "pending", qr_code?|pairing_code?}`,
-  `GET /sessions/pending/{id}` to poll, `GET|DELETE /sessions/{address}`. This is exactly
-  §4's *"the pairing CODE is 8 chars of text and flows through the mind conversation"* —
-  no dedicated UI needed.
-- **`external_id = wmw.<own>.<chat>.<sender>.<id>`** — the sender segment encodes direction
-  (sender == own) and the group participant, so reactions and quotes reconstruct the full
-  WhatsApp MessageKey with no lookup. Our upsert-on-`external_id` absorbs it unchanged.
-- *"Phone-sent messages become outgoing rows"* **is** §4's coexistence case, already solved
-  on their side.
+**A session is a stream, and there is one way in.** The bridge owes an account's traffic in
+the order it happened: batches of messages, edits, deletes, receipts, room lines and
+typing, and the session's own words (`connected`, `logged_out`, `gap`) among them. It hands
+it over a page at a time, posted to the ingest (`delivery: push`), or answered when asked
+(`delivery: pull`, for an org no bridge can post to). A page is the same either way and so
+is its taking (`take`, `ingest.ts`): the items in order, each batch one transaction with its
+files fetched first. A page is taken once all of it is in, which a post's 2xx says, or the
+next question. A log that is away, a row the sign-in has yet to write or a file still to
+come takes nothing: the bridge keeps the page and hands it over again, with what is behind
+it. So liquen holds no queue and tries nothing twice, a restart of either loses nothing, and
+no line comes before the one it follows. What waits longer than the session's window (12
+hours, unless its operator says otherwise) the bridge drops, and says so with a `gap`, which
+the run log names. What cannot be read is said there too, by its ids, and taken.
 
-**Decision: liquen runs the bridge's own release as a child of the connection, and
-`connect/whatsapp/` satisfies its three contracts.** The webhook batch → map → `publish`
-(the ingest half); liquen's dispatch subscriber → `POST /dispatch` (the dispatch half);
-`liquen connect whatsapp` → the session endpoints (the door). Ports work, not a rewrite,
-and one codebase serves two hosts: OpenBSP runs it hosted for its edge functions, and
-liquen runs it beside the connection. A Baileys/TS reimplementation trades the asset for
-cosmetic homogeneity and re-earns every edge case above.
+**What acts on a message that is not in the log** follows the log's own law, for every kind
+and both services: a line (an edit, a reaction, a delete) lands naming the message's id, and
+reads as one with it whenever a history brings it; a stamp on the message's row (a receipt,
+the deleted mark) is let go without the row.
 
-**The bridge liquen runs** (`whatsapp/bridge.ts`, `whatsapp/release.ts`). With
-`connections.whatsapp.bridgeUrl` null, the connection's process takes the release this
-package pins, a static binary for Linux or macOS checked against its SHA-256 and kept in the
-user's cache, and starts it as its child. Its store is a SQLite file in `data/whatsapp/`,
-its door a socket at `data/run/whatsapp.bridge.sock` that only the org's user may open, and
-its bearer a vault row minted before it first starts. The bridge, the ingest and the dispatch
-are one restart unit, and the bridge holds a pipe from the process, so it ends when the
-process does, however that happens. Nobody installs Go, runs Docker or sets a token. A URL in
-`bridgeUrl` names a bridge someone else runs instead, on `WA_BRIDGE_TOKEN`, and the
-connection's process reads which it is at its start.
+**Files** are fetched from the bridge by the name it gives them (`media/<id>`) and kept
+before their line lands. One the bridge refuses, or one that has failed for twenty minutes,
+becomes a `media_placeholder` that says what it was. A history's files are named and left on
+the platform.
 
-Frictions, all small:
+**A send is said once.** Each content is one `POST /sessions/{session}/dispatch` under an
+`Idempotency-Key`, the row's id and the content's place in it, and the bridge derives the
+platform's own message id from it. A row offered again is answered as it was, and a send cut
+short between two files goes on from there. A call that may have gone out and nobody can say,
+a 504 or an answer that never came, is `unconfirmed`: the row says so and is never offered
+again. Anything the bridge says it did not send is, on the sweeper's steps.
 
-- **Key custody**: §4 says session keys land in the vault (`kind: "session"`). whatsmeow
-  owns its store, and its keys move with every message, so no fixed credential can be
-  lifted out: the bridge keeps them on the data volume, and the vault holds its bearer.
-  The frontier is intact either way — the agent touches neither.
-- `organization_id` (theirs) ↔ the connection address (ours).
-- **One replica by design** — a WhatsApp session is a single WebSocket, so one bridge holds
-  it, and a second bridge on the same socket refuses to start. Not horizontally scalable;
-  a constraint to remember on edge.
-- Unofficial protocol: ban risk, no templates, no business features. Status/stories are
-  dropped (not conversations), and so is a channel the account only follows. History media
-  imports as metadata only.
+**The sign-in** (`pairing.ts`). `POST /sessions` opens a pairing with the tenant, where the
+traffic goes and the history it asks for, and the platform says what the person does next:
+scan a QR that rotates, type a code on the phone (WhatsApp by number), or give back the code
+and the two-step password (Telegram by number). Once the account is in, main judges it
+against its ticket, by its address and its phone, writes the session's rule (every chat, or
+`self` alone for an account kept to its chat with itself), then the row, the membership and
+the note. A refused account's session is ended, unless a connection stands on it. Signing
+in again replaces the session and keeps its stream. `liquen connect --remove` logs the
+account out through the bridge, so its devices no longer list liquen.
 
-Inherits one open item from Slack, in WA clothing: **principal's personal number →
-`mind:<agent>` alias AT INGEST**, before routing (§4) — the agent must never treat its own
-principal as a peer.
+**Names, marks and rooms.** Each line names its people and its room, and carries the chat's
+marks (`muted`, `archived`), how many are in the room, whether the account is an admin there
+and the community it belongs to. The crowd rule (`connect/marks.ts`) reads the counts and
+drops them; the community stays as `extra.community`. A room's change is the room's own line
+(§1) from whoever made it, and its identity is the change itself, so a batch handed over
+again merges. An echo of our send merges by its id, and a line typed on the phone is the
+account speaking.
+
+**Mind surfaces.** On an account an agent owns, its chat with itself is `mirrors.self`, and a
+member's direct chat is recorded as `mirrors.dms` the first time they write there, before
+that line lands: a principal's DM with the agent's own account steers it (DESIGN §4). A
+member is known by their own connected account, or by the phone the platform shows against
+the one the roster declares. A member hiding their number with no account connected is
+nobody the classifier knows, and their DM stays the account's like any other. A shared
+account reaches anyone, so its DMs and groups steer nobody: they are the shared inbox.
+
+**A stranger's about text.** For a sender the book does not hold, in a direct chat or a
+private group, the ingest reads what they wrote about themselves and stamps it on the first
+line they write in each conversation (`sender_about`, the line's `about`). The read is
+rationed on the account's own session: one at a time, three seconds apart, a week
+remembered, a rate limit obeyed. A direct chat's first line waits up to four seconds for it;
+a group's does not wait. `connections.<service>.bios: false` reads none.
+
+**The address book** (`XiPorts.contact`) is the account's: `lookup` finds its entries by
+name or number, `write` saves a person or takes them out, `profile` asks who an address
+reaches and answers the name they go by and their about text.
+
+**The rooms** (`XiPorts.rooms`) go through the bridge's `/chats` routes. One person unnamed
+is their own chat, resolved to the address their lines arrive under; a list named by
+`subject` is a group made with those people; a bare list of two or more is refused with the
+way to name it, and so is `#name`, since a bridge makes groups alone. `members`, `add`,
+`remove`, `rename` and `leave` are the platform's own, its refusals passed through, and a
+seat it would not fill fails `add` naming the person. `join` enters a Telegram room by its
+public handle or its invite link; WhatsApp has none to give.
+
+**Key custody.** The session's keys move with its messages, so no fixed credential can be
+lifted out of a bridge: it keeps them on the data volume, and the vault holds its bearer.
+The agent touches neither. One bridge holds a session, and a second on the same socket
+refuses to start: not horizontally scalable, a constraint to remember on edge.
+
+### WhatsApp's own
+
+Unofficial protocol: ban risk, no templates, no business features. Status and stories are
+dropped, being no conversation, and so is a channel the account only follows. An
+`external_id` is `whatsapp:wmw.<account>.<chat>.<sender>.<id>`, a whole WhatsApp MessageKey,
+so a reaction or a quote needs no lookup.
 
 `conversation.kind` from the jid shape (§4): individual → `direct`, group jid → `group`,
 a broadcast list (`…@broadcast`) and a channel (`…@newsletter`) → `broadcast`.
@@ -606,44 +656,18 @@ only follows is dropped by the bridge, in live traffic, history and the rooms fe
 Telegram drops a channel it follows. Followers are anonymous and reactions are counts, so
 no line in a channel names a reactor.
 
-**A group's lines say what the group is.** Every message, edit and room line of a group
-carries how many are in it and whether the account is an admin or super-admin there
-(`conversation_members`, `conversation_admin`; `members`, `admin` on a room line), and the
-name of the community it sits in, from the group's linked parent. The bridge reads them
-with the group's info, keeps them, and reads them again when WhatsApp announces a change to
-the group; a history import reads every group at once. The ingest puts the first two on the
-draft's conversation, where the marked publish (`connect/marks.ts`) reads them against
-`connections.whatsapp`'s `crowd`, `busy` and `follow` and drops them, and the community on
-the row as `extra.community`. A mention of the account and the connection are the same
+**A group's lines** carry the subject on every one, and each change WhatsApp announces is a
+`room` line: a message pinned for everyone, the line's `ref` naming it and `until` when the
+pin lapses; an invite link reset, with the link; a rename (`renamed` on the feed, so the
+subject a group is first seen with makes none); who joined and who left, from whoever made
+it, or the first who moved when someone came in by the group's link (`reason: "invite"`),
+since a line with no sender is the account speaking. The account's own arrival is one too:
+added, it alone joined; a group made with it in arrives with its founding roster. A removal
+is resolved against the roster on the bridge, so a LID-addressed group takes it under the
+JID it holds the person by. A mention of the account and the connection are the same
 address, the account's own digits, so a line for the account needs no `self`.
 
-**The rooms are the account's** (`src/connect/whatsapp/rooms.ts`, the rooms port of §1),
-over the bridge's `/groups/{session}` routes on the same bearer the dispatcher posts with:
-`open` with a name is `POST /groups/{session}` — a group made under that subject with the
-people in it, the account seated by WhatsApp's own rule — and answers the group's JID and
-the subject the bridge kept; `members` reads the roster (`GET`, canonical digits, the
-name the wire has for each, the admin seats marked); `add` and `remove` post and delete
-on `/members`; `rename` is a `PATCH` of the subject; `leave` a `DELETE` of the group. One
-person unnamed is their own chat, answered without a call; a bare list of two or more is
-refused with the way to name it, and so is `#name`, since WhatsApp makes no channel. No
-`join`: a group is entered by invite, which no address carries. The bridge passes
-WhatsApp's own refusals through as 4xx — 403 when the account is no admin of the group,
-404 for a group it is not in or a person not on the roster, 406 for a subject it will
-not take — and a seat the server would not fill is named with the code: on `add` the
-call fails naming each, on `open` the group exists and its roster says who is in. A
-removal is resolved against the roster on the bridge, so a LID-addressed group takes it
-under the JID it holds the person by. What the log sees afterwards is what the bridge
-posts of the group: its subject on every line, and each change WhatsApp announces as
-the group's `room` line (§1) — a message pinned for everyone, the line's `ref` naming it
-and `until` when the pin lapses; an invite link reset, with the link — a rename
-(`renamed` on the feed, so the subject a group is
-first seen with makes none), who joined, who left — from whoever made it, or the first
-who moved when someone came in by the group's link (`reason: "invite"`): a line with no
-sender is the account speaking. The account's own arrival is one too: added, it alone
-joined; a group made with it in arrives with its founding roster. The line's identity is
-the change — the group, the time, who moved, the name — so a batch posted again merges.
-An admin seat, a description and a setting are lines too, each field in the room's
-vocabulary.
+Telegram's own is §10.
 
 ## 4. Slack — landed; two threads dangling
 
@@ -1051,179 +1075,58 @@ across all apps.
 - Graph CLI retirement — https://devblogs.microsoft.com/microsoft365dev/microsoft-graph-cli-retirement/
 - CLI for Microsoft 365 — https://github.com/pnp/cli-microsoft365 (`src/Auth.ts`, `src/request.ts`)
 - Graph notifications via Event Grid — https://learn.microsoft.com/en-us/azure/event-grid/subscribe-to-graph-api-events
-- `open-bsp-whatsmeow` README + source (`~/open-bsp-whatsmeow`)
+- `open-bsp-whatsmeow` and `open-bsp-gotd`: README, `API.md`, `CONTRACT.md`
 
-## 10. Telegram: an account's session, over MTProto
+## 10. Telegram: what is its own
 
-`src/connect/telegram/` connects a Telegram account, a person's or the org's, as the
-account itself: what its phone sees, the connector sees. The wire is MTProto, through
-mtcute (`jsr:@mtcute/deno`), and the session is the account's own, shown under Telegram →
-Settings → Devices.
+A Telegram account, a person's or the org's, is connected as the account itself, over
+MTProto: what its phone sees, the connector sees, and the session is shown under Telegram →
+Settings → Devices. The connector is the bridged one of §3; here is what only Telegram has.
 
-**Where it breaks the mould: nothing is served.** Telegram pushes over the session's own
-connection, so there is no ingest address, no carrier and no edge. The session is the
-carrier, and the first of the five pieces is a handler of its events. The other four
-stand as they are.
+**The application.** `liquen connect telegram app` asks for an application's api id and hash
+(my.telegram.org → API development tools) and stores them as `telegram:app`. The bridge
+liquen runs signs every session of the org in as that application; one someone else runs
+has its own. `liquen connect telegram [agent]`, or `--shared`, signs an account in: a QR
+code to scan (Settings → Devices → Link Desktop Device), or with `--phone` the code Telegram
+sends, then the two-step password when the account has one.
 
-**One process holds each session.** A second client on the same session costs the account
-the session, so `run.ts` opens every account's once and shares it: the ingest listens on
-it, the dispatcher posts through it, and main's ports ask it across
-`data/run/telegram.port.sock` (`port.ts`). It sits beside the edge's leg folders, so the
-edge never forwards there, and the file opens for its owner alone.
-
-**The SDK stops at `client.ts`.** It fills the plain shapes of `wire.ts` (a peer, a
-message, an entity, a service message) and one interface, `TgWire`. Every other file
-reads those, pure over data.
-
-| File | What it is |
-|---|---|
-| `connect.ts` | the door: `app` stores the api id and hash; an account signs in by QR or by code |
-| `client.ts` | the session through mtcute: events in, calls out, refusals in the dispatch contract |
-| `ingest.ts` | events mapped and published, the classifier, a channel's gap |
-| `dispatch.ts` | the agents' sends: text as entities, files, replies, edits, deletes, reactions |
-| `port.ts` | the address book and the rooms, across the socket |
-| `reactions.ts` | a message's set of reactions, against what the log holds |
-| `accounts.ts` | the sessions held open, in line with the store |
-| `end.ts` | a removal's end of an account's session on Telegram |
-| `bio.ts` | a stranger's about text, read sparingly |
-| `text.ts` | common markdown to Telegram's entities and back |
-
-**The door.** `liquen connect telegram app` asks for the application's api id and hash
-(my.telegram.org → API development tools) and stores them as `telegram:app`; every session
-of the org signs in as that application. `liquen connect telegram [agent]`, or `--shared`,
-signs an account in: a QR code to scan (Settings → Devices → Link Desktop Device), or with
-`--phone` the code Telegram sends, then the two-step password when the account has one.
-It writes the session string to the vault as `telegram:<user id>`, one connection row at
-the user id, and the grant's note; an owned account's Saved Messages is its
-`mirrors.self`. With `--self` the row keeps the account to its Saved Messages (§1, an
-account kept to its chat with itself). A running process takes the account up when that note
-lands, and leaves every other account's session as it was.
-
-**The accounts follow the store** (`accounts.ts`). The sessions the process holds are the
-live rows with a session in the vault, brought in line at boot, on a door's note, and
-every minute: an account signed in opens, one signed in again swaps its session and ends
-the old one on Telegram.
-
-**A removal ends the session** (`end.ts`). A session whose key leaves the vault can never
-be used again, so `liquen connect --remove telegram:<id>` ends it on Telegram before it
-deletes the key: it asks the running process over its socket (`accounts/end`), which logs
-the session out and forgets its cache; with no process answering, or none holding the
-session, the removal logs it out itself. The reconcile ends a session too, when its row
-stands soft-deleted and its key is gone, two facts only a removal writes; a row a read
-merely leaves out is closed with its session kept. If Telegram cannot be reached, the
-removal says so and points to Devices.
-
-**A sign-in imports the history.** An opening that follows a sign-in reads every chat from
-where the listening stopped, never further back than `historyDays` (60; §1, a sign-in's
-history), one chat at a time behind the live session, sitting out a flood wait, and
-publishes it as `backfill`: kept and searchable, never news. A self-only account imports
-none. After the sign-in,
-any line dated before it is history, the import's and the session's replay alike. A file
-is named and left on Telegram, and a stranger's about text is not read. The sign-in is the
-door's grant note; the one whose history is in is kept beside the cache
-(`data/telegram/<id>.history`), so a restart resumes and a new sign-in imports again.
-
-**The credential and the cache.** The vault holds the session string. mtcute keeps a
-SQLite file per account under `data/telegram/`: the peers it has met, with the access
-hashes a call names them by, and the update cursors. The credential is taken in at every
-opening, so a new sign-in replaces the key and keeps the rest, the account's own.
+**The history is read after the sign-in** (`bridge/history.ts`), since Telegram keeps it on
+the server and brings none with the pairing. The sign-in writes on the row what is owed
+(`extra.history`: from where the listening stopped, until the sign-in), and the connection's
+process reads it chat by chat behind the live lines, waiting out a rate limit for as long
+as it lasts, as `backfill`. The mark comes off once every chat is in; a read cut short by
+a restart begins again, and what it had brought merges by its id. A chat Telegram refuses is
+said and passed over.
 
 **Addresses.** The connection is the account's user id. A conversation is its marked id,
 as Telegram's own clients spell it: a user's id, `-<id>` for a basic group, `-100<id>`
 for a supergroup or a channel. `conversation.kind` comes from the chat's type: a user is
 `direct`, a basic group or a supergroup a `group`, a supergroup with a public handle a
 `channel`, and a channel the account posts in a `broadcast`. A channel the account only
-follows is a newsletter, and nothing of it is published.
+follows is a newsletter, and nothing of it is published. A forum is one conversation: its
+topics are not told apart.
 
-**A forum's topics are conversations.** A topic is `<chat>/<topic>`, the topic being its
-opening message's id: `-1009000/45`. General is topic 1 and takes every line that names no
-topic. A topic is the kind its supergroup is, named by its own title, and its lines carry
-the forum's name as `extra.community` (`<conv community>`). The titles are read once and
-kept current by the topics' service messages. A delete names only the chat, so it takes
-the conversation of the line it deletes, read from the log; a reaction says its topic. A
-send to a topic goes into it, and the rooms port acts on the supergroup, save `rename`,
-which renames the topic. Rows the log holds under a forum's plain address stay there.
+**`external_id`** is `telegram:tgd.<account>.<chat>.<message id>`. An edit is its own event
+under its own id. A delete in a direct chat or a basic group names the message alone; the
+bridge finds its chat, and the ingest reads it off the row where it could not.
 
-**Room facts.** A group's lines carry its member count and whether the account is its
-creator or an admin (`conversation.members`, `conversation.admin`), which the crowd rule
-reads before the line lands (`connect/marks.ts`) and the row drops. A basic group says
-both on itself; a supergroup's count is read off its full chat once in six hours. Every
-line is published through the marks.
-
-**`external_id`** is `telegram:<account>.<message id>` in a direct chat or a basic group,
-whose ids the account's inbox shares, and `telegram:<account>.<chat>.<message id>` where
-the chat numbers its own. An edit is its own event keyed on the edit's time; a delete is
-the delete event plus a `deleted` stamp on the original; a read receipt stamps the newest
-message the other side saw. The account's line typed on a phone is the same shape on a
-new id.
-
-**Mind surfaces.** On an account an agent owns, Saved Messages is `mirrors.self`, and a
-member's direct chat is recorded as `mirrors.dms` the first time they write there, before
-that line lands: a principal's DM with the agent's own account steers it (DESIGN §4). A
-member is known by their own connected account, or by the phone Telegram shows against
-the one the roster declares. A member hiding their number with no account connected is
-nobody the classifier knows, and their DM stays the account's like any other. A shared
-account reaches anyone, so its DMs and groups steer nobody: they are the shared inbox.
-
-**Room lines.** A service message is the room's line (§1), one `room` part from whoever
-made the change: created, added, joined (by link, by approval), left, removed, the title,
+**Room lines** are Telegram's service messages: created, added, joined, left, the title,
 the photo, a pin (pointing at its message), the disappearing timer, a call, a move to a
-supergroup (`moved`). In a forum, what changes the supergroup is General's line, and a
-topic made, renamed, closed or reopened is that topic's own. A topic's change and any
-service message with no word in the vocabulary ride `changed` under Telegram's own name.
-A person joining Telegram is no room's change and makes no line.
+supergroup (`moved`). One with no word in the vocabulary rides `changed` under Telegram's
+own name. A person joining Telegram is no room's change and makes no line.
 
-**The gap is replayed.** With its cursors kept, the session asks Telegram for what the
-account received while the process was away, and each replayed line merges on its id. A
-supergroup that fell further behind than Telegram replays is read from its history
-instead, from the newest row the log holds of it, a forum's across its topics. A room the
-log never heard is left alone. A publish that fails is tried again until it lands, since the cursor moves on
-either way.
+**Reactions.** Telegram says the whole set a message wears, and the bridge says what changed
+in it. A custom emoji is named `custom:<id>`, having no character. Telegram keeps one glyph
+per person, so the agent's takes the place of the account's own.
 
-**The account's view.** A chat the account muted or archived marks its rows `muted` or
-`archived`, read from the dialog list at boot and kept current from the settings updates.
-Every line of the chat carries the marks, a reaction and a delete as much as a message.
-
-**Reactions** (`reactions.ts`). Telegram says the whole set a message wears, never a
-change, so the set is compared with what the log holds of the message: a glyph with no
-standing add is an add from its person, at the time Telegram gave it, and a standing add
-the set dropped is a remove. A set cut short, as a larger room's is, is read whole from
-the message's reaction list where the account may see it, and said not at all where it
-may not. The agent's own reaction is stamped with the id the ingest would give it, so the
-next set finds it standing; Telegram keeps one glyph per person, more on a premium
-account, so the agent's glyph replaces the account's own, and the dispatcher writes the
-replaced one's remove line, which Telegram never says. A standing add younger than ten
-seconds is not taken back by a set that may predate it.
-
-**The address book** (`XiPorts.contact`) is the account's contact list. `lookup` reads it
-by name, handle or number; `write` saves a person under a name or takes them out; a name
-from the book marks a line `sender_saved`. `profile` asks who an address reaches, a
-handle, a phone or an id, and answers the name they go by and their about text.
-
-**A stranger's about text.** For a sender the book does not hold, in a direct chat or a
-private group, the ingest reads what they wrote about themselves and stamps it on the
-first line they write in each conversation (`sender_about`, the line's `about`). The read
-is rationed on the account's own session: one at a time, three seconds apart, a week
-remembered, a flood wait obeyed. A direct chat's first line waits up to four seconds for
-it; a group's does not wait. `connections.telegram.bios: false` reads none.
-
-**The rooms** (`XiPorts.rooms`). One person unnamed is their own chat, resolved to the id
-their lines arrive under. A list named by `subject` is a group made with those people;
-`#name` is a supergroup, private until someone gives it a handle, so the port answers
-`group` for both. `members` reads the roster, up to a thousand seats; `join` enters a
-public room by its handle; `leave`, `add`, `remove` and `rename` are Telegram's own. A
-seat Telegram would not fill, for the person's privacy settings, fails `add` naming it.
+**A forward is Telegram's own.** It marks as forwarded only what it forwards itself, so the
+bridge forwards the message the send names, and the content goes aside. WhatsApp marks the
+content it is given.
 
 **First contact is by handle.** `@name` is a shape `send` takes, and Telegram is the wire
 that takes it. The dispatcher sends to the handle, and the row moves to the chat the
 message landed in.
 
-**Text.** Telegram carries plain text beside its entities, counted in UTF-16 units. Bold,
-italic, strike, code, a fence and a link cross both ways; a heading goes out as a bold
-line; an `@Name` the room's directory claims goes out as a mention by id.
-
-**Refusals.** A flood wait is a 429, offered again. A session Telegram ended is
-`SignedOut`: the row reads `signed_out` and the door brings it back. Anything else
-Telegram says of a request is permanent.
-
-Open: PROJECT.md, "Telegram: an account's own session, over MTProto".
+**Text.** Telegram carries plain text beside its entities, counted in UTF-16 units; the
+ingest writes them as markdown, and the bridge reads the markdown of a send back into them.
+A message takes one contact card, so several go out as a message each.

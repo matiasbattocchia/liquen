@@ -78,10 +78,12 @@ import {
   warmth,
 } from "./transport/mod.ts";
 import { openCloudflareSandbox, openLocalSandbox, type SessionUpdate } from "./sandbox.ts";
-import { whatsappContact } from "./connect/whatsapp/contact.ts";
-import { whatsappRooms } from "./connect/whatsapp/rooms.ts";
-import { bridgeReach } from "./connect/whatsapp/bridge.ts";
-import { portCall, telegramContact, telegramRooms } from "./connect/telegram/port.ts";
+import { BRIDGES, reachBridges } from "./connect/bridges.ts";
+import { bridgeContact } from "./connect/bridge/contact.ts";
+import { bridgeRooms } from "./connect/bridge/rooms.ts";
+import { sendThrough } from "./connect/bridge/dispatch.ts";
+import type { BridgeKind } from "./connect/bridge/kind.ts";
+import type { Reach } from "./connect/bridge/session.ts";
 import { machine } from "./awake.ts";
 import { slackRooms } from "./connect/slack/rooms.ts";
 import { slackTokenFor } from "./connect/slack/dispatch.ts";
@@ -144,7 +146,6 @@ import { artifactsPort, PUBLISH_SPEC, publishTool } from "./exec/publish.ts";
 import { ARTIFACT_SWEEP_MS, createArtifacts, listArtifacts, sweepArtifacts } from "./artifacts.ts";
 import { createServers, socketOf } from "./artifact-servers.ts";
 import { artifactsSocket } from "./edge.ts";
-import { bridgeSend } from "./connect/whatsapp/dispatch.ts";
 import { serveSocket } from "./connect/serve.ts";
 import { classifyFloors, ensureUser, requireTools, sealSystem } from "./users.ts";
 import { createSecrets } from "./secrets.ts";
@@ -498,35 +499,33 @@ export async function start(
   // through one of the agent's accounts, and a service connected while main runs has its
   // ports already there
   //
-  // the address book (§9): one port per service that keeps one — whatsapp's rides the
-  // bridge the dispatcher already talks to, on the same bearer, and carries both legs:
-  // `contact` writes through it, `search` reads through it. The bridge is the org's as it
-  // stands at each call: the one liquen runs until a URL names another
-  const reach = bridgeReach(dir, creds);
-  const bridge = () => {
-    const url = catalog()?.connections?.whatsapp?.bridgeUrl;
-    return reach(typeof url === "string" ? url : null);
-  };
   // a service's port answers while the service is on, and refuses in a sentence while it
   // is disabled
   const on = <T extends object>(service: string, port: T): T =>
     guarded(port, () => {
       if (isDisabled(org, service)) throw disabled(service);
     });
-  // telegram's ports ask the connector's process, which alone holds each account's session
-  const telegram = portCall(dir);
-  const contact: XiPorts["contact"] = {
-    whatsapp: on("whatsapp", whatsappContact(bridge)),
-    telegram: on("telegram", telegramContact(telegram)),
-  };
+  // a bridged service's ports ride the bridge its dispatcher talks to, on the same bearer
+  const reach = reachBridges(
+    dir,
+    creds,
+    log,
+    (service) => catalog()?.connections?.[service]?.bridgeUrl,
+  );
+  const bridged = <T extends object>(port: (kind: BridgeKind, reach: Reach) => T) =>
+    Object.fromEntries(
+      BRIDGES.map((k) => [k.service, on(k.service, port(k, reach[k.service]))]),
+    );
+  // the address book (§9): one port per service that keeps one, for both its legs:
+  // `contact` writes through it, `search` reads through it
+  const contact: XiPorts["contact"] = bridged((_, reach) => bridgeContact(reach));
   // the rooms (§9): one port per service whose API opens and changes conversations, over
   // the vault the dispatcher posts with — so a room is opened by the grant that speaks in
-  // it; whatsapp's rides the bridge, whose session is the grant
+  // it; a bridge's session is the grant
   const rooms: XiPorts["rooms"] = {
     slack: on("slack", slackRooms({ tokenFor: slackTokenFor(creds) })),
     microsoft: on("microsoft", teamsRooms({ broker: createGrantBroker({ creds }), creds })),
-    whatsapp: on("whatsapp", whatsappRooms(bridge)),
-    telegram: on("telegram", telegramRooms(telegram)),
+    ...bridged(bridgeRooms),
   };
 
   let stopped = false;
@@ -1086,13 +1085,16 @@ export async function start(
         },
         send: async (from, phone, text) => {
           if (isDisabled(org, "whatsapp")) throw disabled("whatsapp");
-          await bridgeSend(await bridge())({
-            id: crypto.randomUUID(),
-            external_id: "",
-            organization_address: from.connection,
-            conversation_address: phone,
-            content: { version: "1", type: "text", kind: "text", text },
-            status: {},
+          const { bridge, session } = await reach.whatsapp(from.connection);
+          const id = crypto.randomUUID();
+          await sendThrough(bridge, session, {
+            record: {
+              id,
+              organization_address: from.connection,
+              conversation_address: phone,
+              content: { type: "text", kind: "text", text },
+            },
+            key: id,
           });
         },
       }),

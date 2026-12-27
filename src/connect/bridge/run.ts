@@ -1,0 +1,271 @@
+/**
+ * connect/bridge/run.ts — a bridged connection as ONE process, the same for every bridge:
+ * the whole bridge seam, one restart unit. `liquen start` spawns it for `connections.<service>`;
+ * the bridge liquen runs (when the org names none, `child.ts`), the ingest and the dispatch
+ * live and die together: any of them dying takes the whole connection down and all come back
+ * together. Half-alive (inbound flowing, outbound silently dead) is not a representable state.
+ * The bridge starts first, so a door that waits for the ingest finds the bridge answering too;
+ * what it posts before the ingest opens, it keeps and posts again. SIGTERM stops every part
+ * the way main stops: no new work, drain what is in flight, exit.
+ *
+ * Inbound is one way in (`ingest.ts`), for the pages a bridge posts to the served address and
+ * for the ones asked of it (`readers.ts`): the stream of an account signed in to be asked
+ * (`pull.ts`) and the history a sign-in left owed (`history.ts`). The readers follow the map:
+ * at the start, when a sign-in's note lands, and every `RECONCILE_MS`. The files either
+ * names are fetched from the bridge (`files.ts`). The address serves the outbound bytes too:
+ * `/media/<signed>` is minted by the outbound half and verified here from the vault's key. The
+ * signature IS the authorization, so the route sits BEFORE the bridge-token check.
+ *
+ * Outbound is the posting loop (`dispatch.ts`) and the probe (`probe.ts`). Every call goes to
+ * the bridge as the org states it then. Each line is published through the room marks
+ * (`connect/marks.ts`), and on an account kept to its chat with itself only there
+ * (`connect/self.ts`).
+ *
+ * The body runs under `entry` (§9): a boot that cannot go on is a REFUSAL — a port already
+ * held, a config the file got wrong, a bridge too old — and the person reading the
+ * supervisor's lines is owed the sentence, not the frames.
+ */
+
+import { type ConnectorSpec, findRoot, orgFlag, type RoomKnobs, settingsOf } from "../../config.ts";
+import { entry } from "../../entry.ts";
+import { type BridgeConfig, bridgeConfig, ingestUrlOf } from "./config.ts";
+import type { Credentials } from "../../store/credentials.ts";
+import type { Log } from "../../store/log.ts";
+import { mediaSecret, serveMedia, signMediaPath } from "../../store/media.ts";
+import { isStored, type Storage } from "../../store/storage.ts";
+import { DispatchError } from "../errors.ts";
+import { heartbeat } from "../health.ts";
+import { createMarks, marked } from "../marks.ts";
+import { keptToSelf } from "../self.ts";
+import { serveIngest } from "../serve.ts";
+import { exitOnStop } from "../stop.ts";
+import { type Bios, createBios } from "./bio.ts";
+import { capabilitiesOf, OldBridge } from "./call.ts";
+import { type Bridge, bridgeReach, ingestToken, runBridge } from "./child.ts";
+import { personAt } from "./contact.ts";
+import { createBridgeDispatch, sendThrough } from "./dispatch.ts";
+import { createFiles } from "./files.ts";
+import { owedOf, readHistory } from "./history.ts";
+import { createBridgeIngest } from "./ingest.ts";
+import type { BridgeKind } from "./kind.ts";
+import { grantSender } from "./pairing.ts";
+import { createProbe, PROBE_MS } from "./probe.ts";
+import { pulled, pullSession } from "./pull.ts";
+import { createReaders, type Read, RECONCILE_MS } from "./readers.ts";
+import { reachOf, sessionOf, statusOf } from "./session.ts";
+
+const messageOf = (err: unknown): string => err instanceof Error ? err.message : String(err);
+
+export interface SeamDeps {
+  root: string;
+  log: Log;
+  creds: Credentials;
+  storage: Storage;
+  /** The org's bridge, as the org states it then. */
+  bridge: () => Promise<Bridge>;
+  /** The bearer the served ingest requires. */
+  token: string;
+  knobs: () => Promise<Pick<BridgeConfig, "bios"> & RoomKnobs>;
+  /** The org's ingest as the bridge reaches it, as the org states it then. */
+  ingestUrl: () => Promise<string>;
+  /** How long an agent's own word keeps a conversation engaged (§2). */
+  engagedMinutes: (agentId: string) => Promise<number>;
+}
+
+/** Both halves over the org's log and its bridge: resident once it returns. Returns stop:
+ *  refuse new deliveries, settle what is in flight. */
+export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Promise<void>> {
+  const { service } = kind;
+  const { root, log, creds, storage, bridge, knobs } = deps;
+  await capabilitiesOf(await bridge(), kind).catch((err) => {
+    // one that is away is the probe's to say
+    if (err instanceof OldBridge) throw err;
+  });
+
+  const reach = reachOf(service, bridge, log);
+
+  /** What each account's strangers wrote about themselves. */
+  const bios = new Map<string, Bios>();
+  const about = async (person: string, waitMs: number, account: string) => {
+    if (!(await knobs()).bios) return undefined;
+    let reads = bios.get(account);
+    if (!reads) {
+      reads = createBios({
+        about: async (who) => (await personAt(reach, account, who))?.profile?.about ?? "",
+        onError: (who, err) => console.error(`[ingest] who ${who} is:`, messageOf(err)),
+      });
+      bios.set(account, reads);
+    }
+    return await reads.of(person, waitMs);
+  };
+
+  const read: Log["read"] = (q) => log.read(q);
+  const ingest = createBridgeIngest(service, {
+    publish: keptToSelf(marked(log.publish, createMarks({ read, knobs })), log),
+    store: log,
+    files: createFiles({
+      bridge,
+      storage,
+      onError: (err) => console.error("[ingest] a file is let go:", messageOf(err)),
+    }),
+    read,
+    about,
+    bridgeToken: deps.token,
+    held: async (session) => await statusOf(await bridge(), session) !== null,
+  });
+  const server = await serveIngest(
+    root,
+    service,
+    async (req) =>
+      await serveMedia(req, storage, () => mediaSecret(creds)) ?? await ingest.handler(req),
+  );
+  console.error(`[ingest] bridge → ${server.addr.path} → ${root}/data/log`);
+
+  // a read that keeps failing is said once, and again when it fails another way
+  const said = new Map<string, string>();
+  const failing = (what: string, err: unknown) => {
+    const why = messageOf(err);
+    if (said.get(what) === why) return;
+    said.set(what, why);
+    console.error(`[ingest] ${what}: ${why}`);
+  };
+  const readers = createReaders(async () => {
+    const wanted = new Map<string, Read>();
+    for (const row of (await log.connections()).filter((r) => r.service === service)) {
+      const session = sessionOf(row);
+      const deps = (what: string) => ({
+        bridge,
+        ingest,
+        store: log,
+        onError: (err: unknown) => failing(what, err),
+      });
+      if (pulled(row)) {
+        const what = `the stream of ${session}`;
+        wanted.set(what, (signal) => pullSession(session, deps(what), signal));
+      }
+      const owed = owedOf(row);
+      if (owed) {
+        const what = `the history of ${session} from ${owed.since} to ${owed.until}`;
+        wanted.set(what, (signal) => readHistory(row, owed, deps(what), signal));
+      }
+    }
+    return wanted;
+  }, failing);
+
+  const stopDispatch = createBridgeDispatch(kind, {
+    subscribe: (l, o) => log.subscribe(l, o),
+    read,
+    send: async (call) => {
+      const at = await reach(call.record.organization_address);
+      return await sendThrough(at.bridge, at.session, call);
+    },
+    // The bytes leave by being FETCHED: the bridge GETs a signed, expiring url off the
+    // INGEST (one door in, §4), out of the object store. The file never rides the log or
+    // the agent's context (§9), and a retry fetches it again.
+    mediaUrl: async ({ file }) => {
+      if (!isStored(file.uri)) throw new DispatchError(`${file.uri}: not a kept file`, 400);
+      const path = await signMediaPath(file.uri, await mediaSecret(creds));
+      return new URL(path, await deps.ingestUrl()).href;
+    },
+    engagedMinutes: deps.engagedMinutes,
+    setDelivery: (id, patch) => log.setDelivery(id, patch),
+    store: log,
+    onSent: (e, id) =>
+      console.error(`[dispatch] sent → ${e.envelope.conversation.address} (${id})`),
+    onError: (e, err) =>
+      console.error(`[dispatch] FAILED → ${e.envelope.conversation.address}:`, err),
+  });
+  let where = (await bridge()).where;
+  console.error(`[dispatch] watching ${root}/data/log → ${where}`);
+
+  let quiet = false; // a bridge that stays away is said once, and once when it is back
+  const probe = createProbe({
+    service,
+    status: async (row) => {
+      const asked = await bridge();
+      where = asked.where;
+      return await statusOf(asked, sessionOf(row));
+    },
+    store: log,
+    onError: (err) => {
+      if (!quiet) console.error(`[dispatch] bridge not answering at ${where}:`, err);
+      quiet = true;
+    },
+    onAnswered: () => {
+      if (quiet) console.error(`[dispatch] bridge answering again at ${where}`);
+      quiet = false;
+    },
+  });
+
+  const reconcile = rounds(() => readers.reconcile(), "[ingest] the accounts to read:");
+  const ask = rounds(() => probe.tick(), "[dispatch] bridge probe:");
+  reconcile.go();
+  ask.go();
+  // a sign-in's note is the moment its account may owe something to be read
+  const unsubscribe = log.subscribe(reconcile.go, {
+    filter: (e) =>
+      e.envelope.service === service && e.envelope.sender?.address === grantSender(service),
+  });
+  const ticks = [setInterval(reconcile.go, RECONCILE_MS), setInterval(ask.go, PROBE_MS)];
+
+  return async () => {
+    ticks.forEach(clearInterval);
+    unsubscribe();
+    for (const reads of bios.values()) reads.stop();
+    await server.shutdown();
+    await reconcile.settled();
+    await readers.stop();
+    await ask.settled();
+    await stopDispatch();
+  };
+}
+
+/** Rounds of one work, each behind the last, a failure said under `what`. */
+function rounds(work: () => Promise<void>, what: string) {
+  let last = Promise.resolve();
+  return {
+    go: () => {
+      last = last.then(work).catch((err) => console.error(what, err));
+    },
+    settled: () => last,
+  };
+}
+
+/** Run `kind`'s connection as this process, until it is told to stop. */
+export async function runConnection(kind: BridgeKind, spec: ConnectorSpec): Promise<void> {
+  await entry(async () => {
+    const { openStore } = await import("../../store/mod.ts");
+    const { liveConfig, liveKnobs } = await import("../../org.ts");
+    const root = findRoot(orgFlag());
+    const { bridgeUrl } = await bridgeConfig(root, spec);
+    const stopBridge = await runBridge(kind, bridgeUrl);
+
+    const store = await openStore(root);
+    const log = await store.log();
+    const creds = await store.vault();
+    const knobs = await liveKnobs<BridgeConfig>(root, spec, log);
+    const org = await liveConfig(root, log);
+    const at = bridgeReach(kind, `${root}/data`, creds);
+    const stop = await seam(kind, {
+      root,
+      log,
+      creds,
+      storage: store.storage(),
+      bridge: async () => await at((await knobs()).bridgeUrl),
+      token: await ingestToken(kind, bridgeUrl, creds),
+      knobs,
+      ingestUrl: async () => ingestUrlOf(kind.service, await knobs(), (await org()).edge.port),
+      engagedMinutes: async (agentId) => settingsOf(await org(), agentId).engagedMinutes,
+    });
+    exitOnStop([
+      async () => {
+        await stop();
+        // the bridge last: a post in flight still has its answer to hear
+        await stopBridge();
+        await creds.close();
+        await log.close();
+      },
+      await heartbeat(kind.service),
+    ]);
+  });
+}

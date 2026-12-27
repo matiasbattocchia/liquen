@@ -123,7 +123,7 @@ export function sniffMime(bytes: Uint8Array): string | null {
   return null;
 }
 
-/** How much of a file `imageSizeOf` reads: a JPEG's frame header can sit behind an EXIF
+/** How much of an image is read for its pixels: a JPEG's frame header can sit behind an EXIF
  *  block of up to 64KB. */
 const SIZE_HEAD = 64 * 1024 + 1024;
 
@@ -172,24 +172,6 @@ export function imageSize(bytes: Uint8Array): { width: number; height: number } 
     }
     default:
       return null;
-  }
-}
-
-/** A kept or local image's pixels, from the head of its bytes; null when it is none or is
- *  gone. */
-export async function imageSizeOf(
-  storage: Storage,
-  uri: string,
-): Promise<{ width: number; height: number } | null> {
-  if (isExternal(uri)) return null;
-  try {
-    if (isStored(uri)) {
-      const bytes = await storage.get(keyOf(uri));
-      return bytes ? imageSize(bytes.subarray(0, SIZE_HEAD)) : null;
-    }
-    return imageSize(await head(pathOf(uri), SIZE_HEAD));
-  } catch {
-    return null;
   }
 }
 
@@ -587,22 +569,6 @@ export async function filePartOf(ref: string, storage: Storage): Promise<FilePar
     kind: kindOf(mime),
     file: { mime_type: mime, uri: ref, ...(name && name !== "/" ? { name } : {}) },
   };
-}
-
-/** The first bytes of a file (sniffing window) — never the whole thing. */
-async function head(path: string, n = 16): Promise<Uint8Array> {
-  const f = await Deno.open(path, { read: true });
-  try {
-    const buf = new Uint8Array(n);
-    let at = 0;
-    for (;;) {
-      const r = await f.read(buf.subarray(at));
-      if (r === null || (at += r) >= n) break;
-    }
-    return buf.subarray(0, at);
-  } finally {
-    f.close();
-  }
 }
 
 /** Raw-byte cap for inlining into a request (base64 ≈ ×4/3; the API caps ~5MB/image).

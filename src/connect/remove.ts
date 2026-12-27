@@ -17,9 +17,8 @@
  *                day it is enabled again.
  *
  * The platform's side is ended where the connector can end it (`end`, before the secret
- * goes: a Telegram account's session). Elsewhere it stays as it is: the app install, the
- * OAuth grant, the paired device are the platform's to revoke, and the last line says
- * where.
+ * goes: a bridge's session, WhatsApp's or Telegram's). Elsewhere it stays as it is: the app
+ * install and the OAuth grant are the platform's to revoke, and the last line says where.
  */
 
 import type { ConnectionRow, Connections } from "../store/connections.ts";

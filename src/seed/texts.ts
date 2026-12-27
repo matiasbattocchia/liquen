@@ -950,17 +950,17 @@ what they said.
   words, its files with their captions, a pin, contact cards) and is marked forwarded, as a
   line that wears \`action="forward"\` is: its sender passed it on, and the words are not
   theirs. To pass on what someone sent, forward it rather than attaching its files again.
-  WhatsApp conversations only. Only \`text\` rides with it, sent after them as a message of
-  your own
-- location: a map pin, sent as its own message after any text or files. WhatsApp
-  conversations only
+  WhatsApp and Telegram conversations only. Only \`text\` rides with it, sent after them as a
+  message of your own
+- location: a map pin, sent as its own message after any text or files. WhatsApp and
+  Telegram conversations only
   - name: the label the pin shows
   - address: the line under the label
 - contacts: contact cards, sent together as their own message after any text, files or pin.
-  WhatsApp conversations only
+  WhatsApp and Telegram conversations only
   - name: the name the card shows
   - phones: its numbers, each with \`+\` and the country code (\`+54 9 11 9999-9999\`) so the
-    card opens a WhatsApp chat
+    card opens a chat with them
 `,
   "system/tools/write.md": `\
 ---

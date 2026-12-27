@@ -70,7 +70,7 @@ function whyUndelivered(e: Event): string {
   const status = e.status ?? {};
   const error = (status.error ?? "").replace(/^\w*Error: /, "");
   if (e.envelope.external_id && !error) return `${e.envelope.service} reported it failed`;
-  if ((status.attempts ?? 0) > 0) {
+  if (status.error_code !== "unconfirmed" && (status.attempts ?? 0) > 0) {
     return `still failing after ${status.attempts} retries${error ? `: ${error}` : ""}`;
   }
   return error || "the service refused it";
@@ -106,7 +106,10 @@ export function undeliveredUpdate(e: Event, use: CallRef, call: string): Update 
     sessionId: e.agent.session_id ?? MIND,
     use,
     call,
-    output: `not delivered: ${whyUndelivered(e)}`,
+    // a send that may have gone out is not said undelivered: its sender looks first
+    output: `${e.status?.error_code === "unconfirmed" ? "not confirmed" : "not delivered"}: ${
+      whyUndelivered(e)
+    }`,
     is_error: true,
     final: true,
   };

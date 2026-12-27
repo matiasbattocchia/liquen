@@ -3418,6 +3418,10 @@ function spelled(address: string): string {
   return shapeOf(address) === "phone" && digits(address) !== "" ? digits(address) : address;
 }
 
+/** The services whose wire has a map pin, a contact card and a forward, each a message of
+ *  its own kind. */
+const MESSENGERS: readonly string[] = ["whatsapp", "telegram"];
+
 const SHAPE_WORD: Record<Shape, string> = {
   phone: "phone number",
   mail: "mail address",
@@ -4031,15 +4035,19 @@ async function execute(
       ? await attached(args.files.map(String), ports.files ?? NO_FILES)
       : { parts: [], paths: {} };
     const glyph = args.react === undefined ? "" : String(args.react);
-    // a pin and a contact card each ride the wire as a message of its own kind (§5 parts):
-    // only WhatsApp has them
+    // a pin and a contact card each ride the wire as a message of its own kind (§5 parts)
+    const messenger = MESSENGERS.includes(envelope.service);
     const location = args.location === undefined ? undefined : locationPartOf(args.location);
-    if (location && envelope.service !== "whatsapp") {
-      throw new Error(`a location rides WhatsApp only — ${to} is on ${envelope.service}`);
+    if (location && !messenger) {
+      throw new Error(
+        `a location rides WhatsApp and Telegram only — ${to} is on ${envelope.service}`,
+      );
     }
     const contacts = args.contacts === undefined ? undefined : contactsPartOf(args.contacts);
-    if (contacts && envelope.service !== "whatsapp") {
-      throw new Error(`a contact card rides WhatsApp only — ${to} is on ${envelope.service}`);
+    if (contacts && !messenger) {
+      throw new Error(
+        `a contact card rides WhatsApp and Telegram only — ${to} is on ${envelope.service}`,
+      );
     }
     // the reference (§5): the model points with the `id` its window showed. Resolving it
     // to the referent — and the referent to the name the WIRE knows it by — is the whole
@@ -4076,11 +4084,13 @@ async function execute(
     }
     if (action === "edit" && !body) throw new Error("`edit` needs the replacement text");
     if (action === "remove" && !glyph) throw new Error("`remove` needs the reaction it lifts");
-    // a forward is the messages it names, as they are: WhatsApp marks each forwarded, and
+    // a forward is the messages it names, as they are: the wire marks each forwarded, and
     // the agent's own words ride after them as a message of their own
     if (originals.length > 0) {
-      if (envelope.service !== "whatsapp") {
-        throw new Error(`a forward rides WhatsApp only — ${to} is on ${envelope.service}`);
+      if (!messenger) {
+        throw new Error(
+          `a forward rides WhatsApp and Telegram only — ${to} is on ${envelope.service}`,
+        );
       }
       if (target || glyph || named !== undefined || files.length || location || contacts) {
         throw new Error(

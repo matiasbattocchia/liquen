@@ -16,7 +16,9 @@ import { findRoot, orgFlag } from "../config.ts";
 import { disableConnection, enableConnection } from "../roster.ts";
 import { entry, report } from "../entry.ts";
 import { openStore } from "../store/mod.ts";
+import { readConfig } from "../org.ts";
 import { moved, reconcile } from "../reload.ts";
+import { endSession } from "./bridge/session.ts";
 import { removeConnection } from "./remove.ts";
 import { SHIPPED } from "./shipped.ts";
 import { moduleArgs } from "../versions.ts";
@@ -159,10 +161,14 @@ async function remove(root: string, target: string): Promise<void> {
       disable: (service) => disableConnection(log, service),
       services: available(root),
       end: async (row) => {
-        if (row.service !== "telegram") return undefined;
-        const { endTelegram } = await import("./telegram/end.ts");
-        const { portCall } = await import("./telegram/port.ts");
-        return await endTelegram(row, { root, creds, call: portCall(`${root}/data`) });
+        const { BRIDGES, reachBridges } = await import("./bridges.ts");
+        const kind = BRIDGES.find((k) => k.service === row.service);
+        if (!kind) return undefined;
+        const { connections } = await readConfig(root);
+        const reach = reachBridges(`${root}/data`, creds, log, (s) => connections[s]?.bridgeUrl);
+        const { bridge, session } = await reach[kind.service](row.address);
+        await endSession(bridge, session);
+        return `its session on ${kind.label} is ended: the account's devices no longer list it`;
       },
     });
     for (const line of said) console.log(line);

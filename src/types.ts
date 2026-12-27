@@ -391,7 +391,9 @@ export interface Lifecycle {
   deleted_at?: string;
   attempts?: number;
   error?: string;
-  error_code?: number;
+  /** The failure's class: an HTTP status, or `unconfirmed`, a send that may have gone out
+   *  (connect/errors.ts). */
+  error_code?: number | "unconfirmed";
   /** When the session that sent it was told it will not go out: failed for good, or
    *  withdrawn (late.ts). */
   reported_at?: string;

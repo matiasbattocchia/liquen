@@ -1,0 +1,338 @@
+import { assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
+import type { MessageEvent } from "../../types.ts";
+import { BRIDGES } from "../bridges.ts";
+import { fakeGate, ticket } from "../testing.ts";
+import { FloodWait } from "./call.ts";
+import { ingestUrlOf } from "./config.ts";
+import type { BridgeKind } from "./kind.ts";
+import { follow, land, openPairing, type Pairing, settle, type Step } from "./pairing.ts";
+import { type Call, each, fakeDoor, refusal } from "./testing.ts";
+
+const [WHATSAPP, TELEGRAM] = BRIDGES;
+
+/** An account as each platform names it: a number, or a user id with its phone beside it. */
+const ACCOUNT: Record<BridgeKind["service"], { address: string; phone: string }> = {
+  whatsapp: { address: "5491100000000", phone: "5491100000000" },
+  telegram: { address: "700100", phone: "5491100000000" },
+};
+const NOW = "2026-12-27T12:00:00.000Z";
+
+const pending = (over: Partial<Pairing> = {}): Pairing => ({
+  pairing: "p1",
+  status: "pending",
+  qr_code: "qr-one",
+  ...over,
+});
+const paired = ({ service }: BridgeKind): Pairing => ({
+  pairing: "p1",
+  status: "paired",
+  ...ACCOUNT[service],
+  session: `${ACCOUNT[service].address}@acme`,
+});
+
+/** The world of a sign-in to `kind`'s bridge, whose account is named Ana. */
+function world(
+  kind: BridgeKind,
+  routes: Parameters<typeof fakeDoor>[1] = {},
+  opts: Parameters<typeof fakeDoor>[2] = {},
+) {
+  const { address } = ACCOUNT[kind.service];
+  return fakeDoor(kind, {
+    "POST /sessions": pending(),
+    [`GET /sessions/${address}@acme/people/self`]: { address, name: "Ana Paz" },
+    ...routes,
+  }, { account: address, ...opts });
+}
+
+const asks = (calls: Call[], what: string) =>
+  calls.filter((c) => `${c.method} ${c.path}` === what).map((c) => c.body);
+
+Deno.test("openPairing: the tenant, the way the traffic comes and where, and neither an owner nor a rule", async () => {
+  for (const kind of BRIDGES) {
+    const { door, calls } = world(kind);
+    await openPairing(door, { agent: "ana", self: false, phone: "+54 9 11 0000-0000" });
+    const [body] = asks(calls, "POST /sessions");
+    const { history_since, ...rest } = body!;
+    assertEquals(rest, {
+      owner: "acme",
+      phone_number: "5491100000000",
+      delivery: "push",
+      webhook_url: `http://localhost:8787/${kind.service}/ingest`,
+    });
+    assertEquals(typeof history_since, "string");
+  }
+});
+
+Deno.test("openPairing: an org no bridge can post to is asked, and names no address", async () => {
+  const { door, calls } = world(TELEGRAM, {}, {
+    cfg: { delivery: "pull", organizationId: "named", historyDays: 0 },
+  });
+  await openPairing(door, { self: false });
+  assertEquals(asks(calls, "POST /sessions"), [
+    { owner: "named", delivery: "pull", no_history: true },
+  ]);
+});
+
+Deno.test("openPairing: a bridge before liquen's contract pairs nobody", async () => {
+  const { door, calls } = world(WHATSAPP, { "GET /capabilities": { contract: "1" } });
+  await assertRejects(
+    () => openPairing(door, { self: false }),
+    Error,
+    "needs a newer release of open-bsp-whatsmeow",
+  );
+  assertEquals(asks(calls, "POST /sessions"), []);
+});
+
+Deno.test("openPairing: history from where the listening stopped on its number, within historyDays; none for --self", async () => {
+  // the number is the one on the agent's row; the log last heard it yesterday
+  const heard = new Date(Date.now() - 86_400_000).toISOString();
+  const known = world(WHATSAPP, {}, { heard, phone: "+54 9 11 0000-0000" });
+  await openPairing(known.door, { agent: "ana", self: false });
+  assertEquals(asks(known.calls, "POST /sessions")[0]!.history_since, heard);
+  assertEquals([known.read[0].service, known.read[0].connection], ["whatsapp", "5491100000000"]);
+
+  // one whose number nobody knows is asked the whole window
+  const unknown = world(WHATSAPP, {}, { heard });
+  const before = Date.now();
+  await openPairing(unknown.door, { agent: "ana", self: false });
+  const since = Date.parse(String(asks(unknown.calls, "POST /sessions")[0]!.history_since));
+  const window = 60 * 86_400_000;
+  assertEquals(since >= before - window && since <= Date.now() - window, true);
+
+  const self = world(WHATSAPP, {}, { heard, phone: "5491100000000" });
+  await openPairing(self.door, { agent: "ana", self: true });
+  assertEquals(asks(self.calls, "POST /sessions")[0]!.no_history, true);
+  assertEquals(self.read, []); // nothing to read where the listening stopped
+});
+
+Deno.test("follow: what the pairing shows as it changes, until the account is in", async () => {
+  const { door } = world(WHATSAPP, {
+    "GET /sessions/pending/p1": each(pending({ qr_code: "qr-two" }), paired(WHATSAPP)),
+  });
+  const seen: (string | undefined)[] = [];
+  const show = (p: Pairing) => void seen.push(p.qr_code);
+  assertEquals(await follow(door, pending(), { show }, { pollMs: 1 }), {
+    address: "5491100000000",
+    session: "5491100000000@acme",
+    phone: "5491100000000",
+  });
+  assertEquals(seen, ["qr-one", "qr-two"]);
+});
+
+Deno.test("follow: the code and the password the platform asks for, a wrong one asked again", async () => {
+  const steps = "POST /sessions/pending/p1";
+  const { door, calls } = world(TELEGRAM, {
+    [steps]: each(
+      refusal(422, "code_invalid"),
+      pending({ status: "needs_password" }),
+      refusal(422, "password_invalid"),
+      paired(TELEGRAM),
+    ),
+  });
+  const asked: [Step, boolean][] = [];
+  const given = ["22222", "11111", "nope", "hunter2"];
+  const { address } = await follow(door, pending({ status: "needs_code" }), {
+    give: (step, wrong) => {
+      asked.push([step, wrong]);
+      return Promise.resolve(given[asked.length - 1]);
+    },
+  });
+  assertEquals(address, "700100");
+  assertEquals(asked, [
+    ["code", false],
+    ["code", true],
+    ["password", false],
+    ["password", true],
+  ]);
+  assertEquals(asks(calls, steps), [
+    { code: "22222" },
+    { code: "11111" },
+    { password: "nope" },
+    { password: "hunter2" },
+  ]);
+});
+
+Deno.test("follow: a pairing that failed, a flood and a step nobody can answer end it, saying why", async () => {
+  const over = world(WHATSAPP, {
+    "GET /sessions/pending/p1": pending({ status: "error", error: "pairing timed out" }),
+  });
+  await assertRejects(
+    () => follow(over.door, pending(), {}, { pollMs: 1 }),
+    Error,
+    "pairing failed: pairing timed out",
+  );
+  const flood = world(TELEGRAM, {
+    "POST /sessions/pending/p1": refusal(429, "rate_limited", "wait", { retry_after: 90 }),
+  });
+  const code = pending({ status: "needs_code" });
+  await assertRejects(
+    () => follow(flood.door, code, { give: () => Promise.resolve("1") }),
+    FloodWait,
+  );
+  await assertRejects(() => follow(flood.door, code, {}), Error, "asks for a code");
+});
+
+Deno.test("land: a member's account is one row at its address, theirs, with its self chat, its rule first and the note after", async () => {
+  for (const kind of BRIDGES) {
+    const { address, phone } = ACCOUNT[kind.service];
+    const session = `${address}@acme`;
+    const w = world(kind);
+    const who = await land(
+      w.door,
+      { address, session, phone },
+      { agent: "ana", self: false },
+      NOW,
+    );
+    assertEquals(who, `Ana Paz (${address})`);
+    assertEquals(asks(w.calls, `PUT /sessions/${session}/filter`), [
+      { revision: "all", mode: "all", watch: [], ignore: [] },
+    ]);
+    const { connected_at, ...extra } = w.connections[0].extra!;
+    assertEquals(typeof connected_at, "string");
+    assertEquals([{ ...w.connections[0], extra }], [{
+      service: kind.service,
+      address,
+      agentId: "ana",
+      extra: {
+        state: "connected",
+        error: null,
+        name: "Ana Paz",
+        session,
+        organization_id: "acme",
+        delivery: "push",
+        mirrors: { self: address },
+        self_only: null,
+        history: null,
+      },
+    }]);
+    assertEquals(w.memberships, [
+      { service: kind.service, connection: address, conversation: "connect", agentId: "ana" },
+    ]);
+    // the note is what the running connection takes the account up by
+    const note = w.published[0] as MessageEvent;
+    assertEquals(note.envelope.connection_address, address);
+    assertEquals(note.envelope.sender?.address, `${kind.service}-connect`);
+    assertEquals(note.parts, [{
+      type: "text",
+      kind: "text",
+      text: `${kind.label} connected: Ana Paz (${address}) → ana`,
+    }]);
+  }
+});
+
+Deno.test("land: --self hears its chat with itself alone, marks the row and imports no history", async () => {
+  for (const kind of BRIDGES) {
+    const { address } = ACCOUNT[kind.service];
+    const session = `${address}@acme`;
+    const w = world(kind, {
+      "GET /capabilities": { contract: "2.1", history: { at_pairing: false } },
+    });
+    await land(w.door, { address, session }, { agent: "ana", self: true }, NOW);
+    assertEquals(asks(w.calls, `PUT /sessions/${session}/filter`), [
+      { revision: "self", mode: "none", watch: ["self"], ignore: [] },
+    ]);
+    assertEquals(w.connections[0].extra?.self_only, true);
+    assertEquals(w.connections[0].extra?.history, null);
+    const note = w.published[0] as MessageEvent;
+    assertStringIncludes(
+      note.parts[0].type === "text" ? note.parts[0].text : "",
+      "→ ana, its chat with itself alone",
+    );
+  }
+});
+
+Deno.test("land: a shared account is nobody's: a credentialed row, no membership, no self chat, and never --self", async () => {
+  for (const kind of BRIDGES) {
+    const { address } = ACCOUNT[kind.service];
+    const session = `${address}@acme`;
+    const w = world(kind);
+    await assertRejects(
+      () => land(w.door, { address, session }, { self: true }, NOW),
+      Error,
+      "a shared account has no owner",
+    );
+    assertEquals([w.connections, w.calls], [[], []]);
+    await land(w.door, { address, session }, { self: false }, NOW);
+    assertEquals(w.connections[0].agentId, undefined);
+    assertEquals(w.connections[0].credentialKey, `${kind.service}:${address}`);
+    assertEquals(w.connections[0].extra?.mirrors, undefined);
+    assertEquals(w.memberships, []);
+    const note = w.published[0] as MessageEvent;
+    assertStringIncludes(note.parts[0].type === "text" ? note.parts[0].text : "", "→ the org");
+  }
+});
+
+Deno.test("land: a platform that hands over no history with the pairing leaves it owed on the row", async () => {
+  const heard = new Date(Date.parse(NOW) - 86_400_000).toISOString();
+  const w = world(TELEGRAM, {
+    "GET /capabilities": { contract: "2.1", history: { at_pairing: false } },
+  }, { heard });
+  const account = { address: "700100", session: "700100@acme" };
+  await land(w.door, account, { agent: "ana", self: false }, NOW);
+  const owed = w.connections[0].extra?.history as { since: string; until: string };
+  assertEquals(owed.since, heard);
+  assertEquals(owed.until, w.connections[0].extra?.connected_at);
+});
+
+Deno.test("settle: the ticket judges the account by its address and its phone, and it lands", async () => {
+  for (const kind of BRIDGES) {
+    const { address, phone } = ACCOUNT[kind.service];
+    const t = ticket("t1", { service: kind.service, agentId: "ana" });
+    const gate = fakeGate([t]);
+    const w = world(kind);
+    const done = await settle(
+      w.door,
+      { address, phone, session: `${address}@acme` },
+      t,
+      gate,
+      NOW,
+    );
+    assertEquals(done, { who: `Ana Paz (${address})` });
+    assertEquals(gate.seen.judged, [{ ticket: "t1", who: { address, phone } }]);
+    assertEquals(gate.seen.landed, [{ ticket: "t1", account: address }]);
+    assertEquals(w.connections[0].agentId, "ana");
+  }
+});
+
+Deno.test("settle: a refused account writes nothing and its session ends, unless a connection stands on it", async () => {
+  for (const kind of BRIDGES) {
+    const { address } = ACCOUNT[kind.service];
+    const session = `${address}@acme`;
+    const t = ticket("t1", { service: kind.service, agentId: "ana" });
+    for (const rows of [[], [{ service: kind.service, address, agentId: "sol" }]]) {
+      const w = world(kind, {}, { rows });
+      const gate = fakeGate([t], { refuse: `${address} is sol's` });
+      const done = await settle(w.door, { address, session }, t, gate, NOW);
+      assertEquals(done, { refused: `${address} is sol's` });
+      assertEquals([w.connections, w.memberships, w.published], [[], [], []]);
+      // its rule is untouched either way
+      assertEquals(
+        w.calls.map((c) => `${c.method} ${c.path}`),
+        rows.length ? [] : [`DELETE /sessions/${session}`],
+      );
+    }
+  }
+});
+
+Deno.test("settle: an account that is in and cannot be written tells why", async () => {
+  const t = ticket("t1", { service: "telegram", agentId: "ana" });
+  const gate = fakeGate([t]);
+  const { door, connections } = world(TELEGRAM, {
+    "PUT /sessions/700100@acme/filter": refusal(503, "not_connected", "the line is down"),
+  });
+  assertEquals(
+    await settle(door, { address: "700100", session: "700100@acme" }, t, gate, NOW),
+    { refused: "the line is down" },
+  );
+  assertEquals(gate.seen.failed, [{ ticket: "t1", why: "the line is down" }]);
+  assertEquals(connections, []);
+});
+
+Deno.test("ingestUrlOf: the declared address, else this machine's edge", () => {
+  assertEquals(
+    ingestUrlOf("telegram", { ingestUrl: null }, 8787),
+    "http://localhost:8787/telegram/ingest",
+  );
+  const declared = "http://host.docker.internal:8787/whatsapp/ingest";
+  assertEquals(ingestUrlOf("whatsapp", { ingestUrl: declared }, 8787), declared);
+});

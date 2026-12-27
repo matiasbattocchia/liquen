@@ -21,6 +21,7 @@
     "./connect": "./src/commands/connect.ts",
     "./status": "./src/commands/status.ts",
     "./whatsapp-bridge": "./src/commands/whatsapp-bridge.ts",
+    "./telegram-bridge": "./src/commands/telegram-bridge.ts",
     "./log": "./src/commands/log.ts",
     "./vault": "./src/commands/vault.ts"
   },
@@ -90,7 +91,6 @@
   "imports": {
     "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@0.112.3",
     "@google/genai": "npm:@google/genai@2.22.0",
-    "@mtcute/deno": "jsr:@mtcute/deno@0.32.8",
     "@slack/types": "npm:@slack/types@2.22.0",
     "@slack/web-api": "npm:@slack/web-api@7.19.0",
     "@std/assert": "jsr:@std/assert@1.0.12",

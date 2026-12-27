@@ -8916,6 +8916,64 @@ Open:
   message's as well.
 - None of it has met a live account.
 
+### Telegram runs on a bridge, and shares WhatsApp's connector (2026-12-27) — BUILT, not run on an account
+
+matias asked for open-bsp-gotd as liquen's local Telegram, the way open-bsp-whatsmeow is its
+local WhatsApp, and for one treatment of both: what one channel gets, the other gets. The two
+bridges serve one contract (2.1), so the connector is one, `src/connect/bridge/`, and a
+service's folder keeps its door and its `KIND`. The map of it is CONNECTORS §3, and what is
+Telegram's own is §10. The in-process client went, with mtcute out of `deno.json`.
+
+What the move settled:
+
+- **The bridge holds the queue.** It keeps what a session said until liquen takes it, in
+  order, across a restart of either. So the retries of the entry above went with the client,
+  and what they left open went too: nothing waits in liquen's memory. A page is taken or it is
+  not, and the bridge hands it over again. The only reads tried again here are the two nobody
+  repeats for liquen: a stream that is asked for, and the history after a sign-in.
+- **One way in.** A page posted and a page asked for are the same page (`take`), so there is
+  no upload route for files and no second address for a session's words. The files are fetched
+  from the bridge before their line lands.
+- **A send goes out once.** Every call carries an `Idempotency-Key` made of the row's id. A
+  WhatsApp send whose answer was lost was offered again with nothing to tell it by, and could
+  go out twice. One whose outcome nobody knows is `unconfirmed`, said so to the agent, and not
+  offered again.
+- **What acts on a message the log does not hold** needed no code: the log already lands a
+  line that names an id it has not seen, and lets go of a stamp with no row.
+- **The sign-in is one**, steps and all, and judges the account before anything of the
+  account is written. A session's word used to carry the agent it was paired for and write it
+  on the row, so an account refused to one agent could still change hands.
+- **A removal ends the session on WhatsApp too.**
+
+What changed for a Telegram account signed in before: its row, its conversations and their
+history stay, since the address is the user id as it was. It signs in again, the old session
+is ended by hand (Settings → Devices), and message ids are the bridge's from then on
+(`telegram:tgd.…`), so an edit or a reaction to an older line does not find it, and a line
+around the sign-in can be there twice. A forum's topics are one conversation, since the
+contract names none, and a supergroup is not made from here.
+
+Checked by hand, with no network and no account: open-bsp-gotd built from source and started
+as liquen starts it, on its socket and with its environment. It answered its capabilities and
+an empty list of sessions; the ingest and the dispatch came up against it; a row whose session
+it does not hold went `signed_out`, and a send on it failed saying so; and it ended when its
+pipe closed. Of open-bsp-whatsmeow, a build from source answered the same way until liquen
+read its contract, 2.0, and refused it. No account was signed in, and no test reaches either
+platform.
+
+Open:
+
+- **open-bsp-gotd has no release**, so liquen names none and says so: an org points
+  `connections.telegram.bridgeUrl` at one it runs, on `TG_BRIDGE_TOKEN`.
+- **WhatsApp's pin is v0.2.1, which speaks contract 1**, and the connector refuses it by
+  name. It moves to v0.5.0, the first that speaks 2.1: at 2.0 a push is still a post for
+  each batch.
+- **A number paired through contract 1 has to be paired again** on v0.5.0: the bridge goes on
+  posting it contract 1's way, which nothing here reads.
+- The bridges say a send answered `unconfirmed` may be asked again under its key, which
+  settles it. liquen does not ask.
+- A `gap` is said in the run log and not read back, though the bridge can be asked for a
+  chat's history.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones
@@ -8952,8 +9010,8 @@ their entries.
 
 - Listening is one knob per connection. It cannot take the org's mailbox in and leave a
   member's out, nor read a mailbox only in the threads the agent took part in.
-- Removing an account leaves its platform side, a Slack install, a Google grant, a paired
-  WhatsApp device, to be revoked by hand.
+- Removing an account leaves its platform side, a Slack install or a Google grant, to be
+  revoked by hand.
 
 **Infrastructure**
 

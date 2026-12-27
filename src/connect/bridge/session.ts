@@ -1,0 +1,66 @@
+/**
+ * connect/bridge/session.ts — one session as its bridge keeps it: how it stands, which of
+ * the account's chats it hears, and its end.
+ *
+ * What an account is heard in is the connection's own mark (§4), and the log's gate keeps
+ * it. The bridge is told too, as the session's rule, so what the account is not heard in
+ * stays there, its files unasked for. The rule is written with the row (`pairing.ts`), and
+ * outlives the sign-in it came with, so each sign-in writes its own.
+ */
+
+import type { ConnectionRow, Connections } from "../../store/connections.ts";
+import { answerOf, ask, bridgeError, sessionPath } from "./call.ts";
+import type { Bridge } from "./child.ts";
+
+/** A session's standing, the field liquen reads. */
+export interface SessionStatus {
+  connected: boolean;
+}
+
+/** The name a row's session goes by: what its pairing answered, else the account's address,
+ *  which names it to its bridge as well. */
+export const sessionOf = (row: Pick<ConnectionRow, "address" | "extra">): string =>
+  typeof row.extra?.session === "string" ? row.extra.session : row.address;
+
+/** Where a call about one of a service's accounts goes: the org's bridge as it stands, and
+ *  the account's session. */
+export type Reach = (account: string) => Promise<{ bridge: Bridge; session: string }>;
+
+export const reachOf = (
+  service: string,
+  bridge: () => Promise<Bridge>,
+  store: Pick<Connections, "connection">,
+): Reach =>
+async (address) => ({
+  bridge: await bridge(),
+  session: sessionOf(await store.connection(service, address) ?? { address }),
+});
+
+/** `GET /sessions/{session}`: null when the bridge holds no such session; throws when it
+ *  does not answer. */
+export async function statusOf(bridge: Bridge, session: string): Promise<SessionStatus | null> {
+  const res = await ask(bridge, "GET", sessionPath(session));
+  if (res.status === 404) {
+    await res.body?.cancel();
+    return null;
+  }
+  if (!res.ok) throw await bridgeError(res);
+  return await res.json() as SessionStatus;
+}
+
+/** Have a session hear every chat of its account; or, kept to its chat with itself (`self`),
+ *  that one alone. */
+export async function hear(bridge: Bridge, session: string, self: boolean): Promise<void> {
+  const rule = self
+    ? { revision: "self", mode: "none", watch: ["self"], ignore: [] }
+    : { revision: "all", mode: "all", watch: [], ignore: [] };
+  await answerOf(bridge, "PUT", `${sessionPath(session)}/filter`, rule);
+}
+
+/** Log a session out of its platform and have the bridge forget it. One it does not hold
+ *  is out already. */
+export async function endSession(bridge: Bridge, session: string): Promise<void> {
+  const res = await ask(bridge, "DELETE", sessionPath(session));
+  if (res.status !== 404 && !res.ok) throw await bridgeError(res);
+  await res.body?.cancel();
+}

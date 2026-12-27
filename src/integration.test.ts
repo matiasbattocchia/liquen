@@ -1201,7 +1201,7 @@ Deno.test("a gated send's last word is a line without text: what it carried, and
   }
 });
 
-Deno.test("send `location`: a pin is a part of its own on WhatsApp, and nowhere else", async () => {
+Deno.test("send `location`: a pin is a part of its own, on a messenger alone", async () => {
   const dir = await Deno.makeTempDir();
   const log = await orgLog(dir);
   await log.putAgents([{ agentId: "a1", mind: "mind@a1" }, { agentId: "a2", mind: "mind@a2" }]);
@@ -1248,7 +1248,7 @@ Deno.test("send `location`: a pin is a part of its own on WhatsApp, and nowhere 
     const results = await log.read({ types: ["tool_result"] });
     const outputOf = (i: number) =>
       String((results[i].parts[0] as { data: { output: string } }).data.output);
-    assertStringIncludes(outputOf(1), "a location rides WhatsApp only");
+    assertStringIncludes(outputOf(1), "a location rides WhatsApp and Telegram only");
     assertStringIncludes(outputOf(2), "`location.latitude` is degrees");
   } finally {
     await log.close();
@@ -1257,18 +1257,18 @@ Deno.test("send `location`: a pin is a part of its own on WhatsApp, and nowhere 
 });
 
 /** A forward's world: Sole's account, and Carlos's photo and words in his own chat. */
-async function forwardWorld(dir: string) {
+async function forwardWorld(dir: string, service: "whatsapp" | "telegram" = "whatsapp") {
   const log = await orgLog(dir);
   await log.putAgents([{ agentId: "a1", mind: "mind@a1" }, { agentId: "a2", mind: "mind@a2" }]);
   await log.upsertConnections([
-    { service: "whatsapp", address: "5491100000000", agentId: "a1", extra: { name: "Sole" } },
+    { service, address: "5491100000000", agentId: "a1", extra: { name: "Sole" } },
   ]);
   const from = (ts: string, parts: Part[], id: string) =>
     log.publish({
       ts,
       type: "message",
       envelope: {
-        service: "whatsapp",
+        service,
         connection_address: "5491100000000",
         conversation: { address: "5492615550101", kind: "direct", name: "Carlos" },
         sender: { address: "5492615550101", name: "Carlos" },
@@ -1289,10 +1289,16 @@ async function forwardWorld(dir: string) {
   return { log, photo, words, handles: [shortId(p!.id), shortId(w!.id)] };
 }
 
-Deno.test("send `forward`: each message named goes as it is, pointing at its original, then the agent's own words; on WhatsApp only", async () => {
+for (const service of ["whatsapp", "telegram"] as const) {
+  Deno.test(`send \`forward\` on ${service}: each message named goes as it is, pointing at its original, then the agent's own words`, () =>
+    forwarded(service));
+}
+async function forwarded(service: "whatsapp" | "telegram") {
   const dir = await Deno.makeTempDir();
-  const { log, photo, words, handles } = await forwardWorld(dir);
-  const to = { to: "5491199999999", connection: "sole" };
+  const { log, photo, words, handles } = await forwardWorld(dir, service);
+  // a first contact goes to what the wire takes one by
+  const there = service === "whatsapp" ? "5491199999999" : "@nora_diaz";
+  const to = { to: there, connection: "sole" };
   const { transport } = scripted([
     ok(
       [{ kind: "tool_use", name: "send", input: { ...to, forward: handles, text: "ahí van" } }],
@@ -1318,7 +1324,7 @@ Deno.test("send `forward`: each message named goes as it is, pointing at its ori
     await log.publish(principalMsg("pasale a este número lo que mandó Carlos"));
     for (let i = 0; i < 12; i++) await xi(CONFIG, ports);
     const sent = (await log.read({ types: ["message"] })).filter((e) =>
-      e.agent && e.payload?.turn_id && e.envelope.service === "whatsapp"
+      e.agent && e.payload?.turn_id && e.envelope.service === service
     ) as MessageEvent[];
     assertEquals(
       sent.map((
@@ -1330,23 +1336,23 @@ Deno.test("send `forward`: each message named goes as it is, pointing at its ori
         e.parts,
       ]),
       [
-        ["5491199999999", "forward", "wa:p1", [photo]],
-        ["5491199999999", "forward", "wa:w1", [words]],
-        ["5491199999999", undefined, undefined, [{ type: "text", kind: "text", text: "ahí van" }]],
+        [there, "forward", "wa:p1", [photo]],
+        [there, "forward", "wa:w1", [words]],
+        [there, undefined, undefined, [{ type: "text", kind: "text", text: "ahí van" }]],
       ],
     );
     const results = await log.read({ types: ["tool_result"] });
     const outputOf = (i: number) =>
       String((results[i].parts[0] as { data: { output: string } }).data.output);
     assertStringIncludes(outputOf(0), `sent · ids ${sent.map((e) => shortId(e.id)).join(", ")}`);
-    assertStringIncludes(outputOf(1), "a forward rides WhatsApp only");
+    assertStringIncludes(outputOf(1), "a forward rides WhatsApp and Telegram only");
     assertStringIncludes(outputOf(2), "only `text` rides with it");
     assertStringIncludes(outputOf(3), 'no message "ffffff"');
   } finally {
     await log.close();
     await Deno.remove(dir, { recursive: true });
   }
-});
+}
 
 Deno.test("a gated forward's card lists what it copies: each line, who wrote it and when", async () => {
   const dir = await Deno.makeTempDir();
@@ -1486,7 +1492,7 @@ Deno.test("a gated call whose card can't be laid out is answered with why, and n
   }
 });
 
-Deno.test("send `contacts`: the harness shapes the cards, on WhatsApp only", async () => {
+Deno.test("send `contacts`: the harness shapes the cards, on a messenger alone", async () => {
   const dir = await Deno.makeTempDir();
   const log = await orgLog(dir);
   await log.putAgents([{ agentId: "a1", mind: "mind@a1" }, { agentId: "a2", mind: "mind@a2" }]);
@@ -1543,7 +1549,7 @@ Deno.test("send `contacts`: the harness shapes the cards, on WhatsApp only", asy
     const results = await log.read({ types: ["tool_result"] });
     const outputOf = (i: number) =>
       String((results[i].parts[0] as { data: { output: string } }).data.output);
-    assertStringIncludes(outputOf(1), "a contact card rides WhatsApp only");
+    assertStringIncludes(outputOf(1), "a contact card rides WhatsApp and Telegram only");
     assertStringIncludes(outputOf(2), "`contacts[0].phones` are phone numbers");
   } finally {
     await log.close();

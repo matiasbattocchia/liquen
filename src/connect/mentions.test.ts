@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { encodeSlackText, whatsappMentions } from "./mentions.ts";
+import { bridgeMentions, encodeSlackText } from "./mentions.ts";
 
 const SAID = [
   { address: "5492605550108", name: "Euge" },
@@ -16,20 +16,25 @@ Deno.test("mentions: encodeSlackText — the line's mentions → <@id>, specials
   assertEquals(encodeSlackText("hola @Nadie", SAID), "hola @Nadie");
 });
 
-Deno.test("mentions: whatsappMentions — the ones this text writes, each once", () => {
-  assertEquals(whatsappMentions("@Euge y @Euge, nada más", SAID), [
+Deno.test("mentions: bridgeMentions — the ones this text writes, each spelling once", () => {
+  assertEquals(bridgeMentions("@Euge y @Euge, nada más", SAID), [
     { address: "5492605550108", name: "Euge" },
+  ]);
+  // a bridge matches the spelling, so each goes as the text has it
+  assertEquals(bridgeMentions("@euge y @5492615550110", SAID), [
+    { address: "5492605550108", name: "euge" },
+    { address: "5492615550110", name: "5492615550110" },
   ]);
 });
 
-Deno.test("mentions: #channel and bare channel ids encode on Slack; WhatsApp skips channels", () => {
+Deno.test("mentions: #channel and bare channel ids encode on Slack; a bridge skips channels", () => {
   const said = [...SAID, { address: "C061EG9T25", name: "general", type: "#" as const }];
   assertEquals(
     encodeSlackText("avisen en #general o #C0AAAAAAAA1, gracias @matias", said),
     "avisen en <#C061EG9T25> o <#C0AAAAAAAA1>, gracias <@U0BKTGTB65C>",
   );
   assertEquals(encodeSlackText("nada que ver: #hashtag", said), "nada que ver: #hashtag");
-  assertEquals(whatsappMentions("mirá #general @Euge", said), [
+  assertEquals(bridgeMentions("mirá #general @Euge", said), [
     { address: "5492605550108", name: "Euge" },
   ]);
 });
