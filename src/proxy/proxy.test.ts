@@ -1,6 +1,6 @@
 import net from "node:net";
 import tls from "node:tls";
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { callerOf, type EgressAudit, type ProxyDeps, proxyRequest, startProxy } from "./proxy.ts";
 import { openCA } from "./ca.ts";
 import { Refused } from "./machine.ts";
@@ -907,6 +907,117 @@ Deno.test({
       await pause(200);
       assert(open() < before + 10, `${before} descriptors, then ${open()}`);
     }),
+});
+
+for (const way of ["a decrypted tunnel", "plain HTTP"]) {
+  Deno.test(`startProxy: a client that leaves over ${way} before its origin answers takes the request with it`, async () => {
+    const dir = await Deno.makeTempDir();
+    // an origin that takes the request and answers nothing
+    const { promise: asked, resolve: arrived } = Promise.withResolvers<void>();
+    const { promise: ended, resolve: closed } = Promise.withResolvers<string>();
+    const origin = net.createServer((s) => {
+      s.on("error", () => {});
+      s.on("data", () => arrived());
+      s.on("close", () => closed("closed"));
+    });
+    await new Promise<void>((r) => origin.listen(0, "127.0.0.1", r));
+    const { port } = origin.address() as net.AddressInfo;
+    const audits: EgressAudit[] = [];
+    const proxy = startProxy({
+      ca: await openCA(dir),
+      caller,
+      grantFor,
+      broker: fakeBroker(),
+      audit: (a) => audits.push(a),
+      plain: () => true,
+      originFetch: (input, init) =>
+        fetch(`http://127.0.0.1:${port}${new URL(String(input)).pathname}`, init),
+    });
+    const client = net.connect(proxy.port, "127.0.0.1");
+    client.on("error", () => {});
+    try {
+      await new Promise((r) => client.once("connect", r));
+      if (way === "plain HTTP") {
+        client.write(
+          `GET http://x.test/a HTTP/1.1\r\n${HEAD}authorization: Bearer sentinel-X\r\n\r\n`,
+        );
+      } else {
+        client.write(`CONNECT x.test:443 HTTP/1.1\r\n${HEAD}\r\n`);
+        await new Promise((r) => client.once("data", r));
+        const inner = tls.connect({ socket: client, rejectUnauthorized: false });
+        inner.on("error", () => {});
+        await new Promise((r) => inner.once("secureConnect", r));
+        inner.write(
+          "GET /a HTTP/1.1\r\nhost: x.test\r\nauthorization: Bearer sentinel-X\r\n\r\n",
+        );
+      }
+      await asked;
+      client.destroy();
+      assertEquals(await Promise.race([ended, pause(2000)]), "closed");
+      // the origin had the request, token and all: the audit says so
+      assertEquals(audits.map((a) => [a.method, a.path, a.status, a.swapped]), [
+        ["GET", "/a", 499, true],
+      ]);
+    } finally {
+      client.destroy();
+      await proxy.shutdown();
+      origin.close();
+      await Deno.remove(dir, { recursive: true });
+    }
+  });
+}
+
+Deno.test("startProxy: a client that sends no request, or half a CONNECT, is answered 408 and closed", async () => {
+  const dir = await Deno.makeTempDir();
+  const proxy = startProxy(
+    {
+      ca: await openCA(dir),
+      caller,
+      grantFor,
+      broker: fakeBroker(),
+      audit: () => {},
+      originFetch: () => Promise.resolve(new Response("ok")),
+    },
+    { headMs: 100 },
+  );
+  try {
+    for (const said of ["", "CONNECT x.te"]) {
+      const s = net.connect(proxy.port, "127.0.0.1");
+      const answer = heard(s, 2000);
+      if (said) s.write(said);
+      assertStringIncludes(await answer, "HTTP/1.1 408 no request came in 0.1 s");
+      assert(s.destroyed || s.readableEnded, "the connection is still open");
+      s.destroy();
+    }
+    // one whose head came is not held to it
+    const s = net.connect(proxy.port, "127.0.0.1");
+    s.write(`CONNECT x.test:443 HTTP/1.1\r\n${HEAD}\r\n`);
+    await new Promise((r) => s.once("data", r));
+    await pause(300);
+    assert(!s.destroyed && !s.readableEnded, "the tunnel was closed on its client");
+    s.destroy();
+  } finally {
+    await proxy.shutdown();
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("proxyRequest: a request its origin never answered is audited too", async () => {
+  const audits: EgressAudit[] = [];
+  const said = await ask(
+    "api.example.com",
+    new Request("https://api.example.com/x", { headers: { authorization: "Bearer sentinel-X" } }),
+    {
+      ca: {} as ProxyDeps["ca"],
+      caller,
+      grantFor,
+      broker: fakeBroker(),
+      audit: (a) => audits.push(a),
+      originFetch: () => Promise.reject(new TypeError("connection reset")),
+    },
+  ).then(() => "answered", (e: Error) => e.message);
+  assertEquals(said, "connection reset");
+  assertEquals(audits.map((a) => [a.path, a.status, a.swapped]), [["/x", 502, true]]);
 });
 
 Deno.test("callerOf: the agent its own nonce names, and nobody for anything else", () => {

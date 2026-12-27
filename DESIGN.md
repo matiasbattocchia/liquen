@@ -3768,8 +3768,10 @@ true for exec (kernel handles it), false for control (only harness/human authori
      loopback, the unspecified address, any of its interfaces' — and the address checked
      the one dialed where the proxy dials itself); elsewhere it dials this machine's loopback
      as readily as the world. A dial that fails or is refused says why, as its status line's
-     phrase and its body, and is audited like a request. The terminated plaintext is where
-     further policy (method/path) would attach.
+     phrase and its body, and is audited like a request. A client that leaves ends what its
+     origin was asked, and a request nobody answered is audited all the same, since its
+     token went out: `499` when the client left, `502` when the origin failed. The
+     terminated plaintext is where further policy (method/path) would attach.
      Not the nicest (CA to manage, cert-pinning
      fights) but the most secure, with no per-service tiers and no interim mechanisms;
      rungs 1–2 above are recorded as the analysis of why they lost, not as options.

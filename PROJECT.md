@@ -9030,6 +9030,30 @@ Open:
 - What lands in the five seconds before a subscription starts, and comes into reach after, is
   not given to it. Each agent looks at its whole window as it comes up.
 
+### What a client leaves at the proxy, the proxy leaves (2026-12-27) — FIXED
+
+- **A request outlived its client.** Decrypted or plain, a request the proxy had passed on
+  stayed open until its origin answered, for as long as the origin took, though the client
+  that asked was gone. Its leaving ends it now. A client that left half way through an answer
+  already did.
+- **A client could say nothing for ever.** One that connected and sent no byte, or half a
+  CONNECT, was read until it left. After a minute it is answered `408` and closed.
+- **A request nobody answered was in no audit**, though its token had gone out: the line was
+  written with the answer. It is written as `499` when the client left and `502` when the
+  origin failed.
+
+A tunnel bridged blind already ended whole when either side did, whatever its comment said:
+closing one direction of a connection closes both in the runtime. So a client that stops
+sending and waits for the answer gets none, there or over plain HTTP, before and now. The code
+says so (RFC 9110 §9.3.6), and is shorter for it.
+
+By hand, before and after, an origin that takes the request and never answers: its connection
+stood open for the 15 seconds watched, and ends within 10 ms, in a tunnel and in plain HTTP,
+whether the client closes or resets.
+
+Open: a plain request's head half sent waits in the HTTP server, which has no clock on a
+server that listens to nothing. It ends with its client.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

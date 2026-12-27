@@ -51,7 +51,9 @@
  * leaves as it is accepted is passed over (accept.ts), one that breaks is closed with what it
  * was joined to, and a request `fetch` has no form for (a GET with a body, a TRACE) is
  * answered 501. An origin that leaves an answer half way breaks the client's half with it, so
- * a cut answer never reads as a whole one.
+ * a cut answer never reads as a whole one. A client that leaves, or stops sending, ends what
+ * its origin was asked, answered or not; one that has not said what it wants in a minute is
+ * answered 408.
  *
  * The proxy speaks IDENTITY to its client. `fetch` negotiates compression with the origin
  * and hands back a DECODED body, but the headers it exposes still describe the encoded
@@ -125,6 +127,11 @@ function basicOf(key: string, value: string): string | null {
 
 /** `text`, its UTF-8 bytes one char each: what `btoa` encodes. */
 const bytesOf = (text: string): string => String.fromCharCode(...new TextEncoder().encode(text));
+
+/** How long a client has to send its CONNECT whole, or a plain request's first byte. */
+const HEAD_MS = 60_000;
+/** The audit's status for a request whose client left before its origin answered. */
+const CLIENT_LEFT = 499;
 
 /** The challenge a connection without the agent's credentials is answered with, and why. */
 const CHALLENGE = 'Basic realm="liquen"';
@@ -268,13 +275,23 @@ export async function proxyRequest(
     swapped = true;
   }
 
-  const res = await originFetch(target, {
-    method: req.method,
-    headers,
-    body: req.body,
-    redirect: "manual",
-  });
-  audit({ method: req.method, host, path: url.pathname, status: res.status, agentId, swapped });
+  const said = (status: number) =>
+    audit({ method: req.method, host, path: url.pathname, status, agentId, swapped });
+  let res: Response;
+  try {
+    res = await originFetch(target, {
+      method: req.method,
+      headers,
+      body: req.body,
+      redirect: "manual",
+      signal: req.signal,
+    });
+  } catch (err) {
+    // the origin may have had the request, token and all, so the line says it was made
+    said(req.signal.aborted ? CLIENT_LEFT : 502);
+    throw err;
+  }
+  said(res.status);
 
   // strip hop-by-hop off the way back too, and the two headers that describe an encoding
   // the body no longer carries; keep the body streaming and let the runtime frame it
@@ -323,9 +340,10 @@ export function callerOf(
 /** Start the proxy on loopback. `port: 0` picks an ephemeral one (read `.port` back). */
 export function startProxy(
   deps: ProxyDeps,
-  opts: { port?: number; hostname?: string } = {},
+  opts: { port?: number; hostname?: string; headMs?: number } = {},
 ): Proxy {
   const hostname = opts.hostname ?? "127.0.0.1";
+  const headMs = opts.headMs ?? HEAD_MS;
   const audit = deps.audit ?? defaultAudit;
   const open = new Set<Deno.Conn>();
   // the parsing side: an HTTP server no socket listens for, handed each connection it serves.
@@ -383,7 +401,10 @@ export function startProxy(
     ).catch(() => {});
   };
   const handleConn = async (conn: Deno.Conn): Promise<void> => {
-    const head = await readHead(conn);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((r) => timer = setTimeout(() => r("late"), headMs));
+    const head = await Promise.race([readHead(conn), late]).finally(() => clearTimeout(timer));
+    if (head === "late") return deny(conn, 408, `no request came in ${headMs / 1000} s`);
     if (!head) return deny(conn, 400, "send CONNECT host:port, or a request in absolute form");
     if (head.authority === undefined) return feed(conn, head.early, { plain: true });
     const authority = head.authority;
@@ -421,12 +442,11 @@ export function startProxy(
       // bytes an optimistic client sent past the CONNECT head are the tunnel's first bytes
       for (let off = 0; off < head.early.length;) off += await up.write(head.early.subarray(off));
     } catch { /* a broken tunnel surfaces in the pipes below */ }
-    // a side that breaks takes the other with it; one that only stops sending does not
-    const broke = () => [conn, up].forEach(shut);
-    await Promise.all([
-      conn.readable.pipeTo(up.writable).catch(broke),
-      up.readable.pipeTo(conn.writable).catch(broke),
-    ]);
+    // the side that ends or breaks takes the other with it, what it sent before delivered
+    // first (RFC 9110 §9.3.6)
+    await Promise.race([conn.readable.pipeTo(up.writable), up.readable.pipeTo(conn.writable)])
+      .catch(() => {});
+    shut(up);
   };
   // the connection handed to the server as a node socket, TLS run server-side on it first
   // when it is a tunnel to decrypt: no decrypted byte crosses a socket another process
@@ -535,8 +555,9 @@ async function servePlain(
 }
 
 /** One request, as the HTTP server parsed it, through `proxyRequest` and back. One `fetch`
- *  has no form for (a GET with a body, a TRACE) is refused, and an answer its origin or its
- *  client leaves half way ends the other half too. */
+ *  has no form for (a GET with a body, a TRACE) is refused. A client that leaves takes its
+ *  origin's request with it, answered or not, and an answer its origin leaves half way ends
+ *  the client's half too. */
 async function serve(
   authority: string,
   scheme: "https:" | "http:",
@@ -552,11 +573,16 @@ async function serve(
   }
   const framed = req.headers["transfer-encoding"] !== undefined ||
     Number(req.headers["content-length"] ?? 0) > 0;
+  const left = new AbortController();
+  res.on("close", () => {
+    if (!res.writableFinished) left.abort();
+  });
   let request: Request;
   try {
     request = new Request(`${scheme}//${authority}${path}`, {
       method: req.method,
       headers,
+      signal: left.signal,
       ...(framed
         ? { body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: "half" }
         : {}),
@@ -579,6 +605,7 @@ async function serve(
   try {
     response = await proxyRequest(authority, request, deps, agentId);
   } catch {
+    if (left.signal.aborted) return;
     response = new Response(`liquen proxy: ${authority} did not answer\n`, { status: 502 });
   }
   const out: Record<string, string | string[]> = {};
