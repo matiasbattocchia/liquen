@@ -32,11 +32,11 @@ import { linked } from "../health.ts";
 import { heardUntil, historySince } from "../history.ts";
 import { modeFor, modeWords } from "../mode.ts";
 import { digits, type FlowCtx, type Gate, type SignInLog } from "../signin.ts";
-import { answerOf, capabilitiesOf, sessionPath } from "./call.ts";
+import { answerOf, capabilitiesOf } from "./call.ts";
 import { type Bridge, bridgeReach } from "./child.ts";
 import { type BridgeConfig, bridgeConfig, ingestUrlOf } from "./config.ts";
 import type { BridgeKind } from "./kind.ts";
-import { endSession, hear } from "./session.ts";
+import { endSession, hear, selfOf } from "./session.ts";
 
 /** How long a pairing stays open: the bridge's own bound. */
 export const PAIRING_TTL_MS = 10 * 60_000;
@@ -203,27 +203,10 @@ export async function follow(
   }
 }
 
-/** The account as the platform calls it; nothing when it is not said now, since its own
- *  messages will name it. */
-async function selfOf(
-  bridge: Bridge,
-  session: string,
-): Promise<{ name?: string; username?: string }> {
-  try {
-    const { name, username } = await answerOf<{ name?: string; username?: string }>(
-      bridge,
-      "GET",
-      `${sessionPath(session)}/people/self`,
-    );
-    return { ...(name ? { name } : {}), ...(username ? { username } : {}) };
-  } catch {
-    return {};
-  }
-}
-
 /** An account that is in, written: its session's rule, the anchor row, the owner's
- *  membership, the note. `opened` is when the pairing was: what the log heard of the account
- *  by then is where its history begins. Answers the account as a person knows it. */
+ *  membership, its name, the note. `opened` is when the pairing was: what the log heard of
+ *  the account by then is where its history begins. Answers the account as a person knows
+ *  it. */
 export async function land(
   door: Door,
   { address, session }: Paired,
@@ -234,7 +217,6 @@ export async function land(
   const { service, label } = kind;
   const mode = await modeFor(log, service, address, asked);
   const { history } = await capabilitiesOf(bridge, kind);
-  const named = await selfOf(bridge, session);
   // what the pairing does not bring by itself is read after it (`history.ts`)
   const since = mode === "self" || history?.at_pairing !== false
     ? undefined
@@ -248,7 +230,6 @@ export async function land(
     ...(agent ? { agentId: agent } : { credentialKey: `${service}:${address}` }),
     extra: {
       ...linked(now),
-      ...named,
       session,
       organization_id: tenantOf(root, cfg),
       delivery: cfg.delivery,
@@ -261,6 +242,12 @@ export async function land(
     await log.upsertMemberships([
       { service, connection: address, conversation: GRANT_NOTES, agentId: agent },
     ]);
+  }
+  // asked once the row stands: a session still connecting cannot say, and the word that it is
+  // connected, which asks again (`ingest.ts`), has a row to write by then
+  const named = await selfOf(bridge, session);
+  if (Object.keys(named).length) {
+    await log.upsertConnections([{ service, address, extra: named }]);
   }
   const name = named.username ? `@${named.username}` : named.name;
   const who = name ? `${name} (${address})` : address;

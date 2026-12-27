@@ -1280,6 +1280,32 @@ Deno.test("a word: connected moves the row the pairing made, and makes none", as
   assertEquals("self_only" in (upserts[0].extra ?? {}), false); // so does how much is heard
 });
 
+Deno.test("a word: connected names an account whose sign-in could not, and asks nothing of one that has a name", async () => {
+  for (const service of ["whatsapp", "telegram"] as const) {
+    const connected = { event: "connected", organization_id: "acme", address: "5491100000000" };
+    const asked: string[] = [];
+    const says = async (extra: Record<string, unknown>, answer: Record<string, string>) => {
+      const { store, upserts } = fakeStore({ service, address: connected.address, extra });
+      const self = (session: string) => {
+        asked.push(session);
+        return Promise.resolve(answer);
+      };
+      assertEquals((await harness({ store, self }, service).handler(post(connected))).status, 204);
+      const { name, username, state } = upserts[0].extra!;
+      return { name, username, state };
+    };
+    const ana = { name: "Ana Paz", username: "anapaz" };
+    // the sign-in wrote the row as connected, before the session could say
+    assertEquals(await says({ state: "connected" }, ana), { ...ana, state: "connected" });
+    assertEquals(asked, ["5491100000000@acme"]);
+    // one the bridge still cannot say stays unnamed, for its messages or the next time
+    const unnamed = { name: undefined, username: undefined, state: "connected" };
+    assertEquals(await says({ state: "unavailable" }, {}), unnamed);
+    assertEquals(await says({ state: "unavailable", name: "Ana" }, ana), unnamed); // as it was
+    assertEquals(asked.length, 2);
+  }
+});
+
 Deno.test("a number kept to its chat with itself hears that chat alone, and none of its history", async () => {
   const own = "5491100000000";
   const { store } = fakeStore({

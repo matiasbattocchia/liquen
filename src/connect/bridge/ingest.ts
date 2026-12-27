@@ -123,6 +123,9 @@ export interface BridgeIngestDeps {
   /** Whether the bridge still holds a session, by its name. Absent ⇒ what an account with
    *  no live row says waits for one. */
   held?: (session: string) => Promise<boolean>;
+  /** What the platform calls a session's account, for a row that names it nothing. Absent ⇒
+   *  its own messages name it. */
+  self?: (session: string) => Promise<{ name?: string; username?: string }>;
   now?: () => string;
 }
 
@@ -187,11 +190,11 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
   };
 
   /** The account's own name is a fact of the CONNECTION: it lands on the row (`extra.name`,
-   *  what `<conn name>` reads, §5). Two ways in, one fact: its entry in the contacts feed,
-   *  and the name the bridge stamps on the account's own messages, since the feed is a
-   *  first-sight courtesy that may not carry the account for hours. It names the ACCOUNT,
-   *  never whoever typed, and the window spends `agent_id` instead (§5). Once per name: the
-   *  row is the memory, not this process. */
+   *  what `<conn name>` reads, §5). The bridge is asked for it at the sign-in, and the traffic
+   *  keeps it so two ways: its entry in the contacts feed, and the name the bridge stamps on
+   *  the account's own messages, since the feed is a first-sight courtesy that may not carry
+   *  the account for hours. It names the ACCOUNT, never whoever typed, and the window spends
+   *  `agent_id` instead (§5). Once per name: the row is the memory, not this process. */
   const nameAccount = async (batch: BridgeBatch, connection: string) => {
     const own = known.people.get(connection) ??
       (batch.messages ?? []).find((m) => m.sender_address === connection && m.sender_name)
@@ -347,8 +350,9 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
    *  for an account with no live row is taken and left. On a row, each records state,
    *  stamped `<state>_at` when the row moves to it — what the anchor reads to say a surface
    *  is down, and since when (§5). The gate stays open (history stays readable). An owned
-   *  account that moves to `signed_out` tells its owner, as `setState` does. */
-  const word = async (w: BridgeWord): Promise<void> => {
+   *  account that moves to `signed_out` tells its owner, as `setState` does. A row with no
+   *  name is given it when the session connects: at the sign-in it could not say yet. */
+  const word = async (session: string, w: BridgeWord): Promise<void> => {
     const { address } = w;
     const state = Object.hasOwn(STATES, w.event) ? STATES[w.event] : undefined;
     if (state === undefined) {
@@ -366,10 +370,12 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
     if (!prior || prior.deletedAt) return;
     const moved = prior.extra?.state !== state;
     const at = now();
+    const unnamed = state === "connected" && !prior.extra?.name;
     await deps.store.upsertConnections([{
       service,
       address,
       extra: {
+        ...(unnamed ? await deps.self?.(session) : {}),
         state,
         ...(moved ? { [`${state}_at`]: at } : {}),
         ...(prior.extra?.error ? { error: null } : {}),
@@ -387,7 +393,7 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
       if (item?.type === "batch" && item.body?.organization_address) {
         await batch(session, item.body);
       } else if (item?.type === "event" && item.body?.address && item.body.event) {
-        await word(item.body);
+        await word(session, item.body);
       } else {
         const { cursor, type, body } = (item ?? {}) as Partial<BridgeItem>;
         unread(`item ${cursor} of ${session}`, body, `it says ${type}, and not of whom or what`);

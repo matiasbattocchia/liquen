@@ -202,7 +202,6 @@ Deno.test("land: a member's account is one row at its address, theirs, with its 
       extra: {
         state: "connected",
         error: null,
-        name: "Ana Paz",
         session,
         organization_id: "acme",
         delivery: "push",
@@ -212,6 +211,9 @@ Deno.test("land: a member's account is one row at its address, theirs, with its 
         history: null,
       },
     }]);
+    assertEquals(w.connections.slice(1), [
+      { service: kind.service, address, extra: { name: "Ana Paz" } },
+    ]);
     assertEquals(w.memberships, [
       { service: kind.service, connection: address, conversation: "connect", agentId: "ana" },
     ]);
@@ -224,6 +226,30 @@ Deno.test("land: a member's account is one row at its address, theirs, with its 
       kind: "text",
       text: `${kind.label} connected: Ana Paz (${address}) → ana`,
     }]);
+  }
+});
+
+Deno.test("land: a session still connecting cannot name its account: it is in by its address, and asked once its row stands", async () => {
+  for (const kind of BRIDGES) {
+    const { address } = ACCOUNT[kind.service];
+    const self = `GET /sessions/${address}@acme/people/self`;
+    let standing = 0;
+    const w = world(kind, {
+      [self]: () => {
+        standing = w.connections.length;
+        return refusal(503, "not_connected", "the session is not connected");
+      },
+    });
+    const who = await land(w.door, { address, session: `${address}@acme` }, { agent: "ana" }, NOW);
+    assertEquals(who, address);
+    assertEquals(standing, 1);
+    assertEquals(w.connections.length, 1);
+    assertEquals("name" in w.connections[0].extra!, false);
+    const [part] = (w.published[0] as MessageEvent).parts;
+    assertEquals(
+      part.type === "text" && part.text,
+      `${kind.label} connected: ${address} → ana`,
+    );
   }
 });
 
@@ -278,9 +304,10 @@ Deno.test("land: an account signed in again stays as it was, unless the sign-in 
       const w = world(kind, {}, { rows: [row] });
       await land(w.door, account, { agent: "ana" }, NOW);
       assertEquals(modeOf(w.connections[0]), kept);
+      w.connections.length = 0;
       await land(w.door, account, { agent: "ana", mode: "full" }, NOW);
-      assertEquals(w.connections[1].extra?.self_only, null);
-      assertEquals(w.connections[1].extra?.unmirrored, null);
+      assertEquals(w.connections[0].extra?.self_only, null);
+      assertEquals(w.connections[0].extra?.unmirrored, null);
     }
   }
 });

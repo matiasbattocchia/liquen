@@ -1,6 +1,6 @@
 /**
- * connect/bridge/session.ts — one session as its bridge keeps it: how it stands, which of
- * the account's chats it hears, and its end.
+ * connect/bridge/session.ts — one session as its bridge keeps it: how it stands, what its
+ * account is called, which of its chats it hears, and its end.
  *
  * What an account is heard in is the connection's own mark (§4), and the log's gate keeps
  * it. The bridge is told too, as the session's rule, so what the account is not heard in
@@ -50,6 +50,24 @@ export async function statusOf(bridge: Bridge, session: string): Promise<Session
   }
   if (!res.ok) throw await bridgeError(res);
   return await res.json() as SessionStatus;
+}
+
+/** The account as the platform calls it, as its row keeps it. Nothing when the bridge cannot
+ *  say now, a session still connecting among them. */
+export async function selfOf(
+  bridge: Bridge,
+  session: string,
+): Promise<{ name?: string; username?: string }> {
+  try {
+    const { name, username } = await answerOf<{ name?: string; username?: string }>(
+      bridge,
+      "GET",
+      `${sessionPath(session)}/people/self`,
+    );
+    return { ...(name ? { name } : {}), ...(username ? { username } : {}) };
+  } catch {
+    return {};
+  }
 }
 
 /** Have a session hear every chat of its account; or, kept to its chat with itself (`self`),

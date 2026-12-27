@@ -608,9 +608,11 @@ traffic goes and the history it asks for, and the platform says what the person 
 scan a QR that rotates, type a code on the phone (WhatsApp by number), or give back the code
 and the two-step password (Telegram by number). Once the account is in, main judges it
 against its ticket, by its address and its phone, writes the session's rule (every chat, or
-`self` alone for an account connected in that mode, §1), then the row, the membership and
-the note. A refused account's session is ended, unless a connection stands on it. Signing
-in again replaces the session, keeps its stream and logs the old device out. `liquen connect
+`self` alone for an account connected in that mode, §1), then the row, the membership, the
+account's name and the note. A session just paired may still be connecting and unable to say
+the name, so an account without one is asked again when its session says `connected`. A
+refused account's session is ended, unless a connection stands on it. Signing in again
+replaces the session, keeps its stream and logs the old device out. `liquen connect
 --remove` logs the account out through the bridge, so its devices no longer list liquen. The
 row names its session as the pairing answered it, and a row that names none is `signed_out`:
 its owner is told, and signs it in again.

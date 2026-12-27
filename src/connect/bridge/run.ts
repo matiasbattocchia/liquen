@@ -52,7 +52,7 @@ import { grantSender } from "./pairing.ts";
 import { createProbe, PROBE_MS } from "./probe.ts";
 import { pulled, pullSession } from "./pull.ts";
 import { createReaders, type Read, RECONCILE_MS } from "./readers.ts";
-import { reachOf, sessionOf, statusOf } from "./session.ts";
+import { reachOf, selfOf, sessionOf, statusOf } from "./session.ts";
 
 const messageOf = (err: unknown): string => err instanceof Error ? err.message : String(err);
 
@@ -112,6 +112,7 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
     about,
     bridgeToken: deps.token,
     held: async (session) => await statusOf(await bridge(), session) !== null,
+    self: async (session) => await selfOf(await bridge(), session),
   });
   const server = await serveIngest(
     root,

@@ -9069,6 +9069,10 @@ in the shared connector, so both services have it:
   edit's line carries it, fetched like any other, and a bot's new choices with it. The window
   drew an edit's words alone, whatever it carried; it is drawn as any message is now, so an
   edit on Slack or Teams, which says the whole message again, shows the files it still has.
+- **An account could stand without its name.** It was asked for right after the pairing, when
+  the session is often still connecting and cannot say, and not again. It is asked once the
+  row stands, and again when the session says it is connected. The sign-in's note may still
+  give the address alone.
 
 ### What is open (2026-10-20)
 
