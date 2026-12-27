@@ -1701,6 +1701,37 @@ Deno.test("the classifier reads the roster by email (§4): a profile email that 
   assertEquals(m.extra?.sender_email, "Sol@Acme.co");
 });
 
+Deno.test("a member's DM with themselves lands as any DM does, named by who is in it", async () => {
+  const { names } = fakeNames({ "T1:U7": "Sol R.", "T1:D7": "Sol R.", "T1:D8": "Ana" });
+  const { store, upserts } = fakeStore({ service: "slack", address: "T1:U7", agentId: "sol" });
+  const { handler, published } = harness(SECRET, store, undefined, names);
+  for (const channel of ["D7", "D8"]) {
+    await handler(
+      await signedReq(messageEvent({
+        authorizations: [{ user_id: "U7" }],
+        event: {
+          type: "message",
+          channel,
+          channel_type: "im",
+          user: "U7",
+          text: "comprar pan",
+          ts: "1.2",
+        },
+      })),
+    );
+  }
+  const [note, line] = published as MessageEvent[];
+  assertEquals(note.envelope.conversation, { address: "D7", kind: "direct", name: "Sol R." });
+  assertEquals(note.agent, { id: "sol" });
+  const { conversation, external_id } = line.envelope;
+  const { id, extra } = line; // `extra` keeps the delivery, which names the channel
+  assertEquals(
+    { ...note, id, extra, envelope: { ...note.envelope, conversation, external_id } },
+    line,
+  );
+  assertEquals(upserts.map((m) => [m.conversation, m.agentId]), [["D7", "sol"], ["D8", "sol"]]);
+});
+
 Deno.test("a member's DM with the shared bot is recorded on the workspace stub (§4), where every DM anchors: mirrors.dms, member → channel", async () => {
   const { names } = fakeNames({}, { "T1:U7": "sol@acme.co" });
   const stub: ConnectionRow = { service: "slack", address: "T1" };

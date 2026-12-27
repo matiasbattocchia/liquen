@@ -24,6 +24,7 @@ import { type Log, openLog } from "./store/log.ts";
 import { LOCK_TTL_MS } from "./store/lock.ts";
 import { MONTHS } from "./moment.ts";
 import type { AgentRow } from "./store/agents.ts";
+import type { ConnectionRow } from "./store/connections.ts";
 import { openFileDocs } from "./store/docs.ts";
 import { localFiles } from "./store/media.ts";
 import { fileStorage } from "./store/storage.ts";
@@ -2682,7 +2683,7 @@ Deno.test("a service names the one account the agent holds on it", async () => {
   );
 });
 
-Deno.test("where a send cannot land is refused before the gate: a broadcast, a stranger on no account, the account itself", async () => {
+Deno.test("where a send cannot land is refused before the gate: a broadcast, a stranger on no account — an account's own mailbox takes mail like any other", async () => {
   const outlook = "matias@acme.onmicrosoft.com";
   const gmail = "matias@gmail.com";
   // the primary calendar is addressed at its account's own email; a second one at its id
@@ -2701,13 +2702,15 @@ Deno.test("where a send cannot land is refused before the gate: a broadcast, a s
   const sends: Record<string, Json>[] = [
     // the primary calendar's address, from ANOTHER account: a mailbox, so a mail
     { to: outlook, connection: gmail, subject: "nota", text: "llego tarde" },
-    // the same address from its own account: the account writing to itself
+    // the same address from its own account: a mail to its own mailbox
     { to: outlook, connection: outlook, subject: "nota", text: "llego tarde" },
     // a calendar that is not the account: a broadcast, whichever account is named
     { to: "AAMkADcal2", text: "llego tarde" },
     { to: "AAMkADcal2", connection: gmail, text: "llego tarde" },
     // somebody nobody here has written to, on no account
     { to: "ana@x.com", text: "hola" },
+    // either mailbox could write to it, the calendar at its address being no record of one
+    { to: outlook, text: "hola" },
   ];
   const gated: Json[] = [];
   await scenario(
@@ -2723,20 +2726,21 @@ Deno.test("where a send cannot land is refused before the gate: a broadcast, a s
       const answer = (i: number) =>
         results.find((r) => r.payload.ref_id === uses[i].id)!.parts[0].data;
       assertEquals(answer(0).is_error, undefined);
-      assertStringIncludes(String(answer(1).output), `${outlook} is your own account`);
+      assertEquals(answer(1).is_error, undefined);
       assertStringIncludes(String(answer(2).output), "AAMkADcal2 is a broadcast you receive");
       assertStringIncludes(String(answer(3).output), "AAMkADcal2 is a broadcast you receive");
       assertStringIncludes(String(answer(4).output), "ana@x.com is new here — say `connection`");
-      // only the mail was ever judged; the rest had nowhere to go
-      assertEquals(gated, [sends[0]]);
+      assertStringIncludes(String(answer(5).output), `${outlook} is new here — say`);
+      // only the mails were ever judged; the rest had nowhere to go
+      assertEquals(gated, sends.slice(0, 2));
       const sent = (await read("message")).filter((e) =>
         e.agent?.id === "a1" && e.envelope.service !== "local"
       );
       assertEquals(
         sent.map((e) => [e.envelope.service, e.envelope.conversation.address]),
-        [["google", outlook]],
+        [["google", outlook], ["microsoft", outlook]],
       );
-      assertNotEquals(sent[0].envelope.conversation.kind, "broadcast");
+      for (const e of sent) assertNotEquals(e.envelope.conversation.kind, "broadcast");
     },
     {
       gate: (name, input) => {
@@ -2754,32 +2758,57 @@ Deno.test("where a send cannot land is refused before the gate: a broadcast, a s
   );
 });
 
-Deno.test("send at the principal: their number however it was typed, not only as stored", async () => {
-  // a handle is written the way a person writes one — `+54 9 11 5555-0113` is the number
-  // the wire calls `5491155550113` — so the guard compares handles, never strings
-  await scenario(
+Deno.test("send at a number: refused where the chat mirrors the mind, however it was typed; the same number on an account off the mirror is a conversation like any other", async () => {
+  // a person's phone, as the roster declares it and as the wire spells it
+  const [typed, phone] = ["+54 9 11 5555-0113", "5491155550113"];
+  const bot = { service: "whatsapp", address: "5491155550199", agentId: "a1" };
+  const own = { service: "whatsapp", address: phone, agentId: "a1" };
+  const refused = "that address is your principal";
+  // the accounts the agent holds; what each send answers, `undefined` where it goes
+  const cases: [ConnectionRow[], Record<string, Json>, string | undefined][] = [
+    // their DM with the agent's own number, and an account's chat with itself
+    [[bot], { to: phone }, refused],
+    [[bot], { to: typed }, refused],
+    [[own], { to: typed }, refused],
+    // the mind off both, and off the account that is written from
+    [[{ ...bot, extra: { unmirrored: true } }], { to: typed }, undefined],
+    [[{ ...own, extra: { unmirrored: true } }], { to: typed }, undefined],
     [
-      ok(
-        [{ kind: "tool_use", name: "send", input: { to: "5491155550113", text: "hola" } }],
-        "tool_use",
-      ),
-      ok([{ kind: "assistant", text: "hola" }], "end_turn"),
+      [bot, { ...own, extra: { unmirrored: true } }],
+      { to: typed, connection: own.address },
+      undefined,
     ],
-    async ({ publish, read }) => {
-      await publish(principalMsg("escribime"));
-      await waitFor(async () => (await read("tool_result")).length === 1);
-      const [answer] = await read("tool_result") as ToolResultEvent[];
-      assertEquals(answer.parts[0].data.is_error, true);
-      assertStringIncludes(
-        JSON.stringify(answer.parts[0].data.output),
-        "that address is your principal",
-      );
-    },
-    {},
-    [],
-    {},
-    [{ agentId: "a1", mind: "mind@a1", phone: "+54 9 11 5555-0113" }],
-  );
+    [
+      [bot, { ...own, extra: { unmirrored: true } }],
+      { to: typed, connection: bot.address },
+      refused,
+    ],
+    // a mirror on another account says nothing of the org's number, which writes to anybody
+    [[{ ...own, extra: { self_only: true } }, WA], { to: typed }, undefined],
+  ];
+  for (const [connections, input, why] of cases) {
+    await scenario(
+      [
+        ok([{ kind: "tool_use", name: "send", input: { ...input, text: "hola" } }], "tool_use"),
+        ok([{ kind: "assistant", text: "hola" }], "end_turn"),
+      ],
+      async ({ publish, read }) => {
+        await publish(principalMsg("escribime"));
+        await waitFor(async () => (await read("tool_result")).length === 1);
+        const [answer] = await read("tool_result") as ToolResultEvent[];
+        const { is_error, output } = answer.parts[0].data;
+        assertEquals(is_error, why && true, `${JSON.stringify([connections, input])}: ${output}`);
+        if (why) assertStringIncludes(String(output), why);
+        const sent = (await read("message")).filter((e) => e.envelope.service === "whatsapp");
+        assertEquals(sent.map((e) => e.envelope.conversation.address), why ? [] : [phone]);
+      },
+      {},
+      [],
+      {},
+      [{ agentId: "a1", mind: "mind@a1", phone: typed }],
+      connections,
+    );
+  }
 });
 
 Deno.test("gating: the ask is part of executing — the call is answered, then run or refused", async () => {

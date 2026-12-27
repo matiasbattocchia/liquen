@@ -95,7 +95,7 @@ Deno.test("mail: a message is keyed per mailbox — the same Message-ID in two a
   assertEquals(messageIdOf(ME, undefined), undefined);
 });
 
-Deno.test("mail: a reply-all is the message's Reply-To in place of its sender, its To and Cc — the account never", () => {
+Deno.test("mail: a reply-all is the message's Reply-To in place of its sender, its To and Cc — the account only where it wrote to itself alone", () => {
   const row = (sender: string | undefined, mail: unknown) =>
     ({
       envelope: sender
@@ -118,7 +118,11 @@ Deno.test("mail: a reply-all is the message's Reply-To in place of its sender, i
   );
   // ours: whoever it went to
   assertEquals(replyAll(ME, row(ME, { to: [ANA], cc: [BOB] })), [ANA, BOB]);
-  // a row that kept neither a sender nor recipients names nobody
+  // a note to itself is answered where it is
+  assertEquals(replyAll(ME, row(ME, { to: [mailbox(ME)], cc: [] })), [mailbox(ME)]);
+  // a message of ours that names no recipient, and a row that kept neither a sender nor
+  // recipients, name nobody
+  assertEquals(replyAll(ME, row(ME, { to: [], cc: [] })), []);
   assertEquals(replyAll(ME, { envelope: {} } as unknown as MessageEvent), []);
 });
 
@@ -524,6 +528,26 @@ Deno.test("mail dispatch: a send into a thread is a reply-all to its latest mess
   );
   // the wire filed them where they stand: the rows are not moved
   assertEquals(log.patches.map((p) => p.patch.conversation), [undefined, undefined]);
+});
+
+Deno.test("mail dispatch: a send into a thread the account has with itself goes to itself", async () => {
+  const self = mailbox(ME);
+  const log = fakeLog([], [
+    inThread("m1@org.com", "2026-09-23T11:00:00Z", { from: self, to: [self] }),
+  ]);
+  const w = wire({ thread: "t9" });
+  createMailDispatch({
+    storage,
+    service: "google",
+    subscribe: log.subscribe,
+    read: log.read,
+    setDelivery: log.setDelivery,
+    send: w.send,
+  });
+  log.push(intoThread("e1"));
+  await settle();
+  assertStringIncludes(w.sent[0].out.mime, `To: <${ME}>\r\nSubject: Re: Invoice 42\r\n`);
+  assertStringIncludes(w.sent[0].out.mime, "In-Reply-To: <m1@org.com>\r\n");
 });
 
 Deno.test("mail dispatch: a Reply-To answers for its sender; our own message not yet echoed is passed over for the one before it", async () => {

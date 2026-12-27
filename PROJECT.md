@@ -8991,14 +8991,18 @@ and dropped by matias: it would have been an exception to it.
 - **What was already on the chat with oneself comes into view.** The mirror's copies there are
   rows of the log like any other, and an account turned to `others` shows them to its agent
   in that conversation. They are its own words and its owner's.
-
-Open:
-
-- With `--others` the agent reads its owner's chat with themselves on every service, and
-  writes there on Slack and Teams alone, which name that chat by an id of its own. On
-  WhatsApp and Telegram the chat has the account's address, and two rules refuse a `send`
-  to it: one to an address the roster gives a principal ("that address is your principal",
-  `selfSend`), and one from an account to itself ("is your own account", `unreachable`).
+- **`send` is refused toward the mind and nowhere else** (matias: "the agent has the mind
+  session and the channels that mirror that mind"; the chat with oneself off the mirror is
+  "any other external world conversation", the same on every channel). The mind is the
+  session, and from it the agent's name and its principals', and the `aliases` rows of the
+  account the send lands on. Two rules went: one refused any address the roster gives a
+  principal, and one a send from an account to itself, so on WhatsApp and Telegram, where the
+  chat with oneself has the account's address, the agent read it and could not write there. An
+  agent may write to its own mailbox by the same rule.
+- **The chat with oneself had been a case in three more places**, now like any other: Teams
+  left it unnamed and WhatsApp did unless the address book held the owner's own number (it is
+  named by who is in it, as on Telegram and Slack), and an answer into a mail thread with
+  oneself failed with nobody to write to.
 
 ### A row that comes late is given all the same (2026-12-27) — FIXED
 

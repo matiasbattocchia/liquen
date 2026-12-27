@@ -84,7 +84,7 @@ import type { Appender, Reader } from "./store/log.ts";
 import type { AgentRow, Registry } from "./store/agents.ts";
 import type { RememberedRule, Standing } from "./store/rules.ts";
 import type { ConnectionRow, Connections } from "./store/connections.ts";
-import { selfOnly, SILENT_AFTER_MS } from "./store/connections.ts";
+import { aliasOf, selfOnly, SILENT_AFTER_MS } from "./store/connections.ts";
 import type { DocContext, DocEntry, DocHeader, Docs, Where } from "./store/docs.ts";
 import { LeaseLost, type Locker } from "./store/lock.ts";
 import { digits, sameHandle, speaksThrough } from "./store/roster.ts";
@@ -1204,7 +1204,7 @@ export interface XiPorts {
   /** Publish · read · lock — plus the connection slices the send path needs (§6):
    *  `agents` to recognize a peer's name, `upsertMemberships` to enroll a room's members,
    *  the conversation rows a group or channel is recorded in and read back by name,
-   *  `aliases` to recognize the principal's own surfaces so a send at them is refused
+   *  `aliases` to recognize the chats that mirror the mind so a send at them is refused
    *  rather than gated — and the standing half of the permission table (§9): `remembered`
    *  compiles into the gate, `remember` is where a scoped verdict lands. NOT `Subscriber`:
    *  the tail belongs to main (§2). The lock is a store capability so a turn's writes and
@@ -2384,11 +2384,12 @@ async function answerer(
       out.push(await resultOf(use, (err as Error).message, { is_error: true }));
       return false;
     }
-    // a send AT THE PRINCIPAL is refused before it is gated: the assistant channel already
-    // reaches them, so this call has no destination to approve — asking would put a card
-    // in front of them whose only outcomes are a message they were already getting and a
-    // refusal. Cheap to raise, and the model reads the hint and says the thing instead.
-    const nowhere = await selfSend(name, input, config, ports) ??
+    // a send AT THE MIND is refused before it is gated: the assistant channel already
+    // reaches the principal there, so this call has no destination to approve — asking
+    // would put a card in front of them whose only outcomes are a message they were already
+    // getting and a refusal. Cheap to raise, and the model reads the hint and says the thing
+    // instead.
+    const nowhere = await selfSend(use, self, ports) ??
       await unheld(input, self, ports) ??
       await undeliverable(name, input, self, ports) ??
       await unsaveable(name, input, self, ports);
@@ -3360,10 +3361,7 @@ async function undeliverable(
     const subject = typeof args.subject === "string" ? args.subject.trim() : "";
     const aimed = await aimOf(args.to, subject, self, ports, via);
     if (aimed.candidates.length > 0 || aimed.local || aimed.wire) return undefined;
-    const book = aimed.book === undefined
-      ? undefined
-      : (await accounts(self, ports)).find((c) => c.address === aimed.book);
-    const ride = via ?? book ?? await firstRideOf(aimed.address, self, ports);
+    const ride = await rideOf(aimed, via, self, ports);
     return await unreachable(aimed.address, ride, self, ports);
   } catch {
     return undefined;
@@ -3457,16 +3455,33 @@ async function reachersOf(
   return mine.filter((c) => FIRST_CONTACT[c.service]?.includes(shape) ?? true);
 }
 
+/** The account a send rides besides its conversation's own record: the one the call names,
+ *  else the one whose address book holds them, the way `contact` saves them there, else the
+ *  only one an address nobody has written to fits. */
+async function rideOf(
+  aimed: Aim,
+  via: ConnectionRow | undefined,
+  self: { id: string },
+  ports: XiPorts,
+): Promise<ConnectionRow | undefined> {
+  return via ??
+    (aimed.book === undefined
+      ? undefined
+      : (await accounts(self, ports)).find((c) => c.address === aimed.book)) ??
+    await firstRideOf(aimed.address, self, ports);
+}
+
 /** The account a stranger is written to through when no call names one: the only account
  *  whose wire takes an address of theirs, a phone or a mailbox. An address the log has
- *  seen rides its record. */
+ *  seen rides its record; a primary calendar's rows are no record of the mailbox whose
+ *  address it wears. */
 async function firstRideOf(
   to: string,
   self: { id: string },
   ports: XiPorts,
 ): Promise<ConnectionRow | undefined> {
   if (!shapeOf(to)) return undefined;
-  const seen = await ports.log.read({ conversation: to, limit: 1 });
+  const seen = await ports.log.read({ conversation: to, broadcasts: false, limit: 1 });
   if (seen.length > 0) return undefined;
   const fit = await reachersOf(to, self, ports);
   return fit.length === 1 ? fit[0] : undefined;
@@ -3479,7 +3494,6 @@ async function firstRideOf(
  *  - a STRANGER on no account, with no account named and none settled by the address's
  *    shape (`firstRideOf`): a mailbox may be Gmail or Outlook, so the model says which,
  *    and is offered only the accounts whose wire takes an address like it;
- *  - the account ITSELF: a send from an account to its own address reaches nobody else;
  *  - a STRANGER the wire says has no account (its `profile`): nothing there receives it.
  *    A wire that cannot be asked, or cannot answer now, is no verdict. */
 async function unreachable(
@@ -3505,7 +3519,6 @@ async function unreachable(
     return `${to} is new here — say \`connection\`: which of your accounts writes to them` +
       (yours ? ` (yours: ${yours})` : "");
   }
-  if (sameHandle(to, account)) return `${to} is your own account — a send there reaches only you`;
   if (prior) return undefined;
   const row = (await accounts(self, ports)).find((c) => c.address === account);
   const ask = row && ports.contact?.[row.service]?.profile;
@@ -3638,83 +3651,75 @@ async function targetOf(
   if (name !== "send") return undefined;
   const raw = args.to;
   if (typeof raw !== "string" || raw === "") return undefined;
-  let to = raw;
-  let local = false;
+  let aim: Aim;
   // a name nobody answers to is the call's own error to raise; here it is simply no scope
   try {
     const subject = typeof (input as { subject?: unknown })?.subject === "string"
       ? String((input as { subject: string }).subject).trim()
       : "";
-    const aim = await aimOf(to, subject, self, ports, account);
-    // a room on a wire is opened by the send itself, after the judgement: the account is
-    // known here, the address is not yet
-    if (aim.wire) return { service: aim.wire.service, connection: aim.wire.connection };
-    to = aim.address;
-    local = aim.local !== undefined;
+    aim = await aimOf(raw, subject, self, ports, account);
   } catch {
     return undefined;
   }
+  // a room on a wire is opened by the send itself, after the judgement: the account is
+  // known here, the address is not yet
+  if (aim.wire) return { service: aim.wire.service, connection: aim.wire.connection };
+  const to = aim.address;
   // an address on two accounts with none named is the call's own error to raise; here it
   // is simply no connection. A local room rides the local channel from its first line on.
   const prior = await recordOf(to, account, ports).catch(() => undefined);
-  const ride = account ??
-    (prior || local ? undefined : await firstRideOf(to, self, ports));
+  const ride = aim.local ? account : await rideOf(aim, account, self, ports);
   const where = ride
     ? { service: ride.service, connection: ride.address }
     : prior
     ? { service: prior.envelope.service, connection: prior.envelope.connection_address }
-    : local
+    : aim.local
     ? { service: "local", connection: LOCAL_CONNECTION }
     : {};
   return { ...where, conversation: to };
 }
 
 /**
- * Is this a `send` aimed at the agent's own principal? Then it lands NOWHERE and the tool
- * says so instead of dispatching (§9). Their name, the mind, and the wire surfaces the
- * mirror keeps their face on are all the same destination — the assistant channel — which
- * the model is already writing when the turn closes. Sending there either invents a local
- * conversation nobody reads (a bare handle is first contact, §5) or dies on the alias's
- * visibility rule; both read to the principal as the agent talking about them in the third
- * person, which is what the live log showed. The error carries the hint because the fix is
- * a channel choice, not a retry.
+ * Is this a `send` aimed at the agent's own mind? Then it lands NOWHERE and the tool says so
+ * instead of dispatching (§9). The mind's session and the chats that mirror it (§4) are one
+ * destination, the assistant channel, which the model is already writing when the turn
+ * closes. Sending there either invents a local conversation nobody reads or dies on the
+ * alias's visibility rule; both read to the principal as the agent talking about them in the
+ * third person. The error carries the hint because the fix is a channel choice, not a retry.
+ *
+ * A chat that mirrors nothing is a conversation like any other, whoever is in it: an
+ * account's own chat with itself, its own mailbox, a principal's number. So the question is
+ * asked of where the call lands (`targetOf`), the chat and the account it is on, since one
+ * address can mirror the mind on one account and be an ordinary chat on another. A call
+ * with no account settled goes nowhere as it is, so there the address alone says it.
  */
 async function selfSend(
-  name: string,
-  input: Json,
-  config: AgentConfig,
+  use: ToolUseEvent,
+  self: { id: string; session_id: string },
   ports: XiPorts,
 ): Promise<string | undefined> {
+  const { name, input } = use.parts[0].data;
   if (name !== "send") return undefined;
   const to = (input as { to?: unknown } | null)?.to;
   if (typeof to !== "string" || to === "") return undefined;
-  const agents = await ports.log.agents();
-  const me = agents.find((a) => a.agentId === config.agentId);
-  // the session's OWN ROOM, the agent's own handles, and every principal's — their
-  // handles and, from the mind, their names (§4). The bare name is refused only from the
-  // mind — an agent IS its mind, so from a sibling it is a real target, the direct room with the
-  // mind, not a self-send.
-  const principals = (await ports.log.principalsOf(config.agentId))
-    .map((p) => agents.find((a) => a.agentId === p))
-    .filter((a): a is NonNullable<typeof a> => a !== undefined);
-  // ids are ours and exact; handles are the WORLD's, and a phone number is written however
-  // the person who typed it felt like — `+54 9 11 5555-0113` is the number the wire calls
-  // `5491155550113`. One form is never adopted on both sides, so the comparison is what
-  // tolerates the variants (`sameHandle`: digits for a number, folded case for an address).
-  const ids = new Set(
-    [
-      sessionAddress(config.agentId, config.sessionId),
-      ...(config.sessionId === MIND ? [config.agentId, ...principals.map((p) => p.agentId)] : []),
-    ].filter((x): x is string => typeof x === "string" && x !== ""),
-  );
-  const handles = [me?.email, me?.phone, ...principals.flatMap((p) => [p.email, p.phone])];
-  const alias = (await ports.log.aliases()).some((r) =>
-    r.agentId === config.agentId && r.conversation === to
-  );
-  if (!ids.has(to) && !handles.some((h) => sameHandle(h, to)) && !alias) return undefined;
-  return "that address is your principal — `send` is for everyone ELSE. What you say to " +
-    "them is the assistant channel: write it as your reply and it reaches them when the " +
-    "turn closes.";
+  // the session's own room and, from the mind, the agent's name and its principals', who
+  // read it there. From a sibling the agent's name is a real target, the direct room with
+  // the mind
+  const home = [
+    sessionAddress(self.id, self.session_id),
+    ...(self.session_id === MIND ? [self.id, ...await ports.log.principalsOf(self.id)] : []),
+  ];
+  if (!home.includes(to)) {
+    const lands: Target = await targetOf(use, self, ports) ?? { conversation: spelled(to) };
+    const { service, connection, conversation = "" } = lands;
+    const mirrors = (await ports.log.aliases()).filter((r) => r.agentId === self.id);
+    const mirrored = service && connection
+      ? aliasOf(mirrors, service, connection, conversation) !== undefined
+      : mirrors.some((r) => r.conversation === conversation);
+    if (!mirrored) return undefined;
+  }
+  return "that address is your principal, where they already read you — what you say to them " +
+    "is the assistant channel: write it as your reply and it reaches them when the turn closes.";
 }
 
 /** The schema a call is held to: the harness's own tool's, or the exec plane's. */
@@ -3948,15 +3953,10 @@ async function execute(
         );
       }
     }
-    // somebody only a book knows is written to through the account that keeps them, the
-    // way `contact` saves them there: the book that holds them is the account they are on
-    if (!via && aimed.book !== undefined) {
-      via = (await accounts(self, ports)).find((c) => c.address === aimed.book);
-    }
-    if (!via && !local && !aimed.wire) via = await firstRideOf(to, self, ports);
-    // a wire address the send cannot reach — a broadcast, a stranger on no account, the
-    // account itself — is refused here as it was before the gate
+    // a wire address the send cannot reach — a broadcast, a stranger on no account — is
+    // refused here as it was before the gate
     if (!local && !aimed.wire) {
+      via = await rideOf(aimed, via, self, ports);
       const why = await unreachable(to, via, self, ports);
       if (why) throw new Error(why);
     }

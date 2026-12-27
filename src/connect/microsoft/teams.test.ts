@@ -1512,6 +1512,40 @@ Deno.test("teams surfaces: an owned account's chat with itself is its self-chat,
   });
 });
 
+Deno.test("teams webhook: an account's chat with itself lands as any direct chat does, named by who is in it", async () => {
+  await withVault(async (creds) => {
+    await withOrg(async ({ store }) => {
+      await creds.put({ key: KEY, value: {}, extra: { [TEAMS_SUB]: sub(CHAT_RES, "sub-a") } });
+      const ana = { userId: OID, displayName: "Ana" };
+      const { publish, rows } = captor();
+      const handler = createTeamsWebhook({
+        publish,
+        creds,
+        broker: createGrantBroker({ creds }),
+        store,
+        save,
+        fetchApi: graph({
+          [`/chats/${SELF}`]: { chatType: "oneOnOne", members: [ana] },
+          [`/chats/${SELF}/messages/1`]: line(SELF, "1", OID, "comprar pan"),
+          [`/chats/${DM_BO}`]: {
+            chatType: "oneOnOne",
+            members: [ana, { userId: BO_OID, displayName: "Bo" }],
+          },
+          [`/chats/${DM_BO}/messages/1`]: line(DM_BO, "1", OID, "comprar pan"),
+        }),
+        now: () => NOW,
+      });
+      await handler(told("sub-a", SELF, "1"));
+      await handler(told("sub-a", DM_BO, "1"));
+      const [note, dm] = rows as MessageEvent[];
+      assertEquals(note.envelope.conversation, { address: SELF, kind: "direct", name: "Ana" });
+      assertEquals(note.agent, { id: "ana" });
+      const { conversation, external_id } = dm.envelope;
+      assertEquals({ ...note, envelope: { ...note.envelope, conversation, external_id } }, dm);
+    });
+  });
+});
+
 Deno.test("teams surfaces: a shared account's Teams is not read — a notice on a subscription it still holds is nobody's, and a chat named as an agent records nothing", async () => {
   await withVault(async (creds) => {
     await withOrg(async ({ store, writes }) => {

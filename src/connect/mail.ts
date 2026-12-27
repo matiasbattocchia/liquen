@@ -290,14 +290,19 @@ function mailOf(e: MessageEvent): MailExtra | undefined {
 }
 
 /** A reply-all to one message, as `account`: its Reply-To in place of its sender when it
- *  names one, its To and Cc, the account never. One entry per address, sorted. */
+ *  names one, its To and Cc, the account only where it wrote to itself alone. One entry per
+ *  address, sorted. */
 export function replyAll(account: string, e: MessageEvent): Mailbox[] {
   const mail = mailOf(e);
   const sender = e.envelope.sender?.address
     ? [mailbox(e.envelope.sender.address, e.envelope.sender.name)]
     : [];
   const answer = mail?.replyTo?.length ? mail.replyTo : sender;
-  return participants(account, { to: [...answer, ...(mail?.to ?? [])], cc: mail?.cc ?? [] });
+  const [to, cc] = [mail?.to ?? [], mail?.cc ?? []];
+  const others = participants(account, { to: [...answer, ...to], cc });
+  if (others.length) return others;
+  return [...to, ...cc].filter((p) => p.address.toLowerCase() === account.toLowerCase())
+    .slice(0, 1);
 }
 
 /** The `References` a reply to `parent` (Message-ID `id`, in `account`'s mailbox) carries:

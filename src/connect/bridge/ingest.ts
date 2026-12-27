@@ -659,7 +659,6 @@ function mapMessage(m: BridgeMessage, ctx: Ctx): Draft<MessageEvent> {
 
   const sender = m.sender_address || undefined; // "" = the wire couldn't name the account side
   const address = placed(m.conversation_address, sender, connection);
-  const moved = address !== m.conversation_address;
   // sender.name is the SERVICE's display fact — what the account calls this person, nothing
   // of ours: identity resolution (who a grant binds) is the classifier's business (§3).
   // The row KEEPS the name, the account's own side included. That is the account's own
@@ -671,8 +670,9 @@ function mapMessage(m: BridgeMessage, ctx: Ctx): Draft<MessageEvent> {
   const who = m.sender_name || (sender ? known.people.get(sender) : undefined);
   // the message's own names first, the batch caches after: a per-message name is a fact
   // the row keeps forever, while a cache only knows whoever has spoken since this process
-  // started. A direct chat is its peer, so a line placed there wears its author's name.
-  const name = (moved ? who : m.conversation_name) || known.rooms.get(address);
+  // started. A direct chat is its peer, so a line of theirs names it by its author: the
+  // account's chat with itself too, which a bridge may leave unnamed.
+  const name = (sender === address ? who : m.conversation_name) || known.rooms.get(address);
   const state = m.status ? stateOf(m.status) : undefined;
   const marks = {
     ...marksOf(m, ctx.backfill),

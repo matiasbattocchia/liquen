@@ -356,7 +356,7 @@ Deno.test("policyFor: the mind-alias conversation is invisible to its own agent 
 
     // the self-DM is the mind's surface, not a world conversation: the mirror's copies are
     // ana's view of it — the wire events (anchored to the workspace OR the grant) are not,
-    // and `send` can't reach it either (the principal is never a send target)
+    // and `send` can't reach it either (the mind is never a send target)
     assert(!(await sees(log, ana, at("slack", "T1", "D1"))));
     assert(!(await sees(log, ana, at("slack", "T1:U1", "D1"))));
     assert(!(await writes(log, ana, at("slack", "T1", "D1"))));

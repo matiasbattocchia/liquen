@@ -432,10 +432,10 @@ export interface TeamsNames {
 }
 
 /** A place's kind and name (§3: the service's display facts), asked of Graph once per
- *  place per process and remembered. A oneOnOne chat is named for the other member, a
- *  group chat by its topic or its other members, a channel by its own name, with its
- *  team's as its `community`. `stamp` is told the kind the first time a place resolves,
- *  for the rows the place already has. */
+ *  place per process and remembered. A oneOnOne chat is named for the other member, or the
+ *  account itself where it is alone in it, a group chat by its topic or its members the same
+ *  way, a channel by its own name, with its team's as its `community`. `stamp` is told the
+ *  kind the first time a place resolves, for the rows the place already has. */
 export function teamsNames(stamp?: (address: string, kind: Kind) => Promise<void>): TeamsNames {
   const cache = new Map<string, PlaceInfo>();
   return {
@@ -447,10 +447,10 @@ export function teamsNames(stamp?: (address: string, kind: Kind) => Promise<void
       if (place.kind === "chat") {
         const res = await graph(`${GRAPH}/chats/${enc(place.chat)}?$expand=members`);
         const info = res.ok ? await res.json() as ChatInfo : (await res.body?.cancel(), {});
-        const others = (info.members ?? [])
-          .filter((m) => m.userId !== self && m.displayName)
-          .map((m) => m.displayName as string);
-        const name = info.topic || (others.length ? others.join(", ") : undefined);
+        const named = (info.members ?? []).filter((m) => m.displayName);
+        const others = named.filter((m) => m.userId !== self);
+        const name = info.topic ||
+          (others.length ? others : named).map((m) => m.displayName).join(", ");
         const members = membersOf(info.members);
         found = {
           kind: kindOf(info),

@@ -1997,6 +1997,40 @@ Deno.test("a member is known by the phone beside their address, and their chat w
   assertEquals(shared.upserts, []);
 });
 
+Deno.test("the account's chat with itself lands as any direct chat does, named by who is in it, on either service", async () => {
+  for (
+    const [service, own, ana] of [
+      ["whatsapp", "5491100000000", "5491155550199"],
+      ["telegram", "700", "555"],
+    ] as const
+  ) {
+    const { store } = fakeStore({ service, address: own, agentId: "matias" });
+    const { take, published } = harness({ store }, service);
+    const mine = { sender_address: own, sender_name: "Matías" };
+    await take(page({
+      organization_address: own,
+      messages: [
+        // a chat a bridge has no name for: nobody saves their own number
+        textMessage({ ...mine, external_id: "1", conversation_address: own }),
+        textMessage({
+          ...mine,
+          external_id: "2",
+          conversation_address: ana,
+          conversation_name: "Ana",
+        }),
+      ],
+    }));
+    const [note, line] = published as MessageEvent[];
+    assertEquals(note.envelope.conversation, { address: own, kind: "direct", name: "Matías" });
+    assertEquals(note.agent, { id: "matias" });
+    const { conversation, external_id } = line.envelope;
+    assertEquals(
+      { ...note, id: line.id, envelope: { ...note.envelope, conversation, external_id } },
+      line,
+    );
+  }
+});
+
 Deno.test("a stranger's about rides their first line in a conversation, and nobody else's is read", async () => {
   const asked: [string, boolean][] = [];
   const { handler, published } = harness({

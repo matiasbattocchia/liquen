@@ -3,13 +3,14 @@
  * fan-out, the boot poke, and a clean stop. (xi's behavior itself: integration.test.ts.)
  */
 
-import { assert, assertEquals, assertRejects } from "@std/assert";
+import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
 import { TextLineStream } from "@std/streams";
 import { start } from "./raise.ts";
 import { openLog } from "./store/log.ts";
 import { newId } from "./store/id.ts";
 import type { AgentConfig } from "./xi.ts";
 import type { AgentRow } from "./store/agents.ts";
+import type { ConnectionRow } from "./store/connections.ts";
 import type { Policy } from "./policy.ts";
 import type { Draft, Event, MessageEvent, ToolResultEvent } from "./types.ts";
 import type { ModelTransport } from "./mu.ts";
@@ -403,6 +404,159 @@ Deno.test("docs in SQLite's table: boot seeds them there, and the agent writes a
     await Deno.remove(root, { recursive: true });
   }
 });
+
+/** An account of ana's on each service that mirrors, and its chat with itself: the rows its
+ *  sign-in leaves, the address its lines are anchored to, and the chat, with ana in it. */
+const SELF_CHATS: Record<string, { rows: ConnectionRow[]; at: string; chat: string; by: string }> =
+  {
+    whatsapp: {
+      rows: [{ service: "whatsapp", address: "5491100000000", agentId: "ana" }],
+      at: "5491100000000",
+      chat: "5491100000000",
+      by: "5491100000000",
+    },
+    telegram: {
+      rows: [{
+        service: "telegram",
+        address: "700",
+        agentId: "ana",
+        extra: { mirrors: { self: "700" } },
+      }],
+      at: "700",
+      chat: "700",
+      by: "700",
+    },
+    slack: {
+      rows: [
+        { service: "slack", address: "T1" },
+        {
+          service: "slack",
+          address: "T1:U1",
+          agentId: "ana",
+          extra: { mirrors: { self: "D1" } },
+        },
+      ],
+      at: "T1",
+      chat: "D1",
+      by: "U1",
+    },
+    microsoft: {
+      rows: [{
+        service: "microsoft",
+        address: "ana@contoso.com",
+        agentId: "ana",
+        extra: { mirrors: { self: "19:a_a@unq.gbl.spaces" } },
+      }],
+      at: "ana@contoso.com",
+      chat: "19:a_a@unq.gbl.spaces",
+      by: "a",
+    },
+  };
+
+for (const [service, { rows, at, chat, by }] of Object.entries(SELF_CHATS)) {
+  Deno.test(`${service}: an account off the mirror has its chat with itself as it has any other — read, written to once approved, and no word there wakes, steers or approves; back on it, the chat is the mind's`, async () => {
+    const { root, dir } = await orgDir({ ana: {} }, {
+      // one line of the world is a digest, at any hour: what wakes nobody here never would
+      shared: {
+        agents: { model: "claude-x", maxTokens: 1024, digestAfterMessages: 1, sleepHours: null },
+      },
+    });
+    const send = () =>
+      canned([{ kind: "tool_use", name: "send", input: { to: chat, text: "leche" } }], "tool_use");
+    const { transport, calls } = scripted([send(), reply("anotado"), send(), reply("leche")]);
+    let saw = "";
+    const main = await start({ dir, root, debounceMs: 0 }, {
+      transport: (params, ...rest) => {
+        saw = JSON.stringify(params.messages);
+        return transport(params, ...rest);
+      },
+    });
+    const { log } = main;
+    const own = rows.at(-1)!;
+    let n = 0;
+    /** What ana writes in the chat, as the service's ingest reads it. */
+    const note = (part: MessageEvent["parts"][number]) =>
+      log.publish({
+        ts: new Date().toISOString(),
+        type: "message",
+        agent: { id: "ana" },
+        envelope: {
+          service,
+          connection_address: at,
+          conversation: { address: chat, kind: "direct", name: "Ana" },
+          sender: { address: by, name: "Ana" },
+          external_id: `${service}:${++n}`,
+        },
+        parts: [part],
+        ...(part.type === "data" ? { payload: { action: "add" } } : {}),
+      } as Draft<Event>);
+    const inChat = async () =>
+      (await log.read({ conversation: chat, types: ["message"] }) as MessageEvent[])
+        .map((e) => e.parts[0]).map((p) => p.type === "text" ? p.text : p.kind);
+    const settle = () => new Promise((r) => setTimeout(r, 300));
+    try {
+      await log.upsertConnections([
+        ...rows.slice(0, -1),
+        { ...own, extra: { ...own.extra, unmirrored: true } },
+      ]);
+      await log.upsertMemberships([
+        { service, connection: at, conversation: chat, agentId: "ana" },
+      ]);
+
+      // her own word there is no word to the agent, as in any chat of hers
+      await note({ type: "text", kind: "text", text: "comprar pan" });
+      await settle();
+      assertEquals(calls(), 0);
+      assertEquals(await log.read({ conversation: "mind@ana", types: ["message"] }), []);
+
+      // the agent reads it when something else wakes it, and its send there is asked about
+      await log.publish(principalMsg("mind@ana", "anotá leche en mi chat"));
+      await waitFor(async () => (await log.read({ types: ["permission_request"] })).length === 1);
+      assert(saw.includes("comprar pan"));
+      const [card] = await log.read({ types: ["permission_request"] });
+
+      // a verdict in the chat is words in the chat
+      await note({ type: "text", kind: "text", text: "/y" });
+      await note({ type: "data", kind: "reaction", data: { name: "thumbsup", unicode: "👍" } });
+      await settle();
+      assertEquals(await log.read({ types: ["permission_response"] }), []);
+      assertEquals(await inChat(), ["comprar pan", "/y", "reaction"]);
+
+      // approved where it was asked, it lands there once, on the account the chat is on
+      await log.publish({
+        ts: new Date().toISOString(),
+        type: "permission_response",
+        payload: { ref_id: card.payload!.ref_id },
+        envelope: principalMsg("mind@ana", "").envelope,
+        parts: [{
+          type: "data",
+          kind: "permission_response",
+          data: { behavior: "allow", scope: "once" },
+        }],
+      } as Draft<Event>);
+      await waitFor(async () => (await inChat()).length === 4);
+      await settle();
+      assertEquals(await inChat(), ["comprar pan", "/y", "reaction", "leche"]);
+      const [sent] = (await log.read({ conversation: chat, types: ["message"] })).slice(-1);
+      assertEquals([sent.envelope.service, sent.envelope.connection_address], [service, at]);
+      assertEquals(sent.agent, { id: "ana", session_id: "mind" });
+      assertEquals(sent.extra?.via, undefined);
+
+      // the mirror back on: the same send is one to the mind, refused before anybody is asked
+      await log.upsertConnections([{ ...own, extra: { ...own.extra, unmirrored: null } }]);
+      await log.publish(principalMsg("mind@ana", "¿y otra vez?"));
+      const refused = async () =>
+        (await log.read({ types: ["tool_result"] }) as ToolResultEvent[])
+          .map((e) => e.parts[0].data).filter((d) => d.is_error);
+      await waitFor(async () => (await refused()).length === 1);
+      assertStringIncludes(String((await refused())[0].output), "that address is your principal");
+      assertEquals((await log.read({ types: ["permission_request"] })).length, 1);
+    } finally {
+      await main.stop();
+      await Deno.remove(root, { recursive: true });
+    }
+  });
+}
 
 Deno.test("config.yaml declares the agent: its settings are leaves of its own scope, its handles the row's (§9)", async () => {
   const { root, dir } = await orgDir({

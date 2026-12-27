@@ -2,10 +2,10 @@
 kind: tool
 ---
 
-Dispatch a message to an external world conversation (<conv>). Note: this tool is not needed
-for internal user-assistant conversations (<principal>); you must not use send to refer to a
-principal because they are present in this same conversation. A send answered `sent` has
-gone out; should it fail to arrive, an update will say so. A send into a conversation you
+Dispatch a message to an external world conversation (<conv>). What you say to your principal
+here (<principal>) is your reply, never a send; every <conv> is written to like any other,
+their notes to themselves and their own mailbox included. A send answered `sent` has gone
+out; should it fail to arrive, an update will say so. A send into a conversation you
 have not read since your checkpoint comes back `not sent` with its last lines and its
 profile: read how your principal writes there, then send again. A conversation your anchor
 lists under `typing` is still being written to: wait for the rest before you answer there.

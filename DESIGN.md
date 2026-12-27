@@ -523,7 +523,7 @@ think: re-triggered; model continues (multi-send: "working on it" → work → r
   *principal* is bare `assistant` text** (auto-delivered to the principal-DM — no tool, like
   Claude Code answering; the mirror CCs it to every bound alias surface, §4). Three channels:
   **think** (`thinking`, private), **assistant** (bare
-  text → principal), **send** (tool → peer). `send` is never principal-directed. (§5)
+  text → principal), **send** (tool → peer). `send` is never mind-directed. (§5)
 - **The closing call**: because `stop_reason=tool_use` never ends a turn, a think that sends
   needs a follow-up `end_turn` call — the model reacts if a send failed, then closes with its
   assistant text. ~1 extra call per *think*, amortized over parallel sends in a batch. A "terminal
@@ -1152,8 +1152,9 @@ leaves the account as it was, and a new one is `full`.
   hosts the mind's surfaces above.
 - `others` (`--others`, `extra.unmirrored`): the same account with the mirror off. It hosts
   no surface, so nothing of the mind is written on it and nothing written there steers, its
-  chat with itself and a principal's DM included: those are conversations like any other.
-  For WhatsApp, Telegram, Slack and Microsoft, the ones that can host a surface.
+  chat with itself and a principal's DM included: those are conversations like any other, to
+  read and to send in. For WhatsApp, Telegram, Slack and Microsoft, the ones that can host a
+  surface.
 - `self` (`--self`, `extra.self_only`): the chat with itself alone, on WhatsApp and Telegram.
   The owner steers there, and nothing else on the account is the agent's. The log's frontier
   gate takes a new row on it only in that chat or in the grant note's conversation, whoever
@@ -1301,11 +1302,13 @@ cli/ui: native local conversations, through the door (§9) — the socket proves
   that member named by their own grant or by the email the chat lists for them; a steering
   room is `mirrors.rooms` on a shared account; local, native.
   The agent must never treat any of its principals as a peer/customer.
-- **`send` exteriorizes the mind.** The one door from the mind to the world: `send`
-  targets peer conversations only — no principal is ever a send target, on any surface,
-  because every principal-identified surface IS the mind and the voice reaches it by
-  mirroring, not dispatch-by-address. Enforced, not merely instructed: a `send` naming a
-  principal (any of their handles, the agent's own name, the mind, an alias conversation) is
+- **`send` exteriorizes the mind.** The one door from the mind to the world: the mind is
+  never a send target, because the voice reaches it as the reply and its surfaces by
+  mirroring, not dispatch-by-address. The mind is the session, and from it the agent's own
+  name and its principals', and the chats that mirror it on the account the send would ride.
+  Everything else is a conversation like any other, whoever is in it: an account's chat with
+  itself once the mirror is off it, its own mailbox, a principal's number on an account that
+  mirrors nothing there. Enforced, not merely instructed: a `send` at the mind is
   refused with the hint **before the gate sees it**. It has to be before, because a card
   for such a call asks the principal to approve a message they were already going to
   receive — the live log grew both, a self-`send` that invented a conversation under their
@@ -1587,7 +1590,7 @@ The agent speaks in three channels, and render maps each to a place in the reque
 - **assistant** — bare text: the agent's **voice to its principal**, auto-delivered to
   the principal-DM. No tool — like Claude Code answering you.
 - **send** — the `send` tool: dispatch **to a peer** (the world). Explicit, `send` is never
-  principal-directed.
+  mind-directed (§4).
 
 ### Roles (Schema B, with one exception)
 
@@ -1765,9 +1768,8 @@ are rarer than `#`/`[` in real message bodies, so honest text seldom needs escap
   (landed 2026-09-23). Where a send cannot land is refused before the gate, so no card is
   raised for it (`unreachable` in xi.ts): a broadcast the agent receives — nobody answers
   there; a stranger on no account — first contact names the account, since `x@y` may be
-  Gmail or Outlook and a number WhatsApp or Teams; an account writing to its own
-  address; and a stranger the wire's `profile` says has no account there — approving a send
-  nothing would receive is no judgment at all. `send` resolves `to` among rooms, never a broadcast, so a primary calendar —
+  Gmail or Outlook and a number WhatsApp or Teams; and a stranger the wire's `profile` says
+  has no account there — approving a send nothing would receive is no judgment at all. `send` resolves `to` among rooms, never a broadcast, so a primary calendar —
   addressed at its account's own email — leaves that string to mail.
   **Open:** a directory that is not an address book — a colleague on a workspace nobody has
   DM'd, a channel the agent was never in. Memberships are not rendered and the model cannot
@@ -2435,7 +2437,7 @@ with a time bound.
   bot or shared account IS the shared inbox) ∨ routed here AND `connection.agent_id → agent`
   (branch 2: owned ⇒ private) — all under one guard: an agent's own **mind-alias conversation is invisible
   to it** (§4 self-talk: the mirror's copies are its face in the window; the same
-  predicate on the write side is what keeps the principal out of `send`'s reach).
+  predicate on the write side is what keeps the mind out of `send`'s reach).
   **Ownership is the privacy switch**; an ownerless row WITHOUT an org
   credential is a registration stub — like no row at all (the local service),
   membership is the only door; a soft-deleted grant KEEPS its visibility (revocation
