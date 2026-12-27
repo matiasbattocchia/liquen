@@ -2274,9 +2274,6 @@ function msgLine(
     ? e.parts[0]
     : undefined;
   if (solo) return dataLine(solo, e, author, re, zone, dated, flag);
-  if (action === "edit") {
-    return `<msg ${head}${re} action="edit">${escText(textOf(e))}</msg>`;
-  }
   if (action === "delete") {
     // the removed content, spelled out only when the original is NOT a line the model can
     // read: `re` already points there when it is, and a delete says nothing twice
@@ -2309,8 +2306,8 @@ function msgLine(
     return `<reaction ${react}${re}${removed}>${escText(glyph)}</reaction>`;
   }
 
-  // a message its sender forwarded from elsewhere: words that are not theirs
-  const fwd = action === "forward" ? ' action="forward"' : "";
+  // an edit is drawn as the message it leaves; a forward's words are not its sender's
+  const act = action === "edit" || action === "forward" ? ` action="${action}"` : "";
   // a failure says why, in the dispatcher's words: what the service refused is what to fix
   // one taken back is withdrawn, whatever a post already in flight stamped after
   const why = e.status?.error?.replace(/^\w*Error: /, "");
@@ -2328,7 +2325,7 @@ function msgLine(
   const file = e.parts?.length === 1 && e.parts[0].type === "file" && textOf(e) === ""
     ? e.parts[0]
     : undefined;
-  if (file) return mediaMarker(file, `${head}${re}${fwd}${failed}`);
+  if (file) return mediaMarker(file, `${head}${re}${act}${failed}`);
   // canonical addresses (the text wears the display form) — `#` keeps its sigil,
   // a person's address rides bare
   const mentions = e.payload?.mentions?.length
@@ -2345,7 +2342,7 @@ function msgLine(
     ...filesOf(e).map((p) => mediaMarker(p)),
     ...datasOf(e).map((p) => dataEl(p, "", zone)),
   ].filter((s) => s.length > 0).join(" ");
-  return `<msg ${head}${re}${fwd}${failed}${mentions}>${body}</msg>`;
+  return `<msg ${head}${re}${act}${failed}${mentions}>${body}</msg>`;
 }
 
 /** A data part's element (§5): the part's KIND names the tag — `<location>`, `<contacts>`,

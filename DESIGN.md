@@ -1675,8 +1675,8 @@ are rarer than `#`/`[` in real message bodies, so honest text seldom needs escap
   `status="unconfirmed"` when it may have gone out, on a search page, never in the window,
   where a line is drawn once; wire mentions ride a `mentions=` attribute. **Two elements,
   the deviation marked** (§3): `<msg>` carries text — `action="edit"` renders the new
-  content, `action="delete"` the removed content; `<reaction>` carries the glyph —
-  `action="remove"` = un-react. Bare defaults: create and add wear no attribute.
+  content, its files among it, `action="delete"` the removed content; `<reaction>` carries
+  the glyph — `action="remove"` = un-react. Bare defaults: create and add wear no attribute.
   **References**: every `<msg>` wears an `id`, and a line that answers, reacts to, edits or
   deletes another points at it with `re` — one handle, read and write, since `send` takes
   the same string back (§9). It is derived from the event id, so it names the same message

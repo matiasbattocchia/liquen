@@ -1,12 +1,13 @@
 /**
  * connect/bridge/files.ts — the files a batch names, brought from the bridge to the store.
  *
- * A bridge names each file by its own `media/<id>` and holds the bytes until the item is
- * acknowledged. A live batch's are fetched before its lines are published, so a line never
- * names a file that is not there. One that will not come becomes what a bridge sends in its
- * place, a `media_placeholder` that says what the file was: at once when the bridge refuses
- * it, and once it has failed for `FILE_WAIT_MS` otherwise, since the lines behind it wait.
- * A history's files are named the same way and left on the platform.
+ * A bridge names each file, a message's or the one an edit put in its place, by its own
+ * `media/<id>` and holds the bytes until the item is acknowledged. A live batch's are fetched
+ * before its lines are published, so a line never names a file that is not there. One that
+ * will not come becomes what a bridge sends in its place, a `media_placeholder` that says
+ * what the file was: at once when the bridge refuses it, and once it has failed for
+ * `FILE_WAIT_MS` otherwise, since the lines behind it wait. A history's files are named the
+ * same way and left on the platform.
  *
  * What was fetched for an item that is not in yet is remembered, so the item handed over
  * again asks for nothing twice.
@@ -28,13 +29,16 @@ const KEPT = 1_000;
 /** A file the bridge names, by its uri there. */
 type Theirs = BridgeFile & { uri: string };
 
-const theirs = (file: BridgeFile | undefined): file is Theirs =>
-  file?.uri !== undefined && /^\/?media\//.test(file.uri);
+const theirsOf = (file: BridgeFile | undefined): Theirs | undefined =>
+  file?.uri !== undefined && /^\/?media\//.test(file.uri) ? file as Theirs : undefined;
 
 /** The content with no file to offer: what it was, and all else it said. */
-function placeholder(content: BridgeContent, { uri: _uri, ...was }: Theirs): BridgeContent {
-  return { ...content, type: "data", kind: "media_placeholder", file: was };
-}
+const placeholder = (content: BridgeContent, file: BridgeFile): BridgeContent => ({
+  ...content,
+  type: "data",
+  kind: "media_placeholder",
+  file,
+});
 
 export interface FilesDeps {
   bridge: () => Promise<Bridge>;
@@ -88,19 +92,31 @@ export function createFiles(deps: FilesDeps): Files {
     });
   };
 
-  return async (session, batch) => {
-    if (!batch.messages) return batch;
-    const messages = [];
-    for (const m of batch.messages) {
-      const file = m.content?.file;
-      if (!theirs(file)) {
-        messages.push(m);
-        continue;
+  return async (session, { messages, edits, ...rest }) => {
+    /** A file of the bridge's as its line names it: the one kept, or, with no uri, what it
+     *  was. Undefined for any other. */
+    const named = async (file: BridgeFile | undefined): Promise<BridgeFile | undefined> => {
+      const theirs = theirsOf(file);
+      if (!theirs) return undefined;
+      const { uri: _uri, ...was } = theirs;
+      return (rest.history ? null : await landed(session, theirs)) ?? was;
+    };
+    const said: BridgeBatch = rest;
+    if (messages) {
+      said.messages = [];
+      for (const m of messages) {
+        const file = await named(m?.content?.file);
+        const content = file && (file.uri ? { ...m.content, file } : placeholder(m.content, file));
+        said.messages.push(content ? { ...m, content } : m);
       }
-      const kept = batch.history ? null : await landed(session, file);
-      const content = kept ? { ...m.content, file: kept } : placeholder(m.content, file);
-      messages.push({ ...m, content });
     }
-    return { ...batch, messages };
+    if (edits) {
+      said.edits = [];
+      for (const e of edits) {
+        const file = await named(e?.file);
+        said.edits.push(file ? { ...e, file } : e);
+      }
+    }
+    return said;
   };
 }

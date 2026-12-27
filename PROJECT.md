@@ -9065,6 +9065,10 @@ in the shared connector, so both services have it:
   that was read, back to where the last receipt reached. It follows the log's order, so a line
   offered again and sent late can take the stamp of a receipt it was not part of, or wait for
   the next.
+- **A file changed by an edit was dropped**, so the old one stood under the new words. The
+  edit's line carries it, fetched like any other, and a bot's new choices with it. The window
+  drew an edit's words alone, whatever it carried; it is drawn as any message is now, so an
+  edit on Slack or Teams, which says the whole message again, shows the files it still has.
 
 ### What is open (2026-10-20)
 

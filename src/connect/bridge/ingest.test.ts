@@ -1,6 +1,13 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { type BridgeIngestDeps, createBridgeIngest, externalIdOf, kindOf } from "./ingest.ts";
-import type { BridgeBatch, BridgeItem, BridgeMessage, BridgePage, BridgeWord } from "./wire.ts";
+import type {
+  BridgeBatch,
+  BridgeEdit,
+  BridgeItem,
+  BridgeMessage,
+  BridgePage,
+  BridgeWord,
+} from "./wire.ts";
 import type { Draft, Event, MessageEvent, RoomPart } from "../../types.ts";
 import { newId } from "../../store/id.ts";
 import { type Appender, openLog, type Reader } from "../../store/log.ts";
@@ -981,6 +988,49 @@ Deno.test("an edit is its OWN event: action edit + ref to the original, new part
   assertEquals(e.payload?.action, "edit");
   assertEquals(e.payload?.ref_external_id, externalId("wmw.orig.1"));
   assertEquals(e.parts, [{ type: "text", kind: "text", text: "hola (corregido)" }]);
+});
+
+Deno.test("an edit says what the message says now: the file put in its place with the words under it, and a bot's choices", async () => {
+  for (const service of ["whatsapp", "telegram"] as const) {
+    const { handler, published } = harness({}, service);
+    const edit = (external_id: string, over: Partial<BridgeEdit>): BridgeEdit => ({
+      external_id,
+      original_message_id: "1",
+      conversation_address: "5491155550199",
+      timestamp: "2026-08-11T12:05:00Z",
+      text: "",
+      ...over,
+    });
+    const pdf = { mime_type: "application/pdf", uri: "storage://media/plan.pdf", name: "plan.pdf" };
+    const choices = { form: "buttons", options: [{ id: "1", title: "Sí" }] };
+    const { uri: _, ...gone } = pdf;
+    const mentions = [{ address: "549", name: "Sol" }];
+    await handler(post(batch({
+      edits: [
+        edit("e1", { file: pdf, text: "el plano de @549", mentions }),
+        edit("e2", { file: { mime_type: "image/webp", uri: "storage://media/1.webp" } }),
+        edit("e3", { file: gone, text: "el plano" }),
+        edit("e4", { text: "¿sí?", interactive: choices }),
+      ],
+    })));
+    assertEquals<unknown>((published as MessageEvent[]).map((e) => e.parts), [
+      [{ type: "file", kind: "document", file: pdf, text: "el plano de @Sol" }],
+      [{
+        type: "file",
+        kind: "image",
+        file: { mime_type: "image/webp", uri: "storage://media/1.webp" },
+      }],
+      [{ type: "data", kind: "media_placeholder", data: gone, text: "el plano" }],
+      [
+        { type: "text", kind: "text", text: "¿sí?" },
+        { type: "data", kind: "interactive", data: choices },
+      ],
+    ]);
+    for (const e of published as MessageEvent[]) {
+      assertEquals(e.payload?.action, "edit");
+      assertEquals(e.payload?.ref_external_id, externalIdOf(service, "1"));
+    }
+  }
 });
 
 Deno.test("an edit carries the @name it adds: payload mentions + the token named", async () => {

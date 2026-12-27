@@ -153,6 +153,11 @@ export type BridgeEdit =
     entities?: BridgeEntity[];
     /** An edit is where an @name most often arrives. */
     mentions?: BridgeMention[];
+    /** The file the message has now, when the edit changed it, or when the bridge cannot
+     *  tell. None is the one it had. */
+    file?: BridgeFile;
+    /** The choices the message offers now. */
+    interactive?: BridgeChoices;
     timestamp: string;
     /** An edit is its own event, so it carries the chat state too, else an edit in a muted
      *  chat would wake what the chat can't. */

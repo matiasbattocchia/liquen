@@ -56,6 +56,7 @@ import {
   selfOnly,
 } from "../../store/connections.ts";
 import type { Registry } from "../../store/agents.ts";
+import { kindOf as mediaKindOf } from "../../store/media.ts";
 import { sameHandle } from "../../store/roster.ts";
 import type {
   Conversation,
@@ -539,6 +540,33 @@ function partOf(c: BridgeContent): Part {
   }
 }
 
+/** A line's parts: what it says, its @names as people read them, and the choices a bot put
+ *  under it, a part of their own beside it. */
+function partsOf(c: BridgeContent, people: Map<string, string>): Part[] {
+  const part = partOf(c);
+  if (c.mentions?.length && part.type !== "data" && part.text) {
+    part.text = nameMentionTokens(part.text, c.mentions, people);
+  }
+  const choices = c.interactive as DataPart["data"] | undefined;
+  return [part, ...(choices ? [{ type: "data", kind: "interactive", data: choices } as Part] : [])];
+}
+
+/** What a message says once edited, as a message says it. A file that is nowhere is what it
+ *  was. */
+function editedContent({ file, text, entities, mentions, interactive }: BridgeEdit): BridgeContent {
+  return {
+    ...(!file
+      ? { type: "text", kind: "text" }
+      : file.uri
+      ? { type: "file", kind: mediaKindOf(file.mime_type), file }
+      : { type: "data", kind: "media_placeholder", file }),
+    text,
+    entities,
+    mentions,
+    interactive,
+  };
+}
+
 /** The people a line names (§3), each by address and the name the wire says. */
 function mentionsOf(mentions: BridgeMention[] | undefined): NonNullable<Payload["mentions"]> {
   return (mentions ?? [])
@@ -620,11 +648,8 @@ const extraOf = (marks: Record<string, unknown>) =>
 
 function mapMessage(m: BridgeMessage, ctx: Ctx): Draft<MessageEvent> {
   const { service, connection, known } = ctx;
-  const part = partOf(m.content);
+  const parts = partsOf(m.content, known.people);
   if (!m.external_id || !m.conversation_address) throw new Error("no id or no chat");
-  if (m.content.mentions?.length && part.type !== "data" && part.text) {
-    part.text = nameMentionTokens(part.text, m.content.mentions, known.people);
-  }
 
   const sender = m.sender_address || undefined; // "" = the wire couldn't name the account side
   const address = placed(m.conversation_address, sender, connection);
@@ -649,8 +674,7 @@ function mapMessage(m: BridgeMessage, ctx: Ctx): Draft<MessageEvent> {
     // `contact`, where the name a person goes by is theirs to choose
     ...(who && m.sender_saved && who === m.sender_name ? { [SENDER_SAVED]: true } : {}),
   };
-  const payload = payloadOf(service, m.content, part);
-  const { interactive } = m.content;
+  const payload = payloadOf(service, m.content, parts[0]);
 
   return {
     ts: m.timestamp || ctx.now(),
@@ -672,23 +696,18 @@ function mapMessage(m: BridgeMessage, ctx: Ctx): Draft<MessageEvent> {
       external_id: externalIdOf(service, m.external_id),
       ...(state ? { status: state } : {}),
     },
-    parts: [
-      part,
-      // the choices a bot put under a file: a part of their own beside it
-      ...(interactive
-        ? [{ type: "data", kind: "interactive", data: interactive as DataPart["data"] } as Part]
-        : []),
-    ],
+    parts,
     ...(payload ? { payload } : {}),
     ...extraOf(marks),
   };
 }
 
 /** An edit is its OWN event (§3): `action: "edit"` + the original's wire id in
- *  `ref_external_id`, parts carrying the new content in the original's part types. The
- *  original row is never touched — sealed WUMs stay invariant, and the edit renders in a
- *  LATER one. Its identity is the edit's own id; a bridge that sends none gets a
- *  deterministic synthetic id so retries still dedupe. */
+ *  `ref_external_id`, parts carrying the new content as a message carries it: the file it
+ *  has now when that changed too, its words the caption. The original row is never touched
+ *  — sealed WUMs stay invariant, and the edit renders in a LATER one. Its identity is the
+ *  edit's own id; a bridge that sends none gets a deterministic synthetic id so retries
+ *  still dedupe. */
 function mapEdit(e: BridgeEdit, ctx: Ctx): Draft<MessageEvent> {
   const { service, connection, known } = ctx;
   if (!e.original_message_id) throw new Error("an edit of no message");
@@ -696,7 +715,6 @@ function mapEdit(e: BridgeEdit, ctx: Ctx): Draft<MessageEvent> {
   const address = e.conversation_address &&
     placed(e.conversation_address, e.sender_address, connection);
   const mentioned = mentionsOf(e.mentions);
-  const text = nameMentionTokens(markdownOf(e), e.mentions ?? [], known.people);
   const who = e.sender_address ? known.people.get(e.sender_address) : undefined;
   return {
     ts,
@@ -724,7 +742,7 @@ function mapEdit(e: BridgeEdit, ctx: Ctx): Draft<MessageEvent> {
         e.external_id ?? `edit.${e.original_message_id}.${ts}`,
       ),
     },
-    parts: [{ type: "text", kind: "text", text }],
+    parts: partsOf(editedContent(e), known.people),
   };
 }
 

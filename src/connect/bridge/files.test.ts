@@ -106,6 +106,40 @@ Deno.test("files: one that does not come yet holds its batch, each try asking ag
   });
 });
 
+Deno.test("files: the one an edit put in the message's place is brought as a message's is, or says what it was", async () => {
+  const edited = (over: Partial<BridgeBatch> = {}): BridgeBatch => ({
+    organization_address: "700100",
+    edits: [{
+      original_message_id: "1",
+      conversation_address: "700200",
+      timestamp: "2026-12-27T12:01:00Z",
+      text: "la otra foto",
+      file: contentOf(photo()).file,
+    }],
+    ...over,
+  });
+  const fileOf = (b: BridgeBatch) => b.edits![0].file!;
+  await withFiles(bytes, async ({ land, storage }) => {
+    const { uri, ...said } = fileOf(await land(edited()));
+    assertEquals(said, { mime_type: "image/jpeg", name: "a.jpg", size: 4 });
+    assertEquals([...(await storage.get(uri!.slice("storage://".length)))!], [...JPEG]);
+    // the batch's messages come beside it as they do alone
+    const both = await land(photo({ edits: edited().edits }));
+    assertEquals([contentOf(both).file?.uri, fileOf(both).uri], [uri, uri]);
+    const words = edited();
+    delete words.edits![0].file;
+    assertEquals(await land(words), words);
+  });
+  await withFiles(refusal(404, "gone"), async ({ land, dropped }) => {
+    assertEquals(fileOf(await land(edited())), {
+      mime_type: "image/jpeg",
+      name: "a.jpg",
+      size: 4,
+    });
+    assertStringIncludes(String(dropped[0]), "a.jpg is not to be had: gone");
+  });
+});
+
 Deno.test("files: a history's are named and left on the platform; a batch with none asks for nothing", async () => {
   await withFiles(bytes, async ({ land, asked }) => {
     assertEquals(contentOf(await land(photo({ history: true }))).kind, "media_placeholder");

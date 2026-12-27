@@ -588,9 +588,10 @@ before that one, the account's own when the other side read, the other side's wh
 account did on another device, back to where an earlier receipt reached.
 
 **Files** are fetched from the bridge by the name it gives them (`media/<id>`) and kept
-before their line lands. One the bridge refuses, or one that has failed for twenty minutes,
-becomes a `media_placeholder` that says what it was. A history's files are named and left on
-the platform.
+before their line lands, a message's or the one an edit put in its place, whose line then
+carries the file the message has now. One the bridge refuses, or one that has failed for
+twenty minutes, becomes a `media_placeholder` that says what it was. A history's files are
+named and left on the platform.
 
 **A send is said once.** Each content is one `POST /sessions/{session}/dispatch` under an
 `Idempotency-Key`, the row's id and the content's place in it, and the bridge derives the

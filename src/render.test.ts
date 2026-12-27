@@ -2269,6 +2269,36 @@ Deno.test("actions on the element (§5): <msg action>, id/re references, <reacti
   assertStringIncludes(dump, 'mentions=\\"5491155550109\\">che @matias mirá esto</msg>');
 });
 
+Deno.test("an edit is drawn as the message it leaves: its words, and the file it has now", () => {
+  const t = "2026-08-16T12:00:00Z";
+  const conv = { address: "wa:sol", kind: "direct" as const };
+  const sol = { address: "549", name: "sol" };
+  const original = worldMsg("e1", t, conv, sol, "el plano");
+  original.envelope.external_id = "whatsapp:plan";
+  const edit = (id: string, ...parts: MessageEvent["parts"]): MessageEvent => ({
+    ...worldMsg(id, t, conv, sol, ""),
+    parts,
+    payload: { action: "edit", ref_external_id: "whatsapp:plan" },
+  });
+  const file = { mime_type: "application/pdf", uri: "storage://media/new.pdf" };
+  const { messages } = render({
+    events: [
+      original,
+      edit("e2", { type: "file", kind: "document", file, text: "el plano nuevo" }),
+      edit("e3", { type: "file", kind: "document", file }),
+    ],
+    docs: [],
+    session: SESSION,
+    zone: "UTC",
+    now: t,
+  });
+  const dump = JSON.stringify(messages);
+  const head = (id: string) =>
+    `id=\\"${id}\\" external=\\"sol\\" address=\\"549\\" at=\\"16 Aug 12:00\\" re=\\"e1\\" action=\\"edit\\"`;
+  assertStringIncludes(dump, `<msg ${head("e2")}>el plano nuevo <document path=`);
+  assertStringIncludes(dump, `<document ${head("e3")} path=`);
+});
+
 Deno.test("a transcript add-event renders as <transcript re=…>, not as a reaction (§5)", () => {
   const t = "2026-08-16T12:00:00Z";
   const conv = { address: "wa:sol", kind: "direct" as const };
