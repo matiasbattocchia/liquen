@@ -105,7 +105,7 @@ Deno.test("contact: a lookup reads the account's book, and a nameless entry is n
     [`GET ${AT}/contacts`]: {
       contacts: [
         { address: "5492615550105", name: "Verónica Sesto" },
-        { address: "5491155512345" }, // no name: known to the platform, not saved in the book
+        { address: "5491155550145" }, // no name: known to the platform, not saved in the book
       ],
     },
   });

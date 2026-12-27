@@ -69,16 +69,16 @@ const batch = (over: Partial<BridgeBatch> = {}): BridgeBatch => ({
 });
 
 const textMessage = (over: Partial<BridgeMessage> = {}): BridgeMessage => ({
-  external_id: "wmw.5491100000000.5491199999999.5491199999999.ABC",
-  conversation_address: "5491199999999",
-  sender_address: "5491199999999",
+  external_id: "wmw.5491100000000.5491155550199.5491155550199.ABC",
+  conversation_address: "5491155550199",
+  sender_address: "5491155550199",
   content: { version: "1", type: "text", kind: "text", text: "hola" },
   timestamp: "2026-08-11T12:00:00Z",
   ...over,
 });
 
 Deno.test("kindOf reads the jid shape", () => {
-  assertEquals(kindOf("5491199999999"), "direct");
+  assertEquals(kindOf("5491155550199"), "direct");
   assertEquals(kindOf("123456-789@g.us"), "group");
   assertEquals(kindOf("123@broadcast"), "broadcast");
   // a channel the account runs is a broadcast too: its followers are in no room
@@ -200,7 +200,7 @@ Deno.test("a group's line carries its facts on the conversation and its communit
       edits: [{
         original_message_id: "wmw.orig.1",
         conversation_address: group,
-        sender_address: "5491199999999",
+        sender_address: "5491155550199",
         text: "corregido",
         timestamp: "2026-08-11T12:05:00Z",
         ...facts,
@@ -312,12 +312,12 @@ Deno.test("a text message maps: envelope, kind, prefixed external_id, parts", as
   assertEquals(e.type, "message");
   assertEquals(e.envelope.service, "whatsapp");
   assertEquals(e.envelope.connection_address, "5491100000000");
-  assertEquals(e.envelope.conversation.address, "5491199999999");
+  assertEquals(e.envelope.conversation.address, "5491155550199");
   assertEquals(e.envelope.conversation.kind, "direct");
-  assertEquals(e.envelope.sender?.address, "5491199999999");
+  assertEquals(e.envelope.sender?.address, "5491155550199");
   assertEquals(
     e.envelope.external_id,
-    externalId("wmw.5491100000000.5491199999999.5491199999999.ABC"),
+    externalId("wmw.5491100000000.5491155550199.5491155550199.ABC"),
   );
   assertEquals(e.ts, "2026-08-11T12:00:00Z");
   assertEquals(e.parts, [{ type: "text", kind: "text", text: "hola" }]);
@@ -367,7 +367,7 @@ Deno.test("the classifier stamps the principal (§3): a granted sender gets agen
 Deno.test("sender.name is the SERVICE's display fact: the pushname, never a lookup", async () => {
   const { store } = fakeStore({
     service: "whatsapp",
-    address: "5491199999999",
+    address: "5491155550199",
     agentId: "matias",
   });
   const { handler, published } = harness({ store });
@@ -375,13 +375,13 @@ Deno.test("sender.name is the SERVICE's display fact: the pushname, never a look
   await handler(
     post(
       batch({
-        contacts: [{ address: "5491177777777", extra: { name: "Ana" } }],
+        contacts: [{ address: "5491155550177", extra: { name: "Ana" } }],
         messages: [
           textMessage(),
           textMessage({
             external_id: "wmw.x.y.z.2",
-            sender_address: "5491177777777",
-            conversation_address: "5491177777777",
+            sender_address: "5491155550177",
+            conversation_address: "5491155550177",
           }),
         ],
       }),
@@ -404,13 +404,13 @@ Deno.test("sender.saved rides the row: the address book's word is marked as the 
     ),
   );
   assertEquals((published[0] as MessageEvent).envelope.sender, {
-    address: "5491199999999",
+    address: "5491155550199",
     name: "Gianvito",
   });
   // the account's word for them rides `extra` (sender_saved), where the log keeps it
   assertEquals((published[0] as MessageEvent).extra?.sender_saved, true);
   assertEquals((published[1] as MessageEvent).envelope.sender, {
-    address: "5491199999999",
+    address: "5491155550199",
     name: "gv 🇮🇹",
   });
   assertEquals((published[1] as MessageEvent).extra?.sender_saved, undefined);
@@ -424,19 +424,19 @@ Deno.test("the message's own names win: a row names its people without any cache
       batch({
         // a cache that disagrees — the pushname the wire once shouted, against the name
         // this account keeps for the same person in its address book
-        contacts: [{ address: "5491177777777", extra: { name: "gv 🇮🇹" } }],
+        contacts: [{ address: "5491155550177", extra: { name: "gv 🇮🇹" } }],
         messages: [
           textMessage({
             external_id: "wmw.n.a.m.1",
-            sender_address: "5491177777777",
-            conversation_address: "5491177777777",
+            sender_address: "5491155550177",
+            conversation_address: "5491155550177",
             sender_name: "Gianvito",
             conversation_name: "Gianvito",
           }),
           textMessage({
             external_id: "wmw.n.a.m.2",
             conversation_address: group,
-            sender_address: "5491177777777",
+            sender_address: "5491155550177",
             sender_name: "Gianvito",
             conversation_name: "Asado",
           }),
@@ -898,18 +898,18 @@ Deno.test("inline mention tokens get named: @<digits> → @name, unnamed stays d
           kind: "text",
           // canonical digits both in the text and in mentions — the bridge already put
           // the token in our namespace (a lid group's lids never reach us)
-          text: "@5492605550108 y @5491177777777 vengan",
-          mentions: [{ address: "5492605550108" }, { address: "5491177777777" }],
+          text: "@5492605550108 y @5491155550177 vengan",
+          mentions: [{ address: "5492605550108" }, { address: "5491155550177" }],
         },
       })],
     }),
   ));
   const e = published[0] as MessageEvent;
   // the known one wears its pushname; nobody has named the other, so digits stand
-  assertEquals(e.parts, [{ type: "text", kind: "text", text: "@Euge y @5491177777777 vengan" }]);
+  assertEquals(e.parts, [{ type: "text", kind: "text", text: "@Euge y @5491155550177 vengan" }]);
   assertEquals(e.payload?.mentions, [
     { address: "5492605550108" },
-    { address: "5491177777777" },
+    { address: "5491155550177" },
   ]);
 });
 
@@ -1015,14 +1015,14 @@ Deno.test("a revoke is TWO drafts: the delete event + deleted_at on the original
       batch({
         revokes: [{
           original_message_id: "wmw.orig.1",
-          conversation_address: "5491199999999",
+          conversation_address: "5491155550199",
           timestamp: "2026-08-11T12:06:00Z",
         }],
       }),
     ),
   );
   const [del, stamp] = published as MessageEvent[];
-  assertEquals(del.envelope.conversation, { address: "5491199999999", kind: "direct" });
+  assertEquals(del.envelope.conversation, { address: "5491155550199", kind: "direct" });
   assertEquals(del.payload?.action, "delete");
   assertEquals(del.payload?.ref_external_id, externalId("wmw.orig.1"));
   assertEquals(del.parts, []); // delete removes ALL parts — the event carries none
@@ -1038,8 +1038,8 @@ Deno.test("a receipt maps to a merge-only status draft: state + read_at map", as
       batch({
         statuses: [{
           external_id: "wmw.orig.1",
-          conversation_address: "5491199999999",
-          status: { read: { "5491177777777": "2026-08-11T12:07:00Z" } },
+          conversation_address: "5491155550199",
+          status: { read: { "5491155550177": "2026-08-11T12:07:00Z" } },
         }],
       }),
     ),
@@ -1048,7 +1048,7 @@ Deno.test("a receipt maps to a merge-only status draft: state + read_at map", as
   assertEquals(e.envelope.external_id, externalId("wmw.orig.1"));
   assertEquals(e.status?.state, "read");
   assertEquals("parts" in e, false);
-  assertEquals(e.status?.read_at, { "5491177777777": "2026-08-11T12:07:00Z" });
+  assertEquals(e.status?.read_at, { "5491155550177": "2026-08-11T12:07:00Z" });
 });
 
 Deno.test("a played receipt is the stage past read: a voice note heard, its own stamp", async () => {
@@ -1057,7 +1057,7 @@ Deno.test("a played receipt is the stage past read: a voice note heard, its own 
     batch({
       statuses: [{
         external_id: "wmw.orig.1",
-        conversation_address: "5491199999999",
+        conversation_address: "5491155550199",
         status: { read: "2026-08-11T12:07:00Z", played: "2026-08-11T12:08:00Z" },
       }],
     }),
@@ -1074,12 +1074,12 @@ Deno.test("typing rides the conversation's newest row, one row per writer, and a
   try {
     await log.upsertConnections([{ service: "whatsapp", address: batch().organization_address }]);
     const { handler } = harness({ publish: log.publish.bind(log), read: (q) => log.read(q) });
-    const say = (id: string, sender = "5491177777777") =>
+    const say = (id: string, sender = "5491155550177") =>
       handler(post(
         batch({
           messages: [textMessage({
             external_id: id,
-            conversation_address: "5491177777777",
+            conversation_address: "5491155550177",
             sender_address: sender,
           })],
         }),
@@ -1088,8 +1088,8 @@ Deno.test("typing rides the conversation's newest row, one row per writer, and a
       handler(post(
         batch({
           typing: [{
-            conversation_address: "5491177777777",
-            sender_address: "5491177777777",
+            conversation_address: "5491155550177",
+            sender_address: "5491155550177",
             state,
             timestamp,
           }],
@@ -1097,19 +1097,19 @@ Deno.test("typing rides the conversation's newest row, one row per writer, and a
       ));
     const typing = async () =>
       Object.fromEntries(
-        (await log.read({ conversation: "5491177777777" }))
+        (await log.read({ conversation: "5491155550177" }))
           .map((e) => [e.envelope.external_id, e.status?.typing]),
       );
     await say("wmw.t.1");
     await type("composing", "2026-11-16T19:36:00Z");
     assertEquals(await typing(), {
-      [externalId("wmw.t.1")]: { "5491177777777": "2026-11-16T19:36:00Z" },
+      [externalId("wmw.t.1")]: { "5491155550177": "2026-11-16T19:36:00Z" },
     });
     await say("wmw.t.2", "5491100000000");
     await type("composing", "2026-11-16T19:36:10Z");
     assertEquals(await typing(), {
       [externalId("wmw.t.1")]: {},
-      [externalId("wmw.t.2")]: { "5491177777777": "2026-11-16T19:36:10Z" },
+      [externalId("wmw.t.2")]: { "5491155550177": "2026-11-16T19:36:10Z" },
     });
     await type("paused", "2026-11-16T19:36:20Z");
     assertEquals((await typing())[externalId("wmw.t.2")], {});
@@ -1179,7 +1179,7 @@ Deno.test("a muted or archived chat stamps its state per message — the silenci
         edits: [{
           external_id: "wmw.e.1",
           original_message_id: "wmw.m.0",
-          conversation_address: "5491199999999",
+          conversation_address: "5491155550199",
           text: "edited",
           timestamp: "2026-08-11T12:01:00Z",
           muted: true,
@@ -1254,13 +1254,13 @@ Deno.test("a number kept to its chat with itself hears that chat alone, and none
       messages: [textMessage(), self],
       statuses: [{
         external_id: textMessage().external_id,
-        conversation_address: "5491199999999",
+        conversation_address: "5491155550199",
         status: { read: "2026-08-11T12:01:00Z" },
       }],
       rooms: [{ address: "123-456@g.us", description: "", timestamp: "2026-08-11T12:00:00Z" }],
       typing: [{
-        conversation_address: "5491199999999",
-        sender_address: "5491199999999",
+        conversation_address: "5491155550199",
+        sender_address: "5491155550199",
         state: "composing",
         timestamp: "2026-08-11T12:00:00Z",
       }],
@@ -1390,14 +1390,14 @@ Deno.test("the account's own lines keep its name, from the feed or the wire — 
     // the contacts feed carries the account itself, under its public name
     contacts: [
       { address: account, extra: { name: "Dra. Suarez" } },
-      { address: "5491177777777", extra: { name: "Ana" } },
+      { address: "5491155550177", extra: { name: "Ana" } },
     ],
     messages: [
       // a companion-device line: the wire names the account as sender
       textMessage({
         external_id: "wmw.own.1",
         sender_address: account,
-        conversation_address: "5491177777777",
+        conversation_address: "5491155550177",
       }),
       // the same line with the bridge's own stamp on it — live behaviour, against the
       // contract ("absent on the account's own messages"): what the wire said, which the
@@ -1406,12 +1406,12 @@ Deno.test("the account's own lines keep its name, from the feed or the wire — 
         external_id: "wmw.own.2",
         sender_address: account,
         sender_name: "Dra. Suarez",
-        conversation_address: "5491177777777",
+        conversation_address: "5491155550177",
       }),
       textMessage({
         external_id: "wmw.ana.1",
-        sender_address: "5491177777777",
-        conversation_address: "5491177777777",
+        sender_address: "5491155550177",
+        conversation_address: "5491155550177",
       }),
     ],
   });
@@ -1425,7 +1425,7 @@ Deno.test("the account's own lines keep its name, from the feed or the wire — 
   for (const e of own) assertEquals((e as MessageEvent).envelope.sender?.name, "Dra. Suarez");
   // a customer is still named off the feed
   const ana = published.find((e) =>
-    (e as MessageEvent).envelope.sender?.address === "5491177777777"
+    (e as MessageEvent).envelope.sender?.address === "5491155550177"
   );
   assertEquals((ana as MessageEvent).envelope.sender?.name, "Ana");
   // the name lands on the connection row instead — once, not per batch
@@ -1447,7 +1447,7 @@ Deno.test("the account's own name on its own message reaches the row and the con
         external_id: "wmw.own.1",
         sender_address: account,
         sender_name: "Dra. Suarez", // the bridge's stamp: the ACCOUNT's own name
-        conversation_address: "5491177777777",
+        conversation_address: "5491155550177",
       })],
     }),
   ));
@@ -1626,7 +1626,7 @@ Deno.test("what acts on a message the log does not hold: a line lands naming it,
   try {
     await log.upsertConnections([{ service: "whatsapp", address: batch().organization_address }]);
     const { handler } = harness({ publish: log.publish.bind(log), read: (q) => log.read(q) });
-    const chat = "5491199999999";
+    const chat = "5491155550199";
     const at = "2026-08-11T12:06:00Z";
     const early = batch({
       messages: [textMessage({
@@ -1749,7 +1749,7 @@ Deno.test("a member is known by the phone beside their address, and their chat w
   const agents = () =>
     Promise.resolve([
       { agentId: "ana", mind: "mind@ana" },
-      { agentId: "sol", mind: "mind@sol", phone: "+54 9 11 5555-0001" },
+      { agentId: "sol", mind: "mind@sol", phone: "+54 9 11 5555-0101" },
     ]);
   const { handler, published } = harness({
     store: {
@@ -1766,7 +1766,7 @@ Deno.test("a member is known by the phone beside their address, and their chat w
       return Promise.resolve(drafts);
     }) as unknown as Appender["publish"],
   }, "telegram");
-  await handler(post(onTelegram({ messages: [fromNora({ sender_phone: "5491155550001" })] })));
+  await handler(post(onTelegram({ messages: [fromNora({ sender_phone: "5491155550101" })] })));
   assertEquals(published[0].agent, { id: "sol" });
   assertEquals(upserts, [{
     service: "telegram",
@@ -1777,7 +1777,7 @@ Deno.test("a member is known by the phone beside their address, and their chat w
   // on an account nobody owns, a direct chat is a direct chat
   const shared = fakeStore({ service: "telegram", address: ACCOUNT });
   await harness({ store: { ...shared.store, agents } }, "telegram")
-    .handler(post(onTelegram({ messages: [fromNora({ sender_phone: "5491155550001" })] })));
+    .handler(post(onTelegram({ messages: [fromNora({ sender_phone: "5491155550101" })] })));
   assertEquals(shared.upserts, []);
 });
 

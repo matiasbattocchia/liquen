@@ -1592,27 +1592,27 @@ Deno.test("mirror: who a line is crosses on the copies — the wire's email, or 
     // a portal line: its address is the email
     await publish(
       roomLine("why doma has two deals?", {
-        address: "matias@turtle.xyz",
+        address: "matias@example.com",
         name: "Matias Battocchia",
       }),
     );
     // a line whose wire knows the email beside an opaque address (Slack, Teams)
     await publish({
       ...roomLine("when is my next call?", { address: "U7", name: "Cabra" }),
-      extra: { sender_email: "matias@turtle.xyz" },
+      extra: { sender_email: "matias@example.com" },
     });
     await waitFor(async () => (await inConv("D1")).length === 2);
     // read back from the log: the mind copy keeps what the wire said, the CC says who
     const copies = await inConv("mind@sonar");
-    assertEquals(copies.map((c) => c.extra?.sender_email), [undefined, "matias@turtle.xyz"]);
+    assertEquals(copies.map((c) => c.extra?.sender_email), [undefined, "matias@example.com"]);
     const ccs = await inConv("D1");
     assertEquals(ccs.map(textOf), [
       "`[Matias Battocchia via sonar]` why doma has two deals?",
       "`[Cabra via sonar]` when is my next call?",
     ]);
     assertEquals(ccs.map((c) => [c.extra?.sender_email, c.extra?.sender_name]), [
-      ["matias@turtle.xyz", "Matias Battocchia"],
-      ["matias@turtle.xyz", "Cabra"],
+      ["matias@example.com", "Matias Battocchia"],
+      ["matias@example.com", "Cabra"],
     ]);
   });
 });

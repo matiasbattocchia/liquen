@@ -249,16 +249,16 @@ Deno.test("accessTokenFor: the path binding — under a declared path spends, be
     await creds.put({
       key: "token:sonar",
       value: { token: "svc" },
-      extra: { hosts: ["api.turtle.xyz"], paths: ["/organization/42/"] },
+      extra: { hosts: ["api.example.com"], paths: ["/organization/42/"] },
     });
     const broker = createGrantBroker({ creds });
     const h = broker.issue("token:sonar");
     assertEquals(
-      await broker.accessTokenFor(h, "api.turtle.xyz", "/organization/42/sonar/events"),
+      await broker.accessTokenFor(h, "api.example.com", "/organization/42/sonar/events"),
       "svc",
     );
     assertEquals(
-      await broker.accessTokenFor(h, "api.turtle.xyz", "/organization/7/sonar/events"),
+      await broker.accessTokenFor(h, "api.example.com", "/organization/7/sonar/events"),
       null,
     );
     assertEquals(await broker.accessTokenFor(h, "elsewhere.io", "/organization/42/sonar"), null); // both bind

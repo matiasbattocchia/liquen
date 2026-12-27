@@ -477,7 +477,7 @@ Deno.test("send: a name the log never saw is asked of the address books, and rid
         asked.push(query);
         return Promise.resolve(
           query.toLowerCase().includes("reveco")
-            ? [{ name: "Edgardo Reveco", address: "5492615550000" }]
+            ? [{ name: "Edgardo Reveco", address: "5492615550100" }]
             : [],
         );
       },
@@ -506,7 +506,7 @@ Deno.test("send: a name the log never saw is asked of the address books, and rid
       const [sent] = (await read("message")).filter((e) =>
         JSON.stringify(e.parts).includes('"text":"recordatorio"')
       );
-      assertEquals(sent.envelope.conversation.address, "5492615550000");
+      assertEquals(sent.envelope.conversation.address, "5492615550100");
       assertEquals(sent.envelope.service, "whatsapp");
       assertEquals(sent.envelope.connection_address, "5491100000000");
       // a full name nobody answers to is an error, not first contact with a stranger
@@ -591,18 +591,18 @@ Deno.test("send `connection`: a named account places first contact on its wire",
     ok([{
       kind: "tool_use",
       name: "send",
-      input: { to: "5491199999999", connection: "sole", text: "hola" },
+      input: { to: "5491155550199", connection: "sole", text: "hola" },
     }], "tool_use"),
     // another number, unplaced: refused before the gate — two accounts could carry it
     ok(
-      [{ kind: "tool_use", name: "send", input: { to: "5491188888888", text: "hola" } }],
+      [{ kind: "tool_use", name: "send", input: { to: "5491155550188", text: "hola" } }],
       "tool_use",
     ),
     // an account that is nobody's here
     ok([{
       kind: "tool_use",
       name: "send",
-      input: { to: "5491199999999", connection: "Zeta", text: "?" },
+      input: { to: "5491155550199", connection: "Zeta", text: "?" },
     }], "tool_use"),
     ok([{ kind: "assistant", text: "listo" }], "end_turn"),
   ]);
@@ -620,15 +620,15 @@ Deno.test("send `connection`: a named account places first contact on its wire",
     const sent = (await log.read({ types: ["message"] })).filter((e) =>
       e.agent && e.payload?.turn_id
     );
-    const placed = sent.find((e) => e.envelope.conversation.address === "5491199999999");
+    const placed = sent.find((e) => e.envelope.conversation.address === "5491155550199");
     assertEquals(placed?.envelope.service, "whatsapp");
     assertEquals(placed?.envelope.connection_address, "5491100000000");
-    assertEquals(sent.some((e) => e.envelope.conversation.address === "5491188888888"), false);
+    assertEquals(sent.some((e) => e.envelope.conversation.address === "5491155550188"), false);
     // the gate saw the account the send would ride — a rule pinned to it matches
     assertEquals(gated[0].target, {
       service: "whatsapp",
       connection: "5491100000000",
-      conversation: "5491199999999",
+      conversation: "5491155550199",
     });
     const results = await log.read({ types: ["tool_result"] });
     const output = (i: number) =>
@@ -636,7 +636,7 @@ Deno.test("send `connection`: a named account places first contact on its wire",
     // only the accounts whose wire takes a number are offered
     assertStringIncludes(
       output(1),
-      "5491188888888 is new here — say `connection`: which of your accounts writes to them " +
+      "5491155550188 is new here — say `connection`: which of your accounts writes to them " +
         "(yours: 5491100000000, 5491100000001)",
     );
     assertEquals(gated.length, 1); // neither refusal was ever gated
@@ -853,7 +853,7 @@ Deno.test("send: a stranger's number rides the one account whose wire takes numb
   const gated: { name: string; target?: Target }[] = [];
   const { transport } = scripted([
     ok(
-      [{ kind: "tool_use", name: "send", input: { to: "5491199999999", text: "hola" } }],
+      [{ kind: "tool_use", name: "send", input: { to: "5491155550199", text: "hola" } }],
       "tool_use",
     ),
     // a mailbox may be Gmail or Outlook: the model says which, offered only those two
@@ -875,7 +875,7 @@ Deno.test("send: a stranger's number rides the one account whose wire takes numb
     await log.publish(principalMsg("escribile a este número"));
     for (let i = 0; i < 8; i++) await xi(config, ports);
     const placed = (await log.read({ types: ["message"] })).find((e) =>
-      e.agent && e.payload?.turn_id && e.envelope.conversation.address === "5491199999999"
+      e.agent && e.payload?.turn_id && e.envelope.conversation.address === "5491155550199"
     );
     assertEquals(placed?.envelope.service, "whatsapp");
     assertEquals(placed?.envelope.connection_address, "5491100000000");
@@ -883,7 +883,7 @@ Deno.test("send: a stranger's number rides the one account whose wire takes numb
     assertEquals(gated[0].target, {
       service: "whatsapp",
       connection: "5491100000000",
-      conversation: "5491199999999",
+      conversation: "5491155550199",
     });
     const results = await log.read({ types: ["tool_result"] });
     assertStringIncludes(
@@ -907,12 +907,12 @@ Deno.test("send: a number typed with + and separators is the digits the wire spe
   const gated: Target[] = [];
   const { transport } = scripted([
     ok(
-      [{ kind: "tool_use", name: "send", input: { to: "+54 9 11 9999-9999", text: "hola" } }],
+      [{ kind: "tool_use", name: "send", input: { to: "+54 9 11 5555-0199", text: "hola" } }],
       "tool_use",
     ),
     // a conversation the log knows, typed in another form, is that conversation
     ok(
-      [{ kind: "tool_use", name: "send", input: { to: "+5491188888888", text: "hola" } }],
+      [{ kind: "tool_use", name: "send", input: { to: "+5491155550188", text: "hola" } }],
       "tool_use",
     ),
     ok([{ kind: "assistant", text: "listo" }], "end_turn"),
@@ -930,8 +930,8 @@ Deno.test("send: a number typed with + and separators is the digits the wire spe
       wireRow(
         "whatsapp",
         "5491100000000",
-        { address: "5491188888888", kind: "direct", name: "Ana" },
-        { address: "5491188888888", name: "Ana" },
+        { address: "5491155550188", kind: "direct", name: "Ana" },
+        { address: "5491155550188", name: "Ana" },
         "wa-ana-1",
       ),
     );
@@ -940,10 +940,10 @@ Deno.test("send: a number typed with + and separators is the digits the wire spe
     const placed = (await log.read({ types: ["message"] }))
       .filter((e) => e.agent && e.payload?.turn_id && e.envelope.service === "whatsapp")
       .map((e) => [e.envelope.conversation.address, e.envelope.conversation.name]);
-    assertEquals(placed, [["5491199999999", undefined], ["5491188888888", "Ana"]]);
+    assertEquals(placed, [["5491155550199", undefined], ["5491155550188", "Ana"]]);
     assertEquals(gated, [
-      { service: "whatsapp", connection: "5491100000000", conversation: "5491199999999" },
-      { service: "whatsapp", connection: "5491100000000", conversation: "5491188888888" },
+      { service: "whatsapp", connection: "5491100000000", conversation: "5491155550199" },
+      { service: "whatsapp", connection: "5491100000000", conversation: "5491155550188" },
     ]);
   } finally {
     await log.close();
@@ -967,7 +967,7 @@ Deno.test("a gated send carries its preview: where it lands, the conversation's 
         text: "hola Carlos!\n\nlunes o miércoles",
         files: ["fotos/fachada.jpg", "horarios.pdf"],
         location: { latitude: -32.9, longitude: -68.8, name: "Consultorio" },
-        contacts: [{ name: "Dra. Suarez", phones: ["+54 9 261 555-0103", "4251234"] }],
+        contacts: [{ name: "Dra. Suarez", phones: ["+54 9 261 555-0103", "5550120"] }],
       },
     }, {
       // a first contact: the card says who the number reaches, asked of the wire
@@ -1058,7 +1058,7 @@ Deno.test("a gated send carries its preview: where it lands, the conversation's 
       text: "hola Carlos!\n\nlunes o miércoles",
       files: [{ kind: "image", name: "fachada.jpg" }, { kind: "document", name: "horarios.pdf" }],
       location: "Consultorio",
-      contacts: ["Dra. Suarez (+54 9 261 555-0103, 4251234)"],
+      contacts: ["Dra. Suarez (+54 9 261 555-0103, 5550120)"],
     });
     assertEquals(stranger.parts[0].data.send, {
       conversation: { address: "5492615550103" },
@@ -1138,7 +1138,7 @@ Deno.test("a gated send's last word is a line without text: what it carried, and
   const { transport } = scripted([
     ok([
       { kind: "tool_use", name: "send", input: { to: "5492615550101", text: "qué lindo!" } },
-      { kind: "tool_use", name: "send", input: { to: "5492615550000", text: "dale, el lunes" } },
+      { kind: "tool_use", name: "send", input: { to: "5492615550100", text: "dale, el lunes" } },
     ], "tool_use"),
     ok([{ kind: "assistant", text: "pedí permiso" }], "end_turn"),
   ]);
@@ -1170,7 +1170,7 @@ Deno.test("a gated send's last word is a line without text: what it carried, and
     }], "wa:p1");
     // a voice note, and its words riding on it a minute later — senderless, as the
     // processor writes them
-    await from("5492615550000", "Ana", "2026-09-23T19:44:00Z", [{
+    await from("5492615550100", "Ana", "2026-09-23T19:44:00Z", [{
       type: "file",
       kind: "audio",
       file: { mime_type: "audio/ogg", uri: "storage://media/nota.ogg" },
@@ -1181,7 +1181,7 @@ Deno.test("a gated send's last word is a line without text: what it carried, and
       envelope: {
         service: "whatsapp",
         connection_address: "5491100000000",
-        conversation: { address: "5492615550000", kind: "direct" },
+        conversation: { address: "5492615550100", kind: "direct" },
       },
       payload: { action: "add", ref_external_id: "wa:n1" },
       parts: [{ type: "text", kind: "transcript", text: "¿podemos el lunes?" }],
@@ -1213,7 +1213,7 @@ Deno.test("send `location`: a pin is a part of its own, on a messenger alone", a
     ok([{
       kind: "tool_use",
       name: "send",
-      input: { to: "5491199999999", connection: "sole", text: "acá estamos", location: pin },
+      input: { to: "5491155550199", connection: "sole", text: "acá estamos", location: pin },
     }], "tool_use"),
     // a conversation on the local channel has no pin to send
     ok([{
@@ -1225,7 +1225,7 @@ Deno.test("send `location`: a pin is a part of its own, on a messenger alone", a
     ok([{
       kind: "tool_use",
       name: "send",
-      input: { to: "5491199999999", location: { latitude: 91, longitude: 0 } },
+      input: { to: "5491155550199", location: { latitude: 91, longitude: 0 } },
     }], "tool_use"),
     ok([{ kind: "assistant", text: "listo" }], "end_turn"),
   ]);
@@ -1236,7 +1236,7 @@ Deno.test("send `location`: a pin is a part of its own, on a messenger alone", a
     const sent = (await log.read({ types: ["message"] })).filter((e) =>
       e.agent && e.payload?.turn_id
     );
-    const placed = sent.find((e) => e.envelope.conversation.address === "5491199999999");
+    const placed = sent.find((e) => e.envelope.conversation.address === "5491155550199");
     assertEquals(placed?.parts, [
       { type: "text", kind: "text", text: "acá estamos" },
       { type: "data", kind: "location", data: pin },
@@ -1297,7 +1297,7 @@ async function forwarded(service: "whatsapp" | "telegram") {
   const dir = await Deno.makeTempDir();
   const { log, photo, words, handles } = await forwardWorld(dir, service);
   // a first contact goes to what the wire takes one by
-  const there = service === "whatsapp" ? "5491199999999" : "@nora_diaz";
+  const there = service === "whatsapp" ? "5491155550199" : "@nora_diaz";
   const to = { to: there, connection: "sole" };
   const { transport } = scripted([
     ok(
@@ -1361,7 +1361,7 @@ Deno.test("a gated forward's card lists what it copies: each line, who wrote it 
     ok([{
       kind: "tool_use",
       name: "send",
-      input: { to: "5491199999999", connection: "sole", forward: handles, text: "ahí van" },
+      input: { to: "5491155550199", connection: "sole", forward: handles, text: "ahí van" },
     }], "tool_use"),
     ok([{ kind: "assistant", text: "pedí permiso" }], "end_turn"),
   ]);
@@ -1412,7 +1412,7 @@ Deno.test("a gated send's card names a kept file by the name it came with, and a
       kind: "tool_use",
       name: "send",
       input: {
-        to: "5491199999999",
+        to: "5491155550199",
         connection: "sole",
         files: ["storage://media/9a1f.pdf", "storage://media/padron.jpeg"],
       },
@@ -1499,13 +1499,13 @@ Deno.test("send `contacts`: the harness shapes the cards, on a messenger alone",
   await log.upsertConnections([
     { service: "whatsapp", address: "5491100000000", agentId: "a1", extra: { name: "Sole" } },
   ]);
-  const card = { name: "  Carlos\n Maglione ", phones: ["+54 9 261 555-0101", "4251234"] };
+  const card = { name: "  Carlos\n Maglione ", phones: ["+54 9 261 555-0101", "5550120"] };
   const { transport } = scripted([
     ok([{
       kind: "tool_use",
       name: "send",
       input: {
-        to: "5491199999999",
+        to: "5491155550199",
         connection: "sole",
         text: "te paso a Carlos",
         contacts: [card],
@@ -1521,7 +1521,7 @@ Deno.test("send `contacts`: the harness shapes the cards, on a messenger alone",
     ok([{
       kind: "tool_use",
       name: "send",
-      input: { to: "5491199999999", contacts: [{ name: "Carlos", phones: ["carlos@x.com"] }] },
+      input: { to: "5491155550199", contacts: [{ name: "Carlos", phones: ["carlos@x.com"] }] },
     }], "tool_use"),
     ok([{ kind: "assistant", text: "listo" }], "end_turn"),
   ]);
@@ -1542,7 +1542,7 @@ Deno.test("send `contacts`: the harness shapes the cards, on a messenger alone",
         kind: "contacts",
         data: [{
           name: { formatted_name: "Carlos Maglione" },
-          phones: [{ phone: "+54 9 261 555-0101", wa_id: "5492615550101" }, { phone: "4251234" }],
+          phones: [{ phone: "+54 9 261 555-0101", wa_id: "5492615550101" }, { phone: "5550120" }],
         }],
       },
     ]);
@@ -1721,7 +1721,7 @@ Deno.test("contact: `who` resolves like a send, the write rides the person's own
     ),
     // by a bare number nobody has heard from: the one whatsapp account saves them, under
     // the wire's own word (the port answers it)
-    ok([{ kind: "tool_use", name: "contact", input: { who: "+54 9 11 7777-7777" } }], "tool_use"),
+    ok([{ kind: "tool_use", name: "contact", input: { who: "+54 9 11 5555-0177" } }], "tool_use"),
     // forget takes no name
     ok([{
       kind: "tool_use",
@@ -1761,7 +1761,7 @@ Deno.test("contact: `who` resolves like a send, the write rides the person's own
     for (let i = 0; i < 16; i++) await xi(config, ports);
     assertEquals(wrote, [
       { connection: "5491100000000", address: "5492615550105", name: "Verónica Sesto" },
-      { connection: "5491100000000", address: "5491177777777" },
+      { connection: "5491100000000", address: "5491155550177" },
       { connection: "5491100000000", address: "5492615550105", remove: true },
     ]);
     const results = (await log.read({ types: ["tool_result"] })).map((e) =>
@@ -1799,7 +1799,7 @@ Deno.test("search `from` asks the address books too: someone saved and never hea
           String(req.query).toLowerCase().includes("ver")
             ? [
               { name: "Verónica Sesto", address: "5492615550105" },
-              { name: "Vera Halim", address: "5491133322211" },
+              { name: "Vera Halim", address: "5491155550132" },
             ]
             : [],
         );
@@ -1845,7 +1845,7 @@ Deno.test("search `from` asks the address books too: someone saved and never hea
       page,
       '<conn service="whatsapp" name="Sole" address="5491100000000">\n' +
         '<contact name="Verónica Sesto" address="5492615550105"/>\n' +
-        '<contact name="Vera Halim" address="5491133322211"/>\n' +
+        '<contact name="Vera Halim" address="5491155550132"/>\n' +
         "</conn>\n",
     );
     // and the book's address reached her one nameless row — a hit the log's own name
@@ -2011,7 +2011,7 @@ Deno.test("search: a port is per service, a book is per ACCOUNT — every one of
         // the clinic's book is the one behind a bridge that is down
         return connection === "5491100000001"
           ? Promise.reject(new Error("cannot reach bridge.local — connection refused"))
-          : Promise.resolve([{ name: "Ana Vidal", address: "5491133322211" }]);
+          : Promise.resolve([{ name: "Ana Vidal", address: "5491155550132" }]);
       },
     },
     google: {
@@ -2045,7 +2045,7 @@ Deno.test("search: a port is per service, a book is per ACCOUNT — every one of
         '<contact name="Ana V. (clínica)" address="ana@vidal.ar"/>',
         "</conn>",
         '<conn service="whatsapp" name="Sole" address="5491100000000">',
-        '<contact name="Ana Vidal" address="5491133322211"/>',
+        '<contact name="Ana Vidal" address="5491155550132"/>',
         "</conn>",
         '— whatsapp 5491100000001 "Clínica": address book not reached —',
       ].join("\n"),
@@ -2077,19 +2077,19 @@ Deno.test("contact: two accounts and a stranger — the model must say which boo
   const gated: (Target | undefined)[] = [];
   const { transport } = scripted([
     ok(
-      [{ kind: "tool_use", name: "contact", input: { who: "5491177777777", name: "Ana" } }],
+      [{ kind: "tool_use", name: "contact", input: { who: "5491155550177", name: "Ana" } }],
       "tool_use",
     ),
     ok([{
       kind: "tool_use",
       name: "contact",
-      input: { who: "5491177777777", name: "Ana", connection: "clínica" },
+      input: { who: "5491155550177", name: "Ana", connection: "clínica" },
     }], "tool_use"),
     // slack keeps no address book
     ok([{
       kind: "tool_use",
       name: "contact",
-      input: { who: "5491177777777", name: "Ana", connection: "T1:U9" },
+      input: { who: "5491155550177", name: "Ana", connection: "T1:U9" },
     }], "tool_use"),
     ok([{ kind: "assistant", text: "listo" }], "end_turn"),
   ]);
@@ -2110,7 +2110,7 @@ Deno.test("contact: two accounts and a stranger — the model must say which boo
     assertStringIncludes(results[0], "say `connection`");
     assertStringIncludes(results[1], '"connection":"5491100000001"');
     assertStringIncludes(results[2], "keeps no address book");
-    assertEquals(wrote, [{ connection: "5491100000001", address: "5491177777777", name: "Ana" }]);
+    assertEquals(wrote, [{ connection: "5491100000001", address: "5491155550177", name: "Ana" }]);
     assertEquals(gated[1], { service: "whatsapp", connection: "5491100000001" });
   } finally {
     await log.close();
@@ -2138,10 +2138,10 @@ Deno.test("contact: a person is in two places — a name saved on the book is re
         if (q === "ramona") return Promise.reject(new Error("cannot reach bridge.local"));
         // only the clinic's book holds Juan the plumber; Sole's holds a Juana
         if (connection === "5491100000001" && "juan pérez".includes(q)) {
-          return Promise.resolve([{ name: "Juan Pérez", address: "5491155555555" }]);
+          return Promise.resolve([{ name: "Juan Pérez", address: "5491155550155" }]);
         }
         if (connection === "5491100000000" && "juana".includes(q)) {
-          return Promise.resolve([{ name: "Juana", address: "5491166666666" }]);
+          return Promise.resolve([{ name: "Juana", address: "5491155550166" }]);
         }
         return Promise.resolve([]);
       },
@@ -2173,8 +2173,8 @@ Deno.test("contact: a person is in two places — a name saved on the book is re
         service: "whatsapp",
         connection_address: "5491100000000",
         external_id: "whatsapp:wmw.v1",
-        conversation: { address: "5491177777777", kind: "direct", name: "Juan" },
-        sender: { address: "5491177777777", name: "Juan" },
+        conversation: { address: "5491155550177", kind: "direct", name: "Juan" },
+        sender: { address: "5491155550177", name: "Juan" },
       },
       parts: [{ type: "text", kind: "text", text: "hola" }],
     });
@@ -2183,14 +2183,14 @@ Deno.test("contact: a person is in two places — a name saved on the book is re
     const results = (await log.read({ types: ["tool_result"] })).map((e) =>
       JSON.stringify(e.parts)
     );
-    assertStringIncludes(results[0], '"forgot":"5491155555555"');
+    assertStringIncludes(results[0], '"forgot":"5491155550155"');
     assertStringIncludes(results[0], '"connection":"5491100000001"');
     assertStringIncludes(results[1], '\\"juan\\" names 3 people');
-    assertStringIncludes(results[1], "Juan (5491177777777)");
-    assertStringIncludes(results[1], "Juan Pérez (5491155555555)");
-    assertStringIncludes(results[1], "Juana (5491166666666)");
+    assertStringIncludes(results[1], "Juan (5491155550177)");
+    assertStringIncludes(results[1], "Juan Pérez (5491155550155)");
+    assertStringIncludes(results[1], "Juana (5491155550166)");
     assertStringIncludes(results[2], "address book not reached");
-    assertEquals(wrote, [{ connection: "5491100000001", address: "5491155555555", remove: true }]);
+    assertEquals(wrote, [{ connection: "5491100000001", address: "5491155550155", remove: true }]);
   } finally {
     await log.close();
     await Deno.remove(dir, { recursive: true });
@@ -2405,8 +2405,8 @@ Deno.test("send: an @ resolves among the room's people — the log's and the ros
         asked.push(req);
         // Marina never wrote there; the account itself is a member, and nobody to mention
         return Promise.resolve([
-          { address: "5492616000001" },
-          { address: "5492616000004", name: "Marina de Rodt" },
+          { address: "5492615550161" },
+          { address: "5492615550164", name: "Marina de Rodt" },
           { address: "5491100000000", name: "Sole" },
         ]);
       },
@@ -2428,9 +2428,9 @@ Deno.test("send: an @ resolves among the room's people — the log's and the ros
     let n = 0;
     for (
       const [address, name] of [
-        ["5492616000001", "Cristina Natación"],
-        ["5492615406773", "Diego"],
-        ["5492615123222", "Diego Zeta"],
+        ["5492615550161", "Cristina Natación"],
+        ["5492615550173", "Diego"],
+        ["5492615550122", "Diego Zeta"],
       ]
     ) {
       await log.publish(
@@ -2447,7 +2447,7 @@ Deno.test("send: an @ resolves among the room's people — the log's and the ros
     assertStringIncludes(
       results[1],
       '\\"@Diego\\" names 2 people here; say which, with more of the name their lines wear ' +
-        "or with @ and their address: Diego Zeta (5492615123222), Diego (5492615406773)",
+        "or with @ and their address: Diego Zeta (5492615550122), Diego (5492615550173)",
     ); // newest line first
     assertStringIncludes(results[2], "sent · id");
     assertStringIncludes(results[3], 'nobody here goes by \\"@Zulema\\"');
@@ -2457,8 +2457,8 @@ Deno.test("send: an @ resolves among the room's people — the log's and the ros
     const sent = (await log.read({ conversation: "120363-g", types: ["message"] }))
       .filter((e) => e.agent?.id === "a1");
     assertEquals(sent.map((e) => e.payload?.mentions), [
-      [{ address: "5492616000001", name: "Cristina" }],
-      [{ address: "5492616000004", name: "Marina" }],
+      [{ address: "5492615550161", name: "Cristina" }],
+      [{ address: "5492615550164", name: "Marina" }],
     ]);
     assertEquals(asked[0], { connection: "5491100000000", agent: "a1", conversation: "120363-g" });
   } finally {

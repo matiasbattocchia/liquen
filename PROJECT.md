@@ -594,7 +594,7 @@ rather than left to be noticed:
   (`conversationAddressFor`/`senderAddressFor`) but not the segments of the ids it built
   around one, so on a LID-addressed chat every id came out under the lid and matched
   nothing liquen had stored from the other side. Three symptoms, one cause: his 😂 arrived
-  with `ref_external_id = wmw.…230480930730172.…` against our stored
+  with `ref_external_id = wmw.…<lid>.…` against our stored
   `wmw.…15555550123.…` (same stanza, unmatchable) so render showed `re="?"`; no
   delivery/read receipt ever merged onto a message we sent; and — the expensive one — a
   quoted `/y`·`/n` from his phone pointed at a card liquen could not find, so the gate dropped
@@ -2396,7 +2396,7 @@ by row (`ref_id`) as well as by wire id, since the copy's wire id is its own.
 Seen in the same window, not fixed here: a group message landed one second after it was
 sent as "…el domingo@" — 43 bytes, no hidden characters, no mention in its payload — while
 the phone's export of the same chat shows "…el domingo @Megavalo ?", and the principal's
-later forward carried "@5492617257886" with a mentions entry. Nothing on the way cuts
+later forward carried "@5492615550186" with a mentions entry. Nothing on the way cuts
 text: the bridge's mention rewrite and markdown pass return that string verbatim in a
 probe, mu's ingest only renames tokens, and the store keeps bytes. What fits is a message
 sent as "domingo@" and edited seconds later, since an export renders an edited message
@@ -5855,8 +5855,7 @@ effect. Deleting the named files and running `liquen update` again takes the rel
 Decided with the user: what a sandbox buys is protection, and direct internet access is
 fine. Every mode reaches the world directly; the proxy is the credential mechanism, used
 in every mode, and fences nothing. A bubble had made the proxy its only way out, which is
-what kept an org from spending a token on a local service (the Turtle API on
-`localhost:8080`).
+what kept an org from spending a token on a local service (an API on `localhost:8080`).
 
 - **A bubble shares the machine's network** (bubblewrap with no network namespace). It
   fences files, processes and the environment. The holder only holds the namespaces open
@@ -6551,9 +6550,9 @@ all of it.
 
 ### A checkpoint on Gemini reads the tools and system from the cache (2026-11-11) — LANDED
 
-Over seven days in production a checkpoint call read the cache on Turtle 17 of 233, Lunar 7
-of 65, Nebula 0 of 47 and Hare 0 of 29, while thinks read it routinely; the local Turtle
-log showed it within 20–90 s of the think before it, so the entry had not expired. Probes on
+Over seven days in production a checkpoint call read the cache, in four orgs, 17 times of 233,
+7 of 65, 0 of 47 and 0 of 29, while thinks read it routinely; the log of one of them showed
+it within 20–90 s of the think before it, so the entry had not expired. Probes on
 `gemini-4-argon` (Interactions, stateless, 55K-token think: 7K system, 5K tools, the rest
 window; each probe in a fresh prefix) put it down to two facts of the wire:
 
@@ -6570,8 +6569,8 @@ window; each probe in a fresh prefix) put it down to two facts of the wire:
   think's own tools and choice, a checkpoint cut 9K tokens before the thinks' end read
   12,106 (the system and tools) and one cut 6K before it read 0; after a request that
   ended just past the cut, the same checkpoint read 43,933 of 45,982. No think ends at the
-  pinned cut, so on Gemini the head is the cached part, ~13K of a ~17K checkpoint at
-  Turtle's size. A `thinking_level` the thinks did not send read 0 (the lean try's `low`);
+  pinned cut, so on Gemini the head is the cached part, ~13K of a ~17K checkpoint in
+  the largest org. A `thinking_level` the thinks did not send read 0 (the lean try's `low`);
   `max_output_tokens` changes nothing.
 
 ### On Gemini a checkpoint reads the window whole, and says how far (2026-11-11) — LANDED
@@ -6596,8 +6595,8 @@ before, 11,795 of 94,801.
 
 A turn's line named its checkpoint by id alone, and `spend --by turn` joined usage to a
 turn through its steps, so a checkpoint's call stood as a row of its own under its raw
-`turn_id`. On the local Turtle log a checkpoint ran 4–21K input tokens and $0.04–0.10
-against a turn's $0.10–0.79.
+`turn_id`. On one org's log a checkpoint ran 4–21K input tokens and $0.04–0.10 against a
+turn's $0.10–0.79.
 
 - **The line prints the checkpoint's tokens and cost** after its id, in the turn's words:
   `checkpoint 811c7d 17k in / 2.8k out / 0 cache-read $0.06`. The turn's own tokens and
@@ -7887,10 +7886,9 @@ its own build and gets none of this until it is rebuilt and restarted.
 `liquen start` runs main and the connectors at once, as root. Main gives each agent its
 folder at boot (`chown -R`, `ensureUser`), and a connector laying a doc there through the
 store's bed wrote as root and gave it no owner: a doc laid before main's sweep became the
-agent's, one laid after stayed root's until the next boot. In turtle-agents' prod the sonar
-connector lays every member agent's `instructions/member.md` at start; in the Turtle tenant,
-slow to boot, those files were `root:root`, in the others the agent's. The start order
-decided it.
+agent's, one laid after stayed root's until the next boot. In production one connector lays
+every member agent's `instructions/member.md` at start; in one org, slow to boot, those files
+were `root:root`, in the others the agent's. The start order decided it.
 
 As root, the bed now writes a doc in an agent's folder as the folder's: the file and every
 folder the write makes take the owner and group the agent's folder has, read off it with a

@@ -520,7 +520,7 @@ Deno.test("slack dispatch: a principal's line from another surface wears the nam
   const asked: string[] = [];
   const nameByEmail = (_c: string, email: string) => {
     asked.push(email);
-    return Promise.resolve(email === "matias@turtle.xyz" ? "Cabra" : undefined);
+    return Promise.resolve(email === "matias@example.com" ? "Cabra" : undefined);
   };
   await withDispatch(async ({ publish, posts, waitFor }) => {
     const crossing = (id: string, tagged: string, email: string) => {
@@ -528,7 +528,7 @@ Deno.test("slack dispatch: a principal's line from another surface wears the nam
       e.extra = { sender_email: email, sender_name: tagged };
       return e;
     };
-    await publish(crossing("01", "Matias Battocchia", "matias@turtle.xyz"));
+    await publish(crossing("01", "Matias Battocchia", "matias@example.com"));
     await publish(crossing("02", "Bertie", "bertie@else.io")); // nobody here by that email
     await publish(agentMsg("03", "`[Matias Battocchia via sonar]` untouched")); // no facts
     await waitFor(() => posts.length === 3);
@@ -537,7 +537,7 @@ Deno.test("slack dispatch: a principal's line from another surface wears the nam
       "`[Bertie via sonar]` why *doma* has two deals?",
       "`[Matias Battocchia via sonar]` untouched",
     ]);
-    assertEquals(asked, ["matias@turtle.xyz", "bertie@else.io"]);
+    assertEquals(asked, ["matias@example.com", "bertie@else.io"]);
   }, { nameByEmail });
 });
 
@@ -546,18 +546,18 @@ Deno.test("slack wire: the workspace's name for an email, asked once; a miss ask
   const fetch = ((url: string, init?: RequestInit) => {
     const email = new URLSearchParams(String(init?.body)).get("email");
     calls.push(`${url.split("/api/")[1]} ${email}`);
-    const body = email === "matias@turtle.xyz"
+    const body = email === "matias@example.com"
       ? { ok: true, user: { name: "matias", profile: { display_name: "Cabra", real_name: "M" } } }
       : { ok: false, error: "users_not_found" };
     return Promise.resolve(new Response(JSON.stringify(body)));
   }) as typeof globalThis.fetch;
   const { nameByEmail } = slackWire({ tokenFor: () => Promise.resolve("xoxb"), fetch, storage });
-  assertEquals(await nameByEmail("T1:UBOT", "matias@turtle.xyz"), "Cabra");
-  assertEquals(await nameByEmail("T1:UBOT", "Matias@Turtle.xyz"), "Cabra"); // remembered
+  assertEquals(await nameByEmail("T1:UBOT", "matias@example.com"), "Cabra");
+  assertEquals(await nameByEmail("T1:UBOT", "Matias@Example.com"), "Cabra"); // remembered
   assertEquals(await nameByEmail("T1:UBOT", "x@else.io"), undefined);
   assertEquals(await nameByEmail("T1:UBOT", "x@else.io"), undefined);
   assertEquals(calls, [
-    "users.lookupByEmail matias@turtle.xyz",
+    "users.lookupByEmail matias@example.com",
     "users.lookupByEmail x@else.io",
     "users.lookupByEmail x@else.io",
   ]);

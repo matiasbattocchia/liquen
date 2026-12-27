@@ -8,7 +8,7 @@ import { artifactsPort, type Principal, publishTool } from "./publish.ts";
 import { type Artifact, listArtifacts, readArtifact } from "../artifacts.ts";
 import { membersAt } from "../testing.ts";
 
-const ACCOUNT = "5491199999999";
+const ACCOUNT = "5491155550199";
 const ANA = "5491100000001";
 const MATI = "5491100000003";
 const GROUP = "120363000000000001@g.us";

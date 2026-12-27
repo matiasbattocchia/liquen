@@ -31,13 +31,13 @@ Deno.test("reload: the file is applied here, then the run is poked and answers w
   try {
     await Deno.writeTextFile(
       `${root}/config.yaml`,
-      "shared:\n  agents:\n    model: claude-x\nagents:\n  ana:\n    identity:\n      phone: +5491155550001\n",
+      "shared:\n  agents:\n    model: claude-x\nagents:\n  ana:\n    identity:\n      phone: +5491155550101\n",
     );
     assertEquals(await reload(root), { conflicts: [], moves: null, agents: null });
     const cfg = await readConfig(root);
     assertEquals(cfg.shared.agents.model, "claude-x");
     // a bare phone is read as a number, and taken as its digits
-    assertEquals(cfg.agents.ana.identity, { name: null, email: null, phone: "5491155550001" });
+    assertEquals(cfg.agents.ana.identity, { name: null, email: null, phone: "5491155550101" });
     const moves: Moves = { ...still, start: ["whatsapp"] };
     const supervisor = await run(root, moves);
     try {

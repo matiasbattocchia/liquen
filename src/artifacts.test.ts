@@ -27,10 +27,10 @@ const ANA = "5491100000001";
 const BRUNO = "5491100000002";
 const MATI = "5491100000003";
 const STRANGER = "5491100000009";
-const ANAS: Party = { address: ANA, connection: "5491199999999", kind: "direct" };
+const ANAS: Party = { address: ANA, connection: "5491155550199", kind: "direct" };
 const OPS: Party = {
   address: "120363000000000001@g.us",
-  connection: "5491188888888",
+  connection: "5491155550188",
   kind: "group",
   name: "Ops",
 };

@@ -114,8 +114,8 @@ export function logSuite(s: Substrate): void {
         },
       });
       await log.publish(named("01", "5492615550105", "Verónica Sesto"));
-      await log.publish(named("02", "5491155512345", "Verónica Paz"));
-      await log.publish(named("03", "5492615550000", "Álvaro Manzur"));
+      await log.publish(named("02", "5491155550145", "Verónica Paz"));
+      await log.publish(named("03", "5492615550100", "Álvaro Manzur"));
 
       const rooms = async (conversationName: string) =>
         (await log.read({ conversationName })).map((e) => e.id);

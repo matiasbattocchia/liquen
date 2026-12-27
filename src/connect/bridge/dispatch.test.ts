@@ -50,7 +50,7 @@ const outbound = (over: Partial<MessageEvent> = {}): Draft<MessageEvent> => ({
   envelope: {
     service: "whatsapp",
     connection_address: "5491100000000",
-    conversation: { address: "5491199999999", kind: "direct" },
+    conversation: { address: "5491155550199", kind: "direct" },
     status: "queued",
   },
   status: { state: "queued", queued_at: "2026-08-11T12:00:00Z" },
@@ -93,7 +93,7 @@ Deno.test("a text is one call, known by the row's id; the bridge's id is the row
     record: {
       id: ID,
       organization_address: "5491100000000",
-      conversation_address: "5491199999999",
+      conversation_address: "5491155550199",
       content: { type: "text", kind: "text", text: "dale, nos vemos" },
     },
     key: ID,
@@ -119,7 +119,7 @@ Deno.test("another service's rows, the world's and an echo never go out", async 
 
 Deno.test("the answered id names our side: the sender rides the backfill (§4)", async () => {
   const { patches } = await dispatched([outbound()], {
-    send: () => Promise.resolve({ external_id: "wmw.5491100000000.5491199999999.OUT" }),
+    send: () => Promise.resolve({ external_id: "wmw.5491100000000.5491155550199.OUT" }),
   });
   assertEquals(patches[0].sender, { address: "5491100000000" });
 });
@@ -294,7 +294,7 @@ Deno.test("contact cards come after the pin, in one message or one each, as the 
       name: { formatted_name: "Carlos" },
       phones: [{ phone: "+54 9 261 555-0101", wa_id: "5492615550101" }],
     },
-    { name: { formatted_name: "Ana" }, phones: [{ phone: "4251234" }] },
+    { name: { formatted_name: "Ana" }, phones: [{ phone: "5550120" }] },
   ];
   const { envelope } = outbound();
   const of = async (kind: typeof WHATSAPP) =>
@@ -395,7 +395,7 @@ const CALL: SendCall = {
   record: {
     id: ID,
     organization_address: "549",
-    conversation_address: "5491199999999",
+    conversation_address: "5491155550199",
     content: { type: "text", kind: "text", text: "hola" },
   },
   key: `${ID}.1`,

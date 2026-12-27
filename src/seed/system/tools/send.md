@@ -60,5 +60,5 @@ what they said.
 - contacts: contact cards, sent together as their own message after any text, files or pin.
   WhatsApp and Telegram conversations only
   - name: the name the card shows
-  - phones: its numbers, each with `+` and the country code (`+54 9 11 9999-9999`) so the
+  - phones: its numbers, each with `+` and the country code (`+54 9 11 5555-0199`) so the
     card opens a chat with them

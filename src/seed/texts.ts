@@ -261,7 +261,7 @@ kind: instruction | skill | memory
 description: the one line the index shows for it
 load: always | lazy | conditional
 keywords?: [the names it answers to]
-conversations?: [whatsapp:5492611234567, instagram:handle]
+conversations?: [whatsapp:5492615550167, instagram:handle]
 agents?: [the ids of the agents it is for]
 ---
 \`\`\`
@@ -964,7 +964,7 @@ what they said.
 - contacts: contact cards, sent together as their own message after any text, files or pin.
   WhatsApp and Telegram conversations only
   - name: the name the card shows
-  - phones: its numbers, each with \`+\` and the country code (\`+54 9 11 9999-9999\`) so the
+  - phones: its numbers, each with \`+\` and the country code (\`+54 9 11 5555-0199\`) so the
     card opens a chat with them
 `,
   "system/tools/write.md": `\

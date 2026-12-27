@@ -45,7 +45,7 @@ const TICKETS = [
 // and a token short of them fails at the call
 const ACCESS: SlackAccess = {
   ok: true,
-  team: { id: "T1", name: "turtle" },
+  team: { id: "T1", name: "acme" },
   authed_user: {
     id: "U9",
     access_token: "xoxp-ana-token",

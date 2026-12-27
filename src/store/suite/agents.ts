@@ -14,7 +14,7 @@ export function agentsSuite(s: Substrate): void {
         agentId: "bo",
         mind: "mind@bo",
         email: "bo@org.example",
-        phone: "+5491155501234",
+        phone: "+5491155550134",
       }]);
       await log.putAgents([{ agentId: "ana", mind: "mind@ana", name: "Ana" }, {
         agentId: "cai",
@@ -22,7 +22,7 @@ export function agentsSuite(s: Substrate): void {
       }]);
       assertEquals(await log.agents(), [
         { agentId: "ana", mind: "mind@ana", name: "Ana" }, // upserted, not duplicated
-        { agentId: "bo", mind: "mind@bo", email: "bo@org.example", phone: "+5491155501234" },
+        { agentId: "bo", mind: "mind@bo", email: "bo@org.example", phone: "+5491155550134" },
         { agentId: "cai", mind: "mind@cai" },
       ]);
     });

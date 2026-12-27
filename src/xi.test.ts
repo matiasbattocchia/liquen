@@ -202,8 +202,8 @@ Deno.test("gateOf: a service pin holds on every account of that service, and on 
   ]);
   const wa = (connection: string, conversation: string) =>
     gate("send", {}, { service: "whatsapp", connection, conversation });
-  assertEquals(wa("549111", "5491199999999"), "allow");
-  assertEquals(wa("549222", "5491199999999"), "allow"); // a second number, the same service
+  assertEquals(wa("549111", "5491155550199"), "allow");
+  assertEquals(wa("549222", "5491155550199"), "allow"); // a second number, the same service
   assertEquals(wa("549111", "5491100000000"), "deny");
   assertEquals(gate("send", {}, { service: "slack", connection: "T1", conversation: "C1" }), "ask");
   assertEquals(gate("send", {}, { connection: "549111", conversation: "54" }), "ask"); // unknown

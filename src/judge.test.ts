@@ -213,7 +213,7 @@ Deno.test("standingOf and aboutOf: the principal's word, and what the agent keep
     "conditional",
     "Se quejó de que no le responden.",
     [
-      { service: "whatsapp", address: "5492612339930" },
+      { service: "whatsapp", address: "5492615550139" },
     ],
   );
   const docs = [
@@ -235,8 +235,8 @@ Deno.test("standingOf and aboutOf: the principal's word, and what the agent keep
   assertEquals(standing.includes("playas"), false);
   assertEquals(standing.includes("harness"), false);
   assertEquals(standingOf([]), "");
-  assertEquals(aboutOf(docs, { service: "whatsapp", address: "5492612339930" }), [carlos]);
-  assertEquals(aboutOf(docs, { service: "slack", address: "5492612339930" }), []);
+  assertEquals(aboutOf(docs, { service: "whatsapp", address: "5492615550139" }), [carlos]);
+  assertEquals(aboutOf(docs, { service: "slack", address: "5492615550139" }), []);
   // the slice carries it, ahead of the lines
   const slice = sliceOf([line("hola", 0)], "5491133", new Set(), SEAT, [], CLOCK, [carlos]);
   assertStringIncludes(

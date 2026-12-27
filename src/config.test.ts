@@ -370,7 +370,7 @@ Deno.test("materialize: the store's state — a key held is a line, a key inheri
   const cfg = starterConfig();
   cfg.shared.agents.model = "claude-x";
   cfg.agents.ana = {
-    identity: { name: "Ana", email: null, phone: "5491155550001" },
+    identity: { name: "Ana", email: null, phone: "5491155550101" },
     principals: "*",
   };
   const raw = materialize(cfg, {

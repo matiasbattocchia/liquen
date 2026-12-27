@@ -3429,9 +3429,9 @@ Deno.test("a principal wears their email: the wire's, or the address where it is
   const t = "2026-08-07T10:00:00Z";
   const slack = mindMsg("e1", t, "when is my next call?", false);
   slack.envelope.sender = { address: "U7", name: "Cabra" };
-  slack.extra = { sender_email: "matias@turtle.xyz" };
+  slack.extra = { sender_email: "matias@example.com" };
   const portal = mindMsg("e2", t, "y la otra?", false);
-  portal.envelope.sender = { address: "matias@turtle.xyz", name: "Matias" };
+  portal.envelope.sender = { address: "matias@example.com", name: "Matias" };
   const roster = mindMsg("e3", t, "hola", false); // a roster username: no email to say
   const { messages } = render({
     events: [slack, portal, roster],
@@ -3444,11 +3444,11 @@ Deno.test("a principal wears their email: the wire's, or the address where it is
     .filter((b) => b.type === "text").map((b) => (b as Anthropic.TextBlockParam).text).join("\n");
   assertStringIncludes(
     text,
-    '<principal id="e1" name="Cabra" email="matias@turtle.xyz" at="7 Aug 10:00">',
+    '<principal id="e1" name="Cabra" email="matias@example.com" at="7 Aug 10:00">',
   );
   assertStringIncludes(
     text,
-    '<principal id="e2" name="Matias" email="matias@turtle.xyz" at="7 Aug 10:00">',
+    '<principal id="e2" name="Matias" email="matias@example.com" at="7 Aug 10:00">',
   );
   assertStringIncludes(text, '<principal id="e3" name="Ana" at="7 Aug 10:00">hola</principal>');
 });
@@ -3519,7 +3519,7 @@ Deno.test("what a wire says of a sender survives the log: a saved name wears `co
           external_id: "slack:1",
         },
         parts: [{ type: "text", kind: "text", text: "hola" }],
-        extra: { sender_email: "matias@turtle.xyz" },
+        extra: { sender_email: "matias@example.com" },
       },
       {
         ts: t,
@@ -3531,7 +3531,7 @@ Deno.test("what a wire says of a sender survives the log: a saved name wears `co
           sender: { address: "U7", name: "Cabra" },
         },
         parts: [{ type: "text", kind: "text", text: "when is my next call?" }],
-        extra: { sender_email: "matias@turtle.xyz" },
+        extra: { sender_email: "matias@example.com" },
       },
     ] as Draft<MessageEvent>[]);
     // what the window is made of: rows, read back
@@ -3540,8 +3540,8 @@ Deno.test("what a wire says of a sender survives the log: a saved name wears `co
     const text = messages.flatMap((m) => m.content as Anthropic.ContentBlockParam[])
       .filter((b) => b.type === "text").map((b) => (b as Anthropic.TextBlockParam).text).join("\n");
     assertStringIncludes(text, 'contact="Dra. Soledad" address="549:sol"');
-    assertStringIncludes(text, 'external="Cabra" address="U7" email="matias@turtle.xyz"');
-    assertStringIncludes(text, ' name="Cabra" email="matias@turtle.xyz" at=');
+    assertStringIncludes(text, 'external="Cabra" address="U7" email="matias@example.com"');
+    assertStringIncludes(text, ' name="Cabra" email="matias@example.com" at=');
     assert(
       /<principal id="[0-9a-f]{6}" name="Cabra"/.test(text),
       "the principal's line wears its id",

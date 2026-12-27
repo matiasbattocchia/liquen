@@ -16,7 +16,7 @@ kind: instruction | skill | memory
 description: the one line the index shows for it
 load: always | lazy | conditional
 keywords?: [the names it answers to]
-conversations?: [whatsapp:5492611234567, instagram:handle]
+conversations?: [whatsapp:5492615550167, instagram:handle]
 agents?: [the ids of the agents it is for]
 ---
 ```

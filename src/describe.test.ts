@@ -209,9 +209,9 @@ Deno.test("nameResolver: the directory shows both halves — who, and which", as
 
   // an address nobody knows stands as written
   const stranger = await nameResolver(read as never, [
-    { name: "send", input: { to: "5491122334455" } },
+    { name: "send", input: { to: "5491155550122" } },
   ]);
-  assertEquals(stranger("5491122334455"), undefined);
+  assertEquals(stranger("5491155550122"), undefined);
 });
 
 Deno.test("nameResolver: the newest name speaks, not the first one the log kept", async () => {
@@ -221,18 +221,18 @@ Deno.test("nameResolver: the newest name speaks, not the first one the log kept"
     type: "message",
     envelope: {
       service: "whatsapp",
-      connection_address: "5491133585694",
-      conversation: { address: "5492612349159", kind: "direct", name },
-      sender: { address: "5492612349159", name },
+      connection_address: "5491155550135",
+      conversation: { address: "5492615550159", kind: "direct", name },
+      sender: { address: "5492615550159", name },
     },
     parts: [{ type: "text", kind: "text", text: "hola" }],
   } as unknown as Event);
   // read() hands rows oldest first; the push name was "." before it was a name
   const rows = [at("01-a", "."), at("01-b", "Gasti Manglar")];
   const resolve = await nameResolver(() => Promise.resolve(rows) as never, [
-    { name: "send", input: { to: "5492612349159" } },
+    { name: "send", input: { to: "5492615550159" } },
   ]);
-  assertEquals(resolve("5492612349159")?.name, "Gasti Manglar");
+  assertEquals(resolve("5492615550159")?.name, "Gasti Manglar");
 });
 
 Deno.test("describeSendCard: rows a person judges — where, what it answers, what it says", () => {
@@ -318,12 +318,12 @@ Deno.test("describeSendCard: rows a person judges — where, what it answers, wh
     describeSendCard(
       {
         conversation: { address: "5491100000000" },
-        contacts: ["Carlos (+54 9 261 555-0101)", "Ana (+54 9 261 555-0102, 4251234)"],
+        contacts: ["Carlos (+54 9 261 555-0101)", "Ana (+54 9 261 555-0102, 5550120)"],
       },
       labels,
     ),
     "**Conversación**: 5491100000000\n\n" +
-      "**Contactos**: Carlos (+54 9 261 555-0101), Ana (+54 9 261 555-0102, 4251234)",
+      "**Contactos**: Carlos (+54 9 261 555-0101), Ana (+54 9 261 555-0102, 5550120)",
   );
   // a mail opening a thread: the subject is a row of its own, above the words
   assertEquals(
@@ -398,7 +398,7 @@ Deno.test("describeSendCard: rows a person judges — where, what it answers, wh
   assertEquals(
     describeSendCard(
       {
-        conversation: { name: "José Nicotra", address: "5492614543569", kind: "direct" },
+        conversation: { name: "José Nicotra", address: "5492615550169", kind: "direct" },
         last: { text: "Gracias Matias.", at: "19 Nov 12:14" },
         forward: [
           { from: "Carlos Rossi", text: "", carries: ["image"], at: "12 Nov 9:17" },
@@ -409,7 +409,7 @@ Deno.test("describeSendCard: rows a person judges — where, what it answers, wh
       },
       labels,
     ),
-    "**Conversación**: José Nicotra (5492614543569)\n\n" +
+    "**Conversación**: José Nicotra (5492615550169)\n\n" +
       "**Último mensaje** (19 Nov 12:14):\nGracias Matias.\n\n" +
       "**Reenviar**:\n[imagen] (Carlos Rossi, 12 Nov 9:17)\n" +
       "[imagen] el de ATM (Carlos Rossi, 12 Nov 9:22)\nSan Lorenzo 440 (12 Nov 9:30)\n\n" +
@@ -476,9 +476,9 @@ Deno.test("describeArtifactCard: who it is for, what it shows and what its serve
     bytes: 312 * 1024,
     server: { hosts: ["api.voyageai.com"], native: true, bubbled: false },
     with: [
-      { name: "Lucas", address: "5492615550000", kind: "direct" },
+      { name: "Lucas", address: "5492615550100", kind: "direct" },
       { name: "Ops", address: "1203@g.us", kind: "group" },
-      { name: "Matías", address: "5491133330000", kind: "principal" },
+      { name: "Matías", address: "5491155550130", kind: "principal" },
     ],
     until: "2026-12-20",
   }, words("es").artifact);
@@ -487,7 +487,7 @@ Deno.test("describeArtifactCard: who it is for, what it shows and what its serve
     '**Artefacto**: "Buscador" · app (publicado de nuevo)\n' +
       "**Enlace**: https://acme.example.com/artifacts/buscador\n" +
       "**Carpeta**: lucas/buscador\n" +
-      "**Para**: Lucas (5492615550000), Ops, Matías (5491133330000, principal)\n" +
+      "**Para**: Lucas (5492615550100), Ops, Matías (5491155550130, principal)\n" +
       "**Muestra**: 9 archivos, 312 KB\n" +
       "**Servidor**: server.ts · llega a api.voyageai.com · código nativo, con el alcance de la " +
       "organización: ningún sandbox lo contiene\n" +
