@@ -41,7 +41,10 @@ export interface Attached {
 export const STANDS =
   `The agent's shell starts in the folder you run this in and sees it whole, a .env and keys
   in it included: the org's own .env, in the org's folder. An agent also reads messages from
-  outside, so run this from a folder you would share with it, and name the org with --dir.`;
+  outside, so run this from a folder you would share with it, and name the org with --dir.
+  In a bubble (deployment.sandbox "bwrap") it sees its own folder, shared/, system/ and what
+  deployment.mounts names, wherever you run this, and starts in its own when yours is none
+  of them.`;
 
 /** `--model <name>` · `--effort <level>` · `--provider <name>`: a session choice, like the
  *  session itself, so flags and never config. Spliced OUT of `args`, so a surface's own

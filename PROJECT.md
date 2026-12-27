@@ -8772,6 +8772,37 @@ seen; one replaced by a rename is read at once, and the bubble's job runs on; a 
 none: the new harness ended the idle one, opened its own beside the others, and ended all at its
 close; and 0.1.86 did the same with bubbles this one left.
 
+### A bubble shows what is declared, whoever is attached (2026-12-27) — LANDED
+
+Decided with the user: a bubble shows the agent's own folder, `shared/`, `system/`, and what
+`deployment.mounts` declares. The folder `liquen repl` or `liquen cli` attached from used to add
+itself, writable, to a second and wider bubble, with the org's `data/` emptied and laid again
+where the folder held it: a view nobody had declared, one per place. The simpler rule covers it,
+and a folder an agent should work in is an entry of `mounts`.
+
+What went: the wider view, the bubble per place, the empty layer over `data/`, and the attached
+folder on the shell's PATH. An agent has one bubble, and its record is named by its view alone.
+
+- **Where the shell stands.** The attach still names its folder. Where the view holds it, by its
+  real path, the shell stands there as the view shows it, read-only where the mount is; elsewhere
+  it stands in the agent's own folder.
+- **A mount is held to the org's folder by where its links lead** too, at every opening of a
+  bubble: a link to the org's folder passed as an entry before. Main does not start on one.
+- **With no sandbox**, as a user of the agent's own and through a gateway, nothing changed.
+
+A bubble the release before left is adopted when its view is the one this harness would open; a
+wider one is another view, which ends at the start if nothing runs in it, else at the next stop,
+or start, once its job is over.
+
+Open: the org's own command hands over to `deno task` in the org's folder, so what `liquen repl`
+and `liquen cli` name as their folder is the org's, wherever the person ran them. In a bubble the
+shell then stands in the agent's own folder; bare, in the org's. Whether an attach names a folder
+at all is to be decided.
+
+Tests: a stand in each declared place, a link into a mount and one out of it, a place inside
+`data/` that is not the agent's, and the org's folder; a read-only mount stays so; one bubble for
+all of them; a mount that is a link to the org's folder is refused.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

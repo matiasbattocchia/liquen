@@ -3056,7 +3056,8 @@ truncation discipline and edit engine, Claude Code's timeout and workspace disci
   shell starts THERE while that connection lives — the principal's shell and the agent's
   stand in the same place — returning to the workspace when it hangs up. That place is
   the principal's to name: only the principal's door takes one outside the agent's
-  folder, `shared/` and `system/` (the door, below). A place the
+  folder, `shared/` and `system/` (the door, below), and in a bubble the shell stands there
+  only where the bubble's view holds it. A place the
   shell cannot stand in (gone, or closed to its uid) is said once and the next call starts
   from the workspace. The `.out` spool stays in the workspace wherever the shell stands, so
   a spill never lands in a repo the agent walked into. PATH is prefixed with the scope cascade in binary form — `{dir}/system/bin` · `{dir}/org/bin` ·
@@ -3207,11 +3208,11 @@ agent's shell, that shell does not reach it. Both sockets speak every op for the
 and differ in one: a `tail`'s `cwd`. On the principal's socket it is wherever the principal
 stands; on the agent's own it must lie in the agent's folder, `shared/` or `system/` — what
 every exec plane already shows the agent — and any other place refuses the tail before the
-shell moves, on a paused agent's door as on a running one's. So a session's view widens
-only to a place its principal stood it in. A bare shell reaches `run/` as it reaches
-everything, and there the line is convention, like the rest of the exec plane; a gateway's
-sandbox reaches neither socket, and its shells stand in the sandbox's workspace whoever
-names a place.
+shell moves, on a paused agent's door as on a running one's. Naming a place shows the agent
+nothing more: a bubble's view is the same whoever is attached. A bare shell reaches `run/`
+as it reaches everything, and there the line is convention, like the rest of the exec plane;
+a gateway's sandbox reaches neither socket, and its shells stand in the sandbox's workspace
+whoever names a place.
 
 **The door is also the attach seam.** An interface — the REPL, a one-turn CLI, whatever
 else — never holds a log handle: it speaks to its agent through the principal's socket
@@ -3926,21 +3927,22 @@ the boot says so on Linux, once per run.
   hold it: the deno that runs the harness, the program and not its folder, and the module
   cache, both read-only. Of a package checkout the view shows what its tools run on
   (`src/`, `deno.json`, `lock.json`), never the checkout's root, its `.env` and `.git`
-  among it. What a person mounts or stands in is shown whole, a `.env` or a key in it
-  too: a file that is there for the person and not for the agent surprises both, so a
-  secret is kept from the agents by its folder, one no view shows. The boot names a vault
-  key (`deployment.vaultKey`) that lies in a folder every bubble shows, where every agent
-  can read it, so it can be moved. The org's `data/` is the harness's own store and keeps
-  its classification under any stand.
+  among it.
   No bubble or container mounts the store: `aread storage://…` reads a kept object
   through the agent's door, and `--to` lands it for a program that needs the bytes (ffmpeg,
-  a transcriber). A session its principal stands elsewhere (`liquen cli` attached from a
-  repo, through the principal's door) gets a bubble whose view adds that directory,
-  writable, with the classification laid over it again; the agent's own door names no
-  place outside the view, so the view widens only where the principal stood.
+  a transcriber).
+- **One view and one bubble per agent**, whoever is attached: the folder an interface
+  attached from adds nothing to it. The session's shell stands in that folder where the
+  view holds it, as the agent's own, `shared/`, `system/` or one of the org's mounts,
+  compared by real path, and in the agent's own otherwise.
 - **The org shows more by naming it** (`deployment.mounts`): each entry a path of this
   machine, read-only unless it ends in `:rw`, never one that holds the org's folder or lies
-  in it. A PATH folder outside the system's is in view when an entry is it or holds it, and
+  in it, as written or by where its links lead, which is what keeps the vault out of every
+  view: main does not start on one. What an entry names is shown whole, a `.env` or a key in
+  it too: a file that is there for the person and not for the agent surprises both, so a
+  secret is kept from the agents by its folder, one no view shows. The boot names a vault
+  key (`deployment.vaultKey`) that lies in a folder every bubble shows, where every agent
+  can read it, so it can be moved. A PATH folder outside the system's is in view when an entry is it or holds it, and
   the PATH a shell is issued is the harness's without the folders its view leaves out. The
   boot prints both halves: the PATH folders a bubble shows, and the ones left out, each as
   the entry that shows it, which for a tool that runs on files beside its PATH folder

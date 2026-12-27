@@ -426,7 +426,8 @@ const DEPLOYMENT: Entry[] = [
     value: null,
     doc: 'where the agents\' shells run: null ⇒ this machine, as you; "bwrap" ⇒ this ' +
       "machine, each agent in a bubble of its own (bubblewrap, the recommended way on " +
-      "Linux) that sees its own folder, the shared floor and the system, on the network " +
+      "Linux) that sees its own folder, the shared floor, the system and what " +
+      "deployment.mounts names, on the network " +
       "deployment.network names; the URL of a Cloudflare sandbox gateway " +
       "(sandbox/cloudflare in the package) ⇒ one sandbox per agent there, its bearer token " +
       "read from SANDBOX_API_KEY; needs docs: database, since the sandbox cannot reach files " +

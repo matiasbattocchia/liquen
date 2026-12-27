@@ -34,9 +34,10 @@
  * agent, and differ in one: a `tail`'s `cwd`. On the principal's socket it is wherever the
  * principal stands; on the agent's own it must lie in the agent's folder, `shared/` or
  * `system/`, which every exec plane already shows the agent, and any other place refuses
- * the tail before the shell moves. A bubble shows a wider place only to a session whose
- * principal stood it there. A bare shell reaches `run/` as it reaches everything, and there
- * the rule is convention, like the rest of the exec plane.
+ * the tail before the shell moves. Naming a place shows the agent nothing more: in a bubble
+ * the shell stands there only where its view holds it (exec/bubble.ts). A bare shell reaches
+ * `run/` as it reaches everything, and there the rule is convention, like the rest of the
+ * exec plane.
  *
  * The wire, newline-JSON, requests answered in order per connection. Every verb takes an
  * optional `session` — the bare name of the session it speaks to (§4); absent, the mind.

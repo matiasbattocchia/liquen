@@ -17,23 +17,23 @@
  *                           the user's home and every PATH folder outside the system, and
  *                           of a package checkout all but what its tools run on (src/,
  *                           deno.json, lock.json)
- * What a person mounts or stands in is shown whole, a `.env` or a key in it too, so what to
- * keep from the agents belongs in a folder no view shows; the boot names a vault key that lies
- * in one every bubble shows. The org's data root alone is shown by its classification, under
- * a stand as anywhere.
  * The org's kept files are read through the agent's door (`aread storage://…`), which
  * answers only for an object an event the agent can read references: no bubble mounts them.
- * A session that stands outside the agent's ground (the directory `liquen cli` attached
- * from) gets a bubble whose view adds that directory, writable, with the classification laid
- * over it again, the data root emptied and refilled, so standing in the org's own folder
- * shows its code and its .env, and none of its state. Only the principal's door names such a
- * place (door.ts): the agent's own takes none outside the ground.
  *
  * The org shows more of the machine by naming it (`deployment.mounts`), read-only unless an
  * entry says `:rw`: a tool installed in the user's home, a repository a coding agent works
- * in. The PATH its shells are issued names what the view shows and nothing else (`path`),
- * and the boot says which PATH folders a bubble shows and which it leaves out, each as the
- * entry that shows it (`pathNotice`).
+ * in. What it names is shown whole, a `.env` or a key in it too, so what to keep from the
+ * agents belongs in a folder no view shows; the boot names a vault key that lies in one every
+ * bubble shows. The org's own folder is shown by its classification alone, so no entry may
+ * hold it or lie in it. The PATH its shells are issued names what the view shows and nothing
+ * else (`path`), and the boot says which PATH folders a bubble shows and which it leaves out,
+ * each as the entry that shows it (`pathNotice`).
+ *
+ * That is one view and one bubble per agent, whoever is attached to it: the folder an
+ * interface attached from adds nothing to it. A session stands in that folder where the view
+ * declares it, as the agent's own, shared/, system/ or one of the mounts, and in the agent's
+ * own otherwise (`place`).
+ *
  * A mount that lies in the user's home, unless it is a PATH folder, is laid a second time at
  * the same place in the agent's folder, the HOME of its shells, where a CLI looks for the
  * login it keeps (`~/.config/gh`).
@@ -70,14 +70,15 @@ import { posix } from "node:path";
 import { denoDir } from "./bash.ts";
 
 export interface Bubble {
-  /** The argv a spawn runs under to be inside the bubble, standing at `cwd`: a bubble whose
-   *  view holds `cwd`, opened on first need. */
+  /** The argv a spawn runs under to be inside the bubble, standing at `cwd`. */
   enter(cwd: string): Promise<string[]>;
-  /** The PATH this process inherited, without the folders the view a spawn at `cwd` enters
-   *  leaves out. */
-  path(cwd: string): string;
-  /** Let go of every bubble: with `"end"` they end, and what runs in them; with
-   *  `"leave"` they stay for the next harness. */
+  /** Where a session attached from the folder at `path` stands: that folder as the view shows
+   *  it, found by its real path, or the agent's own when the view does not declare it. */
+  place(path: string): string;
+  /** The PATH this process inherited, without the folders the view leaves out. */
+  path(): string;
+  /** Let go of the bubble, and of those left for another view: with `"end"` they end, and
+   *  what runs in them; with `"leave"` they stay for the next harness. */
   close(jobs: "end" | "leave"): Promise<void>;
 }
 
@@ -148,8 +149,6 @@ interface Kept {
 
 interface Holder extends Kept {
   path: string;
-  /** Who it is for, as the run log names it: the agent, and where a stand put it. */
-  what?: string;
   /** This machine's addresses made unreachable in its network so far. */
   fenced?: string[];
 }
@@ -184,6 +183,25 @@ const tilde = (path: string) => {
 export function mountOf(entry: string): { path: string; mode: "rw" | "ro" } {
   const rw = entry.endsWith(":rw");
   return { path: expand(rw ? entry.slice(0, -3) : entry), mode: rw ? "rw" : "ro" };
+}
+
+/** A path with its links followed, or as written when it leads nowhere. */
+const real = (path: string): string => {
+  try {
+    return Deno.realPathSync(path);
+  } catch {
+    return clean(path);
+  }
+};
+
+/** How a mount touches the org's folder, as written or by where its links lead, or null. None
+ *  may: the vault is there. */
+function touches(path: string, root: string): "holds" | "lies in" | null {
+  for (const [p, r] of [[path, root], [real(path), real(root)]]) {
+    if (under(r, p)) return "holds";
+    if (under(p, r)) return "lies in";
+  }
+  return null;
 }
 
 /** The PATH this process inherited, entry by entry. */
@@ -441,9 +459,9 @@ function resolverFile(network: "own" | "host"): string {
   return [`nameserver ${DNS_FORWARD}`, ...kept].join("\n") + "\n";
 }
 
-/** The folder of `path` a bubble shows by the classification, whatever it stands in, or
- *  null: the system underneath, what the tools run on, the org's mounts, any agent's
- *  folder, the shared floor and the system docs. */
+/** The folder of `path` a bubble shows by the classification, or null: the system
+ *  underneath, what the tools run on, the org's mounts, any agent's folder, the shared floor
+ *  and the system docs. */
 export async function shownFolder(
   path: string,
   { dir, mounts = [] }: { dir: string; mounts?: string[] },
@@ -616,22 +634,15 @@ export async function openBubble(
   { dir, agentId, mounts = [], network = "own", proxyPort, pasta = findPasta() }: BubbleOptions,
 ): Promise<Bubble> {
   const root = dir.replace(/\/[^/]+$/, "");
-  const shown = mounts.map(mountOf);
-  for (const { path: m } of shown) {
-    if (under(root, m) || under(m, root)) {
-      throw new Error(
-        `deployment.mounts: ${m} ${under(root, m) ? "holds" : "lies in"} the org's ` +
-          "folder, which a bubble shows by the data classification alone",
-      );
-    }
-  }
   const home = `${dir}/agents/${agentId}`;
   const records = `${dir}/log/bubbles/${agentId}`;
-  // the folders the classification shows: a cwd under one of them needs no wider view
-  const ground: [string, "rw" | "ro"][] = [
-    [home, "rw"],
-    [`${dir}/shared`, "rw"],
-    [`${dir}/system`, "ro"],
+  const named = mounts.map(mountOf);
+  // what the view declares over the system and the tools, in the order it is laid
+  const declared: { path: string; mode: "rw" | "ro" }[] = [
+    ...named,
+    { path: home, mode: "rw" },
+    { path: `${dir}/shared`, mode: "rw" },
+    { path: `${dir}/system`, mode: "ro" },
   ];
   const cache = await denoDir();
   await Deno.mkdir(records, { recursive: true });
@@ -655,7 +666,7 @@ export async function openBubble(
     const binds: string[] = [];
     const making: string[] = [];
     const paths = new Set(pathEntries().map(clean));
-    for (const { path, mode } of shown) {
+    for (const { path, mode } of named) {
       const place = inHome(path);
       // a PATH folder is found on PATH, and laid in the agent's home it would take the place
       // of the one its own installs go to (`~/.local/bin`)
@@ -683,17 +694,20 @@ export async function openBubble(
     return { binds, making };
   };
 
-  /** The view a bubble opens with, as bubblewrap's binds, and what they need made in the
-   *  agent's folder. */
-  const viewFor = (wide: string | undefined, net: "own" | "host") => {
-    const view = [...systemBinds(), ...toolBinds(cache)];
-    for (const { path, mode } of shown) {
-      view.push(mode === "rw" ? "--bind-try" : "--ro-bind-try", path, path);
+  /** The view the bubble opens with, as bubblewrap's binds, and what they need made in the
+   *  agent's folder. Refused, at every opening, while a mount leads to the org's folder. */
+  const viewFor = (net: "own" | "host") => {
+    for (const { path } of named) {
+      const how = touches(path, root);
+      if (how) {
+        throw new Error(
+          `deployment.mounts: ${path} ${how} the org's folder, which a bubble shows by the ` +
+            "data classification alone",
+        );
+      }
     }
-    // the stood-in directory over the system, and the classification over it
-    if (wide) view.push("--bind", wide, wide);
-    if (wide && under(dir, wide)) view.push("--tmpfs", dir);
-    for (const [path, mode] of ground) {
+    const view = [...systemBinds(), ...toolBinds(cache)];
+    for (const { path, mode } of declared) {
       view.push(mode === "rw" ? "--bind-try" : "--ro-bind-try", path, path);
     }
     const { binds, making } = atHome();
@@ -720,7 +734,7 @@ export async function openBubble(
 
   // the bubbles the last harness left: one is adopted when the view it holds is the one
   // this harness would open, the rest end once nothing runs in them
-  const holders = new Map<string, Promise<Holder>>();
+  let holder: Promise<Holder> | undefined;
   const stale: Holder[] = [];
   for (const h of await keptIn(records)) {
     if (living(h)) stale.push(h);
@@ -749,44 +763,41 @@ export async function openBubble(
     if (!await fence(h.outer.pid, fresh) && !unfenced) {
       unfenced = true;
       console.error(
-        `[exec] DEGRADED: the bubble for ${h.what ?? agentId} reaches this machine at its ` +
-          "addresses other than loopback (ip could not fence them): install iproute2",
+        `[exec] DEGRADED: the bubble for ${agentId} reaches this machine at its addresses ` +
+          "other than loopback (ip could not fence them): install iproute2",
       );
     }
     h.fenced = [...h.fenced ?? [], ...fresh];
     return h;
   };
 
-  const hold = (wide?: string): Promise<Holder> => {
-    const key = wide ?? "";
-    const known = holders.get(key);
+  const hold = (): Promise<Holder> => {
+    const known = holder;
     if (known) {
       return known.then(async (h) => {
         if (living(h)) return await fences(h);
-        if (holders.get(key) === known) holders.delete(key);
-        return hold(wide);
+        if (holder === known) holder = undefined;
+        return hold();
       });
     }
     const opened = (async () => {
-      const place = (await sha256(key)).slice(0, 16);
-      const what = `${agentId}${wide ? ` at ${wide}` : ""}`;
       const open = async (net: "own" | "host"): Promise<Holder> => {
-        const { view, making } = viewFor(wide, net);
+        const { view, making } = viewFor(net);
         const hash = await viewHash(view, net);
-        // a record per place and view: one left for another view at the same place keeps
-        // its own, and its end takes nothing of this one's
-        const path = `${records}/${place}-${hash.slice(0, 16)}.json`;
-        const left = stale.findIndex((h) => h.view === hash && h.path === path);
-        if (left >= 0) return await fences({ ...stale.splice(left, 1)[0], network: net, what });
+        const left = stale.findIndex((h) => h.view === hash);
+        if (left >= 0) return await fences({ ...stale.splice(left, 1)[0], network: net });
         if (making.length) {
           for (const place of making) made.add(place);
           await Deno.writeTextFile(`${records}/places`, JSON.stringify([...made]));
         }
+        // a record per view: one left for another view keeps its own, and its end takes
+        // nothing of this one's
+        const path = `${records}/${hash.slice(0, 16)}.json`;
         const own = net === "own" ? { pasta: pasta!, proxyPort } : {};
-        const record = await startHolder(view, `${path.slice(0, -5)}.log`, what, own);
+        const record = await startHolder(view, `${path.slice(0, -5)}.log`, agentId, own);
         const kept: Kept = { ...record, view: hash, network: net };
         await Deno.writeTextFile(path, JSON.stringify(kept));
-        return await fences({ ...kept, path, what });
+        return await fences({ ...kept, path });
       };
       if (asked === "host") return await open("host");
       try {
@@ -794,15 +805,15 @@ export async function openBubble(
       } catch (err) {
         if (!(err instanceof NoNetwork)) throw err;
         console.error(
-          `[exec] the bubble for ${what} is on this machine's network, every service on its ` +
-            `loopback in reach: ${err.message}`,
+          `[exec] the bubble for ${agentId} is on this machine's network, every service on ` +
+            `its loopback in reach: ${err.message}`,
         );
         return await open("host");
       }
     })();
-    holders.set(key, opened);
+    holder = opened;
     opened.catch(() => {
-      if (holders.get(key) === opened) holders.delete(key);
+      if (holder === opened) holder = undefined;
     });
     return opened;
   };
@@ -823,20 +834,23 @@ export async function openBubble(
   // a spawn is issued is the view's
   const nsenter = onPath("nsenter") ?? "nsenter";
   return {
-    path(cwd) {
-      const seen = (d: string) =>
-        under(d, dir)
-          ? ground.some(([path]) => under(d, path))
-          : [...SYSTEM, ...toolPaths(cache), ...shown.map((m) => m.path), cwd]
-            .some((path) => under(d, path));
+    path() {
+      const shown = [...SYSTEM, ...toolPaths(cache), ...declared.map((d) => d.path)];
       // an entry that is no absolute path names a place from where the shell stands
-      return pathEntries().filter((d) => !d.startsWith("/") || seen(clean(d))).join(":");
+      return pathEntries()
+        .filter((d) => !d.startsWith("/") || shown.some((path) => under(clean(d), path)))
+        .join(":");
+    },
+    place(path) {
+      const at = real(path);
+      for (const { path: folder } of declared) {
+        const from = real(folder);
+        if (under(at, from)) return `${folder}${at.slice(from.length)}`;
+      }
+      return home;
     },
     async enter(cwd) {
-      // the whole tree, bound, carries the machine's own /proc and every mount under it
-      if (cwd === "/") throw new Error("a bubble cannot hold the root of the filesystem");
-      const covered = ground.some(([path]) => under(cwd, path));
-      const { target, network } = await hold(covered ? undefined : cwd);
+      const { target, network } = await hold();
       return [
         nsenter,
         "-t",
@@ -854,12 +868,10 @@ export async function openBubble(
     },
     async close(jobs) {
       if (jobs === "leave") return;
-      const all = [...holders.values()];
-      holders.clear();
-      for (const h of all) {
-        const held = await h.catch(() => undefined);
-        if (held) await end(held);
-      }
+      const opened = holder;
+      holder = undefined;
+      const held = await opened?.catch(() => undefined);
+      if (held) await end(held);
       for (const h of stale.splice(0)) await end(h);
       await tidy(dir, agentId);
     },

@@ -472,7 +472,7 @@ export function bashTool(opts: BashOptions): ExecTool {
       const waitMs = call.wait !== undefined ? call.wait * 1000 : waitMsDefault;
       const wake = wakeOf(call.wake);
       const env = {
-        ...userSpaceEnv(opts.binPath, opts.bubble?.path(state.cwd)),
+        ...userSpaceEnv(opts.binPath, opts.bubble?.path()),
         ...(await opts.env?.()),
       };
       if (opts.user) {
@@ -820,7 +820,8 @@ export interface ExecPlane {
    *  from one is connected (the door passes it along), the workspace when none is given.
    *  The place is tried first, by the same spawn a call makes and as the same uid, so a
    *  directory the agent cannot stand in is refused here — at the attach — and the shell
-   *  never moves. A `cd` in a call lasts the call (STICKY_CWD). */
+   *  never moves. In a bubble it is the directory as the bubble shows it, or the workspace
+   *  when the bubble does not (`Bubble.place`). A `cd` in a call lasts the call (STICKY_CWD). */
   stand(path?: string): Promise<void>;
   /** The programs the org's folder puts on PATH, by directory in PATH order — the prefix
    *  lists them after the docs (§5). */
@@ -843,9 +844,9 @@ export interface ExecGround {
   shell(tell?: (u: ShellUpdate) => void): ExecPlane;
   /** `argv` as it runs here, standing at `cwd`. */
   command(argv: string[], cwd: string): Promise<GroundCommand>;
-  /** Let go of the ground's bubbles: with `jobs: "end"` they end, and what runs in them;
-   *  else they stay for the next harness, holding the jobs it adopts. Nothing to do
-   *  without a bubble. */
+  /** Let go of the ground's bubble: with `jobs: "end"` it ends, and what runs in it; else
+   *  it stays for the next harness, holding the jobs it adopts. Nothing to do without a
+   *  bubble. */
   close(jobs: "end" | "leave"): Promise<void>;
 }
 
@@ -1113,7 +1114,7 @@ export async function installExecGround(
   await sweepLogs(`${workspace}/.out`);
   const host = localHost();
   const command: Ground = async (argv, cwd) => {
-    const issued = { ...userSpaceEnv(binPath, bubble?.path(cwd)), ...(await env?.()) };
+    const issued = { ...userSpaceEnv(binPath, bubble?.path()), ...(await env?.()) };
     if (user) Object.assign(issued, { HOME: user.home, USER: user.name, LOGNAME: user.name });
     if (bubble) Object.assign(issued, { HOME: workspace, TMPDIR: "/tmp" });
     return {
@@ -1148,11 +1149,12 @@ export async function installExecGround(
             state.cwd = workspace;
             return;
           }
+          const place = bubble?.place(path) ?? path;
           try {
-            const shell = [...(await bubble?.enter(path) ?? []), "bash", "-c", ":"];
+            const shell = [...(await bubble?.enter(place) ?? []), "bash", "-c", ":"];
             const o = await new Deno.Command(shell[0], {
               args: shell.slice(1),
-              cwd: path,
+              cwd: place,
               clearEnv: true,
               ...(user ? { uid: user.uid, gid: user.gid } : {}),
               stdin: "null",
@@ -1162,12 +1164,12 @@ export async function installExecGround(
             if (!o.success) throw new Error(new TextDecoder().decode(o.stderr).trim());
           } catch (err) {
             throw new Error(
-              `${path}: the agent cannot stand there (${
+              `${place}: the agent cannot stand there (${
                 err instanceof Error ? err.message : String(err)
               })`,
             );
           }
-          state.cwd = path;
+          state.cwd = place;
         },
         reap: () => jobs.reap(),
         leave: () => jobs.leave(),

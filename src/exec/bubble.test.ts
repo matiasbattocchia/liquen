@@ -369,6 +369,10 @@ Deno.test({
         }
         await assertRejects(() => open([`${org}/connectors`]), Error, "lies in the org's folder");
         await assertRejects(() => open([`${org}:rw`]), Error, "holds the org's folder");
+        // by where a link leads, as by the path written
+        await Deno.symlink(org, `${repo}/org`);
+        await assertRejects(() => open([`${repo}/org`]), Error, "holds the org's folder");
+        await assertRejects(() => open([`${repo}/org/data`]), Error, "lies in the org's folder");
       });
     } finally {
       await Deno.remove(tools, { recursive: true });
@@ -761,20 +765,23 @@ Deno.test({
   name: "endBubbles: a stop ends every bubble the records name, and its jobs, whoever left them",
   ignore: !hasBwrap,
   fn: () =>
-    withOrg(async ({ ground, org, dir }) => {
-      const left = await ground();
-      const shell = left.shell();
-      const run = runOn(shell);
-      const groups = [await run("sleep 300 & echo started")];
-      await shell.stand(org); // a second bubble, for the wider view
-      groups.push(await run("sleep 300 & echo started"));
-      const [mine, wide] = groups.map((said) => Number(said.match(/as group (\d+)/)![1]));
-      // the harness goes as a restart has it go, or as a kill leaves it
-      await left.close("leave");
-      assert(groupAlive(mine) && groupAlive(wide));
+    withOrg(async ({ ground, dir }) => {
+      // one harness's bubble, and beside it the next one's, for another view
+      const more = () => openBubble({ dir, agentId: "a1", mounts: ["/srv/none"] });
+      const groups: number[] = [];
+      for (
+        const open of [ground, () => installExecGround(dir, "a1", undefined, undefined, more)]
+      ) {
+        const left = await open();
+        const said = await runOn(left.shell())("sleep 300 & echo started");
+        groups.push(Number(said.match(/as group (\d+)/)![1]));
+        // the harness goes as a restart has it go, or as a kill leaves it
+        await left.close("leave");
+      }
+      assert(groups.every(groupAlive));
       assertEquals(await endBubbles(dir), 2);
       await new Promise((r) => setTimeout(r, 200));
-      assert(!groupAlive(mine) && !groupAlive(wide), "a job outlived the stop");
+      assert(!groups.some(groupAlive), "a job outlived the stop");
       assertEquals(
         [...Deno.readDirSync(`${dir}/log/bubbles/a1`)].filter((e) => e.name.endsWith(".json")),
         [],
@@ -814,31 +821,77 @@ Deno.test({
 });
 
 Deno.test({
-  name: "bubble: standing in the org's folder shows its code and its .env, never its state",
+  name:
+    "bubble: one for every place a session stands in, where the view declares it and by its real path",
   ignore: !hasBwrap,
-  fn: () =>
-    withBubble(async ({ run, org, dir, shell }) => {
-      await Deno.mkdir(`${dir}/agents/a2`, { recursive: true });
-      await Deno.writeTextFile(`${dir}/log/log.db`, "the substrate");
-      await shell.stand(org);
-      assertEquals(await run("pwd"), org);
-      assertEquals(
-        await run("cat config.yaml && echo '{ }' > config.yaml && cat config.yaml"),
-        "{}\n{ }",
-      );
-      assertEquals(await run("cat .env"), "ANTHROPIC_API_KEY=sk-secret");
-      assertEquals(await run("test -e data/log || echo absent"), "absent");
-      assertEquals(await run("test -e data/agents/a2 || echo absent"), "absent");
-      assertEquals(await run("ls data/agents"), "a1");
-      // the session's next bubble is the agent's own again
-      await shell.stand();
-      assertEquals(await run("pwd"), `${dir}/agents/a1`);
-    }),
+  fn: async () => {
+    const at = await Deno.realPath(await Deno.makeTempDir({ prefix: "mu-places-" }));
+    for (const d of ["tools", "repo/src", "linked", "apart"]) {
+      await Deno.mkdir(`${at}/${d}`, { recursive: true });
+    }
+    await Deno.writeTextFile(`${at}/apart/note.md`, "nobody declared it");
+    await Deno.symlink(`${at}/repo`, `${at}/to-repo`);
+    await Deno.symlink(`${at}/apart`, `${at}/repo/to-apart`);
+    await Deno.symlink(`${at}/linked`, `${at}/entry`);
+    try {
+      await withBubble(async ({ run, org, dir, shell }) => {
+        const home = `${dir}/agents/a1`;
+        for (const d of [`${home}/work`, `${dir}/shared/plans`, `${dir}/agents/a2`]) {
+          await Deno.mkdir(d, { recursive: true });
+        }
+        const stands = async (path: string) => {
+          await shell.stand(path);
+          assertEquals(shell.cwd(), await run("pwd"));
+          return shell.cwd();
+        };
+        // each declared place, the shell writing where the view lets it
+        for (const path of [`${home}/work`, `${dir}/shared/plans`, `${at}/repo/src`]) {
+          assertEquals(await stands(path), path);
+          assertEquals(await run("touch x && echo ok"), "ok");
+        }
+        for (const path of [`${dir}/system`, `${at}/tools`]) {
+          assertEquals(await stands(path), path);
+          assertEquals(await run("touch x 2>/dev/null || echo refused"), "refused");
+        }
+        // a link is what it leads to, and a mount that is one has the entry's path
+        assertEquals(await stands(`${at}/to-repo/src`), `${at}/repo/src`);
+        assertEquals(await stands(`${at}/linked`), `${at}/entry`);
+        // anywhere else the shell is at home, and the place as absent as ever
+        for (
+          const path of [
+            `${at}/apart`,
+            `${at}/repo/to-apart`,
+            at,
+            org,
+            dir,
+            `${dir}/log`,
+            `${dir}/agents/a2`,
+            "/",
+          ]
+        ) assertEquals(await stands(path), home, path);
+        const absent = [
+          `${at}/apart`,
+          `${org}/config.yaml`,
+          `${org}/.env`,
+          `${dir}/log`,
+          `${dir}/agents/a2`,
+        ];
+        for (const path of absent) {
+          assertEquals(await run(`test -e ${path} || echo absent`), "absent", path);
+        }
+        // and it was one bubble throughout
+        const records = [...Deno.readDirSync(`${dir}/log/bubbles/a1`)];
+        assertEquals(records.filter((e) => e.name.endsWith(".json")).length, 1);
+      }, { mounts: [`${at}/tools`, `${at}/repo:rw`, `${at}/entry`] });
+    } finally {
+      await Deno.remove(at, { recursive: true });
+    }
+  },
 });
 
 Deno.test({
   name:
-    "bubble: a place beyond the view is the principal's to give — a tail from inside naming one is refused, and the shell stays",
+    "bubble: a tail from inside naming a place beyond the agent's folders is refused, and one of its principal's shows the agent nothing more",
   ignore: !hasBwrap,
   sanitizeResources: false,
   sanitizeOps: false,
@@ -873,11 +926,12 @@ Deno.test({
         assertEquals(shell.cwd(), home);
         assertEquals(await run("pwd"), home);
         assertEquals(await run(`test -e ${repo} || echo absent`), "absent");
-        // the same place, named on the principal's door, is where the shell stands
+        // the same place, named on the principal's door, attaches and leaves the view as it is
         const conn = await Deno.connect({ transport: "unix", path: principalDoor(dir, "a1") });
         const w = wire(conn, { event: () => {}, delta: () => {} });
         assertEquals((await w.request({ op: "tail", cwd: repo })).ok, true);
-        assertEquals(await run("pwd && cat README.md"), `${repo}\nthe principal's repo`);
+        assertEquals(await run("pwd"), home);
+        assertEquals(await run(`test -e ${repo} || echo absent`), "absent");
         conn.close();
         await w.hangup;
       } finally {
@@ -904,7 +958,7 @@ Deno.test({
 
 Deno.test({
   name:
-    "bubble: what a mount and a stand hold is shown whole, keys included, and one replaced there ends nothing",
+    "bubble: what a mount holds is shown whole, keys included, and one replaced there ends nothing",
   ignore: !hasBwrap,
   fn: () =>
     withLogin(async (home) => {
@@ -915,23 +969,12 @@ Deno.test({
         await Deno.rename(`${path}.new`, path);
       };
       await Deno.writeTextFile(key, "a key");
-      await withBubble(async ({ run, org, shell }) => {
+      await withBubble(async ({ run }) => {
         assertEquals(await run(`cat ${key} ~/.config/fakecli/vault.key`), "a keya key");
-        await shell.stand(org);
-        const job = Number((await run("sleep 300 & cat .env")).match(/as group (\d+)/)![1]);
+        const job = Number((await run("sleep 300 & echo up")).match(/as group (\d+)/)![1]);
         await save(key, "a new key");
-        await save(`${org}/.env`, "ANTHROPIC_API_KEY=sk-rotated");
-        assertEquals(
-          await run(`cat ${key} && echo && cat .env`),
-          "a new key\nANTHROPIC_API_KEY=sk-rotated",
-        );
+        assertEquals(await run(`cat ${key}`), "a new key");
         assert(groupAlive(job), "the bubble ended under its job");
-        // one that is not there is not made, by the stand or by its bubble
-        await Deno.remove(`${org}/.env`);
-        await shell.stand();
-        await shell.stand(org);
-        assertEquals(await run("test -e .env || echo absent"), "absent");
-        assertEquals(await Deno.stat(`${org}/.env`).catch(() => null), null);
       }, { mounts: ["~/.config/fakecli"] });
     }),
 });
@@ -955,12 +998,12 @@ Deno.test({
 });
 
 Deno.test({
-  name: "bubble: a stand the bubble cannot hold is refused at the stand",
+  name: "bubble: a declared place that is not there is refused at the stand",
   ignore: !hasBwrap,
   fn: () =>
-    withBubble(async ({ run, shell }) => {
-      await assertRejects(() => shell.stand("/nowhere/at/all"), Error, "cannot stand there");
-      await assertRejects(() => shell.stand("/"), Error, "root of the filesystem");
+    withBubble(async ({ run, shell, dir }) => {
+      const gone = `${dir}/shared/gone`;
+      await assertRejects(() => shell.stand(gone), Error, "cannot stand there");
       // the shell never moved
       assertEquals(await run("pwd"), String(await run("echo $HOME")));
     }),
