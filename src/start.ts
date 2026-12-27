@@ -15,7 +15,9 @@
  * by the exit code `entry` chose (`REFUSAL` — a sentence was printed, and a port already
  * held or a key the file got wrong will be held and wrong again a second later), so the
  * org runs on with whatever is left instead of reprinting one complaint every minute
- * forever. When nothing is left, `liquen start` refuses too, naming who gave up.
+ * forever. When nothing is left, `liquen start` refuses too, naming who gave up. What it can
+ * tell before raising anyone it refuses itself: a connection with no module, and an org whose
+ * folder its bubbles would show (`outsideOrg`, exec/bubble.ts).
  *
  * The file is applied at boot, before main is raised: the supervisor is the one who
  * raises it. From then on the store is the run's word. A poke on the run's socket,
@@ -87,7 +89,7 @@ import { runDir } from "./run.ts";
 import { manifestPath } from "./root.ts";
 import { dropRecords, moduleArgs } from "./versions.ts";
 import { running } from "./package.ts";
-import { endBubbles } from "./exec/bubble.ts";
+import { endBubbles, outsideOrg } from "./exec/bubble.ts";
 
 export const USAGE = `usage: liquen start [-D | --detach] [--dir <org>]
 
@@ -380,7 +382,12 @@ export async function run(): Promise<void> {
     if (!background) sayConsole(run = openRunLog(dir, true), SUPERVISOR);
     // the file applied to the store before main is raised (§9), and the run made from what
     // the store then holds. A detached start leaves both to the child it spawns
-    await readFile(root);
+    const { deployment } = await readFile(root);
+    // refused here, before anything is raised: main refuses on it too, when it opens a
+    // bubble, and the run would go on with an edge and no mind behind it
+    if (deployment.sandbox === "bwrap") {
+      await outsideOrg({ dir, root, mounts: deployment.mounts });
+    }
     if (run) { for (const line of conflictLines(await applied(root))) run.say(SUPERVISOR, line); }
     const cfg = await readConfig(root);
     const procs = roster(root, cfg);

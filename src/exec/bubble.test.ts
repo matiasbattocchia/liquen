@@ -7,6 +7,7 @@ import {
   findPasta,
   mountOf,
   openBubble,
+  outsideOrg,
   pathNotice,
   shownFolder,
 } from "./bubble.ts";
@@ -379,6 +380,43 @@ Deno.test({
       await Deno.remove(repo, { recursive: true });
     }
   },
+});
+
+Deno.test("outsideOrg: nothing a bubble shows holds the org's folder or lies in it, whatever shows it", async () => {
+  const refused = (org: string, how: string) =>
+    assertRejects(() => outsideOrg({ dir: `${org}/data` }), Error, `${how} the org's folder`);
+  // the system's folders, there or not yet
+  for (const folder of ["/usr/local", "/etc", "/opt"]) await refused(`${folder}/acme`, "holds");
+  // what the tools run on: an org inside it, and one with it inside
+  const cache = await denoDir();
+  const src = new URL("../", import.meta.url).pathname;
+  await refused(`${cache}/acme`, "holds");
+  await refused(`${src}acme`, "holds");
+  if (!SYSTEM_DENO) await refused(RUNTIME, "lies in");
+  await refused(cache.replace(/\/[^/]+$/, ""), "lies in");
+  // by where a link leads: the org's own path is one
+  const tmp = await Deno.realPath(await Deno.makeTempDir());
+  try {
+    await Deno.symlink("/usr", `${tmp}/acme`);
+    await refused(`${tmp}/acme`, "holds");
+    // an org beside them all is told nothing
+    const root = `${tmp}/org`;
+    await Deno.mkdir(`${root}/data`, { recursive: true });
+    await outsideOrg({ dir: `${root}/data`, mounts: [`${tmp}/tools`] });
+    // its data on another disk: neither folder may be shown, and what is beside that one may
+    await Deno.mkdir(`${tmp}/disk/linked`, { recursive: true });
+    await Deno.mkdir(`${tmp}/moved`);
+    await Deno.symlink(`${tmp}/disk/linked`, `${tmp}/moved/data`);
+    for (const dir of [`${tmp}/moved/data`, `${tmp}/disk/linked`]) {
+      const shows = (...mounts: string[]) => outsideOrg({ dir, root: `${tmp}/moved`, mounts });
+      await assertRejects(() => shows(`${tmp}/moved`), Error, "holds the org's folder");
+      await assertRejects(() => shows(`${tmp}/disk/linked`), Error, "holds the org's folder");
+      await assertRejects(() => shows(`${tmp}/disk/linked/x`), Error, "lies in the org's folder");
+      await shows(`${tmp}/disk/tools`);
+    }
+  } finally {
+    await Deno.remove(tmp, { recursive: true });
+  }
 });
 
 Deno.test("mountOf: a path, read-only unless it ends in :rw", () => {
@@ -994,6 +1032,20 @@ Deno.test({
     assertEquals(await shownFolder(`${dir}/log/vault.key`, opts), null);
     assertEquals(await shownFolder(`${pkg}/vault.key`, opts), null);
     assertEquals(await shownFolder("/srv/keys/vault.key", opts), null);
+    // by where the links of both lead
+    const tmp = await Deno.realPath(await Deno.makeTempDir());
+    try {
+      for (const d of ["tools", "keys"]) await Deno.mkdir(`${tmp}/${d}`);
+      await Deno.writeTextFile(`${tmp}/tools/vault.key`, "a key");
+      await Deno.writeTextFile(`${tmp}/keys/vault.key`, "a key");
+      await Deno.symlink(`${tmp}/tools`, `${tmp}/named`);
+      await Deno.symlink(`${tmp}/keys/vault.key`, `${tmp}/tools/link.key`);
+      const mounts = [`${tmp}/named`];
+      assertEquals(await shownFolder(`${tmp}/tools/vault.key`, { dir, mounts }), mounts[0]);
+      assertEquals(await shownFolder(`${tmp}/tools/link.key`, { dir, mounts }), null);
+    } finally {
+      await Deno.remove(tmp, { recursive: true });
+    }
   },
 });
 

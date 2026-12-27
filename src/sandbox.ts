@@ -111,6 +111,8 @@ export interface LocalSandboxOptions {
   tell?: (u: SessionUpdate) => void;
   /** Each agent's shells run in its bubble (exec/bubble.ts): `deployment.sandbox: "bwrap"`. */
   bubble?: boolean;
+  /** The org's folder, which no bubble shows whole; the data root's parent unless given. */
+  root?: string;
   /** The `deployment.mounts` knob: more of the machine a bubble shows. */
   mounts?: string[];
   /** The `deployment.network` knob: each bubble on a network of its own, which reaches this
@@ -141,6 +143,7 @@ export async function openLocalSandbox(
     exports = () => [],
     tell,
     bubble,
+    root,
     mounts = [],
     network = "own",
     signingKey,
@@ -177,7 +180,7 @@ export async function openLocalSandbox(
       );
     };
     const bubbled = bubble
-      ? () => openBubble({ dir, agentId, mounts, network, proxyPort: proxy.port, pasta })
+      ? () => openBubble({ dir, root, agentId, mounts, network, proxyPort: proxy.port, pasta })
       : undefined;
     grounds.set(agentId, await installExecGround(dir, agentId, userEnv, bashWaitMs, bubbled));
   };

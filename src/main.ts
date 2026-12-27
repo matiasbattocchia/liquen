@@ -420,6 +420,7 @@ export async function start(
     : await openLocalSandbox(dir, {
       store,
       bubble,
+      root,
       mounts: catalog()?.deployment.mounts,
       network: catalog()?.deployment.network,
       // read at each call, so a change of `export` reaches the next command
@@ -461,7 +462,9 @@ export async function start(
   const shared = bubble ? degradedNetwork(catalog()?.deployment.network) : null;
   if (shared) console.error(`[exec] DEGRADED: ${shared}`);
   // the programs the agents have of this machine's, and what to name for the rest
-  const onPath = bubble ? await pathNotice({ dir, mounts: catalog()?.deployment.mounts }) : [];
+  const onPath = bubble
+    ? await pathNotice({ dir, root, mounts: catalog()?.deployment.mounts })
+    : [];
   for (const said of onPath) console.error(`[exec] ${said}`);
   // a bubble shows a folder whole, so the vault's key belongs where none looks
   const vaultKey = bubble && deployment.vaultKey && !isKmsKey(deployment.vaultKey)

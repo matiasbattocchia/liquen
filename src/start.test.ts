@@ -1,4 +1,4 @@
-import { assert, assertEquals, assertThrows } from "@std/assert";
+import { assert, assertEquals, assertStringIncludes, assertThrows } from "@std/assert";
 import {
   backoffMs,
   comesBack,
@@ -163,6 +163,41 @@ Deno.test("off the registry, every process of liquen's own starts on the release
     }
   } finally {
     await Deno.remove(tmp, { recursive: true });
+  }
+});
+
+Deno.test("start: an org whose folder a bubble would show is refused before anything is raised, attached or not", async () => {
+  const org = await Deno.realPath(await Deno.makeTempDir());
+  try {
+    const link = `${org}-link`;
+    await Deno.symlink(org, link);
+    await Deno.writeTextFile(
+      `${org}/config.yaml`,
+      `deployment:\n  sandbox: bwrap\n  mounts: ["${link}"]\n`,
+    );
+    const at = (path: string) => new URL(path, import.meta.url).pathname;
+    try {
+      for (const flags of [[], ["-D"]]) {
+        const o = await new Deno.Command(Deno.execPath(), {
+          args: ["run", "-A", `--config=${at("../deno.json")}`, at("./start.ts"), "--dir", org]
+            .concat(flags),
+          stdin: "null",
+          stdout: "piped",
+          stderr: "piped",
+          signal: AbortSignal.timeout(60_000),
+        }).output();
+        const said = new TextDecoder().decode(o.stderr);
+        assertEquals(o.code, REFUSAL, said);
+        assertStringIncludes(said, `a bubble shows ${link}, which holds the org's folder, ${org}`);
+        // no process of the run was there: each writes its pid as it starts
+        const run = await Array.fromAsync(Deno.readDir(`${org}/data/run`), (e) => e.name);
+        assertEquals(run.filter((name) => name.endsWith(".pid")), []);
+      }
+    } finally {
+      await Deno.remove(link);
+    }
+  } finally {
+    await Deno.remove(org, { recursive: true });
   }
 });
 

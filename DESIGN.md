@@ -3931,15 +3931,21 @@ the boot says so on Linux, once per run.
   No bubble or container mounts the store: `aread storage://…` reads a kept object
   through the agent's door, and `--to` lands it for a program that needs the bytes (ffmpeg,
   a transcriber).
+- **Nothing else a bubble shows holds the org's folder or lies in it** (`outsideOrg`), as
+  written or by where its links lead: not the system, not what the shims run on, not a mount.
+  The vault is in that folder, or in `data/` where that is a link to another disk, and the
+  check is one, over all three and against both. `liquen start` makes it before it raises
+  anything, so an org under `/opt`, or one that names its own folder in `deployment.mounts`,
+  is told so and does not run; every opening of a bubble makes it again, for a main an
+  interface raised and for a link that moved. It goes by path: a second name the same folder
+  has, as a bind mount gives it, passes, and what is mounted under that name is shown.
 - **One view and one bubble per agent**, whoever is attached: the folder an interface
   attached from adds nothing to it. The session's shell stands in that folder where the
   view holds it, as the agent's own, `shared/`, `system/` or one of the org's mounts,
   compared by real path, and in the agent's own otherwise.
 - **The org shows more by naming it** (`deployment.mounts`): each entry a path of this
-  machine, read-only unless it ends in `:rw`, never one that holds the org's folder or lies
-  in it, as written or by where its links lead, which is what keeps the vault out of every
-  view: main does not start on one. What an entry names is shown whole, a `.env` or a key in
-  it too: a file that is there for the person and not for the agent surprises both, so a
+  machine, read-only unless it ends in `:rw`. What it names is shown whole, a `.env` or a key
+  in it too: a file that is there for the person and not for the agent surprises both, so a
   secret is kept from the agents by its folder, one no view shows. The boot names a vault
   key (`deployment.vaultKey`) that lies in a folder every bubble shows, where every agent
   can read it, so it can be moved. A PATH folder outside the system's is in view when an entry is it or holds it, and

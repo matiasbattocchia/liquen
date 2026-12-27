@@ -428,7 +428,8 @@ const DEPLOYMENT: Entry[] = [
       "machine, each agent in a bubble of its own (bubblewrap, the recommended way on " +
       "Linux) that sees its own folder, the shared floor, the system and what " +
       "deployment.mounts names, on the network " +
-      "deployment.network names; the URL of a Cloudflare sandbox gateway " +
+      "deployment.network names: the org's folder then lies outside the system's (/usr, " +
+      "/etc, /opt), or the org does not start; the URL of a Cloudflare sandbox gateway " +
       "(sandbox/cloudflare in the package) ⇒ one sandbox per agent there, its bearer token " +
       "read from SANDBOX_API_KEY; needs docs: database, since the sandbox cannot reach files " +
       "on this machine",

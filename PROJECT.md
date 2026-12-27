@@ -8803,6 +8803,27 @@ Tests: a stand in each declared place, a link into a mount and one out of it, a 
 `data/` that is not the agent's, and the org's folder; a read-only mount stays so; one bubble for
 all of them; a mount that is a link to the org's folder is refused.
 
+### Nothing a bubble shows holds the org's folder (2026-12-27) — LANDED
+
+The check on `deployment.mounts` covered what the org declares, and a bubble shows more: `/usr`,
+`/etc`, `/opt`, the deno that runs liquen and its module cache, a checkout's code. An org kept
+under one of them, `/opt/acme` say, was in every bubble whole, the vault with it. One check over
+everything a bubble shows, by real path, takes the place of the one on mounts (`outsideOrg`). It
+looks at the org's folder and at `data/` where that is a link to another disk: the folder was read
+off `data/`'s real path, so with a link there a mount of the org's own folder passed. The boot's
+word on a vault key every bubble shows goes by real path too.
+
+`liquen start` makes it before it raises anything. Main alone refused before, and with an edge
+that could listen the run went on without a mind. A bubble makes it again at every opening.
+
+**What stops starting:** an org with `sandbox: bwrap` whose folder is under `/usr`, `/etc` or
+`/opt`, or whose folder holds the deno that runs it or its module cache, as one whose user has the
+org's folder for a home does. The first moves; the second moves too, or keeps deno and its cache
+(`DENO_DIR`) elsewhere. With no sandbox nothing changed.
+
+The check goes by path, so it does not see a second name of the org's folder: a bind mount of it
+elsewhere, named in `deployment.mounts`, is shown.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

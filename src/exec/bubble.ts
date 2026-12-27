@@ -24,10 +24,13 @@
  * entry says `:rw`: a tool installed in the user's home, a repository a coding agent works
  * in. What it names is shown whole, a `.env` or a key in it too, so what to keep from the
  * agents belongs in a folder no view shows; the boot names a vault key that lies in one every
- * bubble shows. The org's own folder is shown by its classification alone, so no entry may
- * hold it or lie in it. The PATH its shells are issued names what the view shows and nothing
- * else (`path`), and the boot says which PATH folders a bubble shows and which it leaves out,
- * each as the entry that shows it (`pathNotice`).
+ * bubble shows. The PATH its shells are issued names what the view shows and nothing else
+ * (`path`), and the boot says which PATH folders a bubble shows and which it leaves out, each
+ * as the entry that shows it (`pathNotice`).
+ *
+ * The org's own folder is shown by its classification alone, so nothing else a bubble shows,
+ * the system and the tools as much as the mounts, may hold it or lie in it: an org where one
+ * does neither starts nor opens a bubble (`outsideOrg`).
  *
  * That is one view and one bubble per agent, whoever is attached to it: the folder an
  * interface attached from adds nothing to it. A session stands in that folder where the view
@@ -82,13 +85,20 @@ export interface Bubble {
   close(jobs: "end" | "leave"): Promise<void>;
 }
 
-export interface BubbleOptions {
+/** An org, and what its bubbles show of the machine at its word. */
+export interface OrgShown {
   /** The org's data root. */
   dir: string;
-  agentId: string;
+  /** The org's folder, where its config.yaml is: the data root's parent unless given, as where
+   *  `data/` is a link to another disk. */
+  root?: string;
   /** The `deployment.mounts` knob: more of the machine the bubble shows, each read-only unless
    *  it ends in `:rw`. */
   mounts?: string[];
+}
+
+export interface BubbleOptions extends OrgShown {
+  agentId: string;
   /** The `deployment.network` knob: a network of the bubble's own, or this machine's. */
   network?: "own" | "host";
   /** The egress proxy's port: the one port of this machine a network of its own reaches. */
@@ -194,12 +204,11 @@ const real = (path: string): string => {
   }
 };
 
-/** How a mount touches the org's folder, as written or by where its links lead, or null. None
- *  may: the vault is there. */
-function touches(path: string, root: string): "holds" | "lies in" | null {
-  for (const [p, r] of [[path, root], [real(path), real(root)]]) {
-    if (under(r, p)) return "holds";
-    if (under(p, r)) return "lies in";
+/** How a path touches a folder, as written or by where its links lead, or null. */
+function touches(path: string, folder: string): "holds" | "lies in" | null {
+  for (const [p, f] of [[path, folder], [real(path), real(folder)]]) {
+    if (under(f, p)) return "holds";
+    if (under(p, f)) return "lies in";
   }
   return null;
 }
@@ -223,9 +232,8 @@ function namesIn(dir: string): string[] {
  *  there or holds nothing is in neither, nor is one of the org's own, which no mount may
  *  name; one that holds the deno every bubble shows and nothing else is not left out. */
 export async function pathNotice(
-  { dir, mounts = [] }: { dir: string; mounts?: string[] },
+  { dir, root = posix.dirname(dir), mounts = [] }: OrgShown,
 ): Promise<string[]> {
-  const root = posix.dirname(dir);
   const runtime = Deno.execPath();
   const always = [...SYSTEM, ...toolPaths(await denoDir())];
   const named = mounts.map((m) => mountOf(m).path);
@@ -311,10 +319,41 @@ function toolPaths(cache: string): string[] {
     .filter((p) => !SYSTEM.some((r) => under(p, r)));
 }
 
-const toolBinds = (cache: string) => toolPaths(cache).flatMap((d) => ["--ro-bind-try", d, d]);
+/** A path shown where it is, as bubblewrap's bind. */
+const bindOf = ({ path, mode }: { path: string; mode: "rw" | "ro" }) => [
+  mode === "rw" ? "--bind-try" : "--ro-bind-try",
+  path,
+  path,
+];
 
 /** The paths a view's binds show. */
 const shownBy = (view: string[]) => view.flatMap((a, i) => BINDS.has(a) ? [view[i + 2]] : []);
+
+/** What a bubble shows besides the org's own parts, as bubblewrap's binds: the system, what the
+ *  tools run on, and the org's mounts over both. Refused while any of it holds the org's folder
+ *  or lies in it, or does so to the data root where that is a link to elsewhere, since the vault
+ *  is there: at `liquen start`, before a process is raised, and at every opening of a bubble,
+ *  for a link may have moved since. By path, so another name of the same folder (a bind mount
+ *  of it) is not seen. */
+export async function outsideOrg(
+  { dir, root = posix.dirname(dir), mounts = [] }: OrgShown,
+): Promise<string[]> {
+  const tools = toolPaths(await denoDir()).map((path) => ({ path, mode: "ro" as const }));
+  const binds = [...systemBinds(), ...[...tools, ...mounts.map(mountOf)].flatMap(bindOf)];
+  for (const path of shownBy(binds)) {
+    for (const folder of [root, dir]) {
+      const how = touches(path, folder);
+      if (how) {
+        throw new Error(
+          `a bubble shows ${path}, which ${how} the org's folder, ${folder}, and may show the ` +
+            "org by the data classification alone: move one of the two, or take the path out of " +
+            "deployment.mounts",
+        );
+      }
+    }
+  }
+  return binds;
+}
 
 /** The pasta program on PATH, or null. */
 export const findPasta = (): string | null => onPath("pasta");
@@ -461,10 +500,10 @@ function resolverFile(network: "own" | "host"): string {
 
 /** The folder of `path` a bubble shows by the classification, or null: the system
  *  underneath, what the tools run on, the org's mounts, any agent's folder, the shared floor
- *  and the system docs. */
+ *  and the system docs. Compared by where the links of both lead. */
 export async function shownFolder(
   path: string,
-  { dir, mounts = [] }: { dir: string; mounts?: string[] },
+  { dir, mounts = [] }: OrgShown,
 ): Promise<string | null> {
   const folders = [
     ...shownBy(systemBinds()),
@@ -474,7 +513,8 @@ export async function shownFolder(
     `${dir}/shared`,
     `${dir}/system`,
   ];
-  return folders.find((f) => f.startsWith("/") && under(path, f)) ?? null;
+  const at = real(path);
+  return folders.find((f) => under(at, real(f))) ?? null;
 }
 
 async function sha256(text: string): Promise<string> {
@@ -631,19 +671,19 @@ export async function endBubbles(dir: string): Promise<number> {
 }
 
 export async function openBubble(
-  { dir, agentId, mounts = [], network = "own", proxyPort, pasta = findPasta() }: BubbleOptions,
+  { dir, root, agentId, mounts = [], network = "own", proxyPort, pasta = findPasta() }:
+    BubbleOptions,
 ): Promise<Bubble> {
-  const root = dir.replace(/\/[^/]+$/, "");
   const home = `${dir}/agents/${agentId}`;
   const records = `${dir}/log/bubbles/${agentId}`;
   const named = mounts.map(mountOf);
-  // what the view declares over the system and the tools, in the order it is laid
-  const declared: { path: string; mode: "rw" | "ro" }[] = [
-    ...named,
+  /** The org's own parts the agent sees, laid over everything else. */
+  const parts: { path: string; mode: "rw" | "ro" }[] = [
     { path: home, mode: "rw" },
     { path: `${dir}/shared`, mode: "rw" },
     { path: `${dir}/system`, mode: "ro" },
   ];
+  const declared = [...named, ...parts];
   const cache = await denoDir();
   await Deno.mkdir(records, { recursive: true });
   // a network of its own where pasta can give it one, else this machine's
@@ -695,21 +735,9 @@ export async function openBubble(
   };
 
   /** The view the bubble opens with, as bubblewrap's binds, and what they need made in the
-   *  agent's folder. Refused, at every opening, while a mount leads to the org's folder. */
-  const viewFor = (net: "own" | "host") => {
-    for (const { path } of named) {
-      const how = touches(path, root);
-      if (how) {
-        throw new Error(
-          `deployment.mounts: ${path} ${how} the org's folder, which a bubble shows by the ` +
-            "data classification alone",
-        );
-      }
-    }
-    const view = [...systemBinds(), ...toolBinds(cache)];
-    for (const { path, mode } of declared) {
-      view.push(mode === "rw" ? "--bind-try" : "--ro-bind-try", path, path);
-    }
+   *  agent's folder. */
+  const viewFor = async (net: "own" | "host") => {
+    const view = [...await outsideOrg({ dir, root, mounts }), ...parts.flatMap(bindOf)];
     const { binds, making } = atHome();
     view.push(...binds);
     // the resolver file: a network of its own asks pasta's address, laid over this machine's
@@ -782,7 +810,7 @@ export async function openBubble(
     }
     const opened = (async () => {
       const open = async (net: "own" | "host"): Promise<Holder> => {
-        const { view, making } = viewFor(net);
+        const { view, making } = await viewFor(net);
         const hash = await viewHash(view, net);
         const left = stale.findIndex((h) => h.view === hash);
         if (left >= 0) return await fences({ ...stale.splice(left, 1)[0], network: net });
