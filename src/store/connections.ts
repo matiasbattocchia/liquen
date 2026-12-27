@@ -74,6 +74,29 @@ export function mirrorsOf(row: ConnectionRow): Mirrors {
  *  whichever side wrote it: its ingest, the mirror, an agent. */
 export const SELF_ONLY = "self_only";
 
+/** The key of `extra` that keeps the mind off an account (§4): true, and the account has no
+ *  mind surface (the `aliases` view leaves it out), so nothing of the mind is written on it
+ *  and nothing written there steers. Its conversations are the agent's as on any other, the
+ *  chat with itself among them. */
+export const UNMIRRORED = "unmirrored";
+
+/** How an owned account may be connected (§4, connect/mode.ts). */
+export const MODES = ["full", "self", "others"] as const;
+export type Mode = typeof MODES[number];
+
+/** The mode a connection's row says; a row that says none is `full`. */
+export function modeOf(row: Pick<ConnectionRow, "extra"> | null | undefined): Mode {
+  return selfOnly(row) ? "self" : row?.extra?.[UNMIRRORED] === true ? "others" : "full";
+}
+
+/** What a row's `extra` says of a mode: each mark set, or taken off. */
+export function modeMarks(mode: Mode): Record<string, true | null> {
+  return {
+    [SELF_ONLY]: mode === "self" ? true : null,
+    [UNMIRRORED]: mode === "others" ? true : null,
+  };
+}
+
 /** The conversation a door writes the grant note in. */
 export const GRANT_NOTES = "connect";
 

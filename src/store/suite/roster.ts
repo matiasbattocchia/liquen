@@ -122,6 +122,45 @@ export function rosterSuite(s: Substrate): void {
     });
   });
 
+  Deno.test("an unmirrored account is its agent's voice and no surface of its mind, whoever writes there", async () => {
+    const own = roster.map((a) =>
+      a.agentId === "ventas" ? { ...a, principals: ["ventas", "matias", "sol"] } : a
+    );
+    const rows: ConnectionRow[] = [
+      { service: "whatsapp", address: "549117770000", agentId: "ventas" },
+      {
+        service: "telegram",
+        address: "700",
+        agentId: "ventas",
+        extra: { mirrors: { self: "700", dms: { matias: "901" } } },
+      },
+    ];
+    const surfaces = async (log: Log) =>
+      (await log.aliases()).map((a) => `${a.service} ${a.conversation}`).sort();
+    await withRoster(own, rows, async (log) => {
+      const whole = await surfaces(log);
+      assertEquals(whole, [
+        "telegram 700",
+        "telegram 901",
+        "whatsapp 549115550001",
+        "whatsapp 549115550002",
+        "whatsapp 549117770000",
+      ]);
+      await log.upsertConnections(rows.map((r) => ({ ...r, extra: { unmirrored: true } })));
+      const now = await log.connections();
+      const ventas = own.find((a) => a.agentId === "ventas")!;
+      assertEquals(speaksThrough(ventas, now).map((c) => c.address).sort(), [
+        "549117770000",
+        "700",
+      ]);
+      assertEquals(await surfaces(log), []);
+      assertEquals(await log.principalsOf("ventas"), ["ventas", "matias", "sol"]);
+      // what was bound on it stands, for the way back
+      await log.upsertConnections(rows.map((r) => ({ ...r, extra: { unmirrored: null } })));
+      assertEquals(await surfaces(log), whole);
+    });
+  });
+
   Deno.test("slack: a member's DM with the shared bot, recorded on the workspace stub, is their own agent's surface, when it runs and counts them", async () => {
     const agents: AgentPut[] = [
       { agentId: "matias", mind: "mind@matias", principals: ["matias"] },

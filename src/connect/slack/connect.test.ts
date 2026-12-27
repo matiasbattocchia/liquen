@@ -26,16 +26,18 @@ import {
   withScopes,
 } from "./connect.ts";
 import { DEFAULT_BOT_SCOPES, DEFAULT_USER_SCOPES } from "./config.ts";
-import type { ConnectionRow, MembershipRow } from "../../store/connections.ts";
+import { type ConnectionRow, type MembershipRow, modeOf } from "../../store/connections.ts";
 import type { CredentialRow } from "../../store/credentials.ts";
 import type { Appender } from "../../store/log.ts";
-import type { Draft, Event } from "../../types.ts";
+import type { Draft, Event, MessageEvent } from "../../types.ts";
 import { newId } from "../../store/id.ts";
 import { appOf } from "../signin.ts";
 
 const LINKED_AT = "2026-10-20T00:00:00.000Z";
 /** What a door writes on the row it links: up, no reason left standing. */
 const UP = { state: "connected", connected_at: LINKED_AT, error: null };
+/** And on a member's: neither mark of a mode (connect/mode.ts). */
+const FULL = { self_only: null, unmirrored: null };
 
 function harness() {
   const connections: ConnectionRow[] = [];
@@ -58,6 +60,8 @@ function harness() {
         },
       },
       store: {
+        connection: (_service: string, address: string) =>
+          Promise.resolve(connections.findLast((c) => c.address === address) ?? null),
         upsertConnections: (rows: ConnectionRow[]) => {
           connections.push(...rows);
           return Promise.resolve();
@@ -95,7 +99,7 @@ Deno.test("connect: a verified paste registers the workspace + the owned grant +
       credentialKey: "slack:T1:matias",
       // linked, so up; and the mind-alias binding (§4): the self-DM, resolved with the
       // grant in hand
-      extra: { ...UP, mirrors: { self: "D0SELF" } },
+      extra: { ...UP, ...FULL, mirrors: { self: "D0SELF" } },
     },
   ]);
   assertEquals(h.credentials, [
@@ -120,9 +124,28 @@ Deno.test("connect: an unresolvable self-DM still grants — just without the al
     address: "T1:U7",
     agentId: "matias",
     credentialKey: "slack:T1:matias",
-    extra: UP,
+    extra: { ...UP, ...FULL },
   });
   assertEquals(h.published.length, 1); // the note still crosses (and says the alias is unbound)
+});
+
+Deno.test("connect: --others marks the grant and says so, and a paste after it that names no mode keeps it", async () => {
+  const h = harness();
+  const deps = {
+    ...h.deps,
+    authTest: () => Promise.resolve({ ok: true, team_id: "T1", user_id: "U7" }),
+  };
+  await connectSlackUser("xoxp-secret", { ...deps, mode: "others" });
+  await connectSlackUser("xoxp-secret", deps);
+  await connectSlackUser("xoxp-secret", { ...deps, mode: "full" });
+  assertEquals(h.connections.filter((c) => c.agentId).map((c) => modeOf(c)), [
+    "others",
+    "others",
+    "full",
+  ]);
+  const notes = h.published.map((e) => (e as MessageEvent).parts[0]);
+  assertStringIncludes(JSON.stringify(notes[0]), "(slack user U7), the mind not mirrored on it");
+  assertStringIncludes(JSON.stringify(notes[2]), "mind-alias bound to self-DM D0SELF");
 });
 
 Deno.test("connect: a BOT token paste is refused by shape — auth.test would vouch for it", async () => {

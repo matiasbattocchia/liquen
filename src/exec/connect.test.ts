@@ -1,7 +1,7 @@
 import { assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
 import { answerOf, askOf, connectTool } from "./connect.ts";
 import type { AgentRow } from "../store/agents.ts";
-import type { ConnectionRow } from "../store/connections.ts";
+import type { ConnectionRow, Mode } from "../store/connections.ts";
 import type { SignInAsk } from "../connect/signin.ts";
 
 const AGENTS = [
@@ -15,7 +15,7 @@ const CONNECTIONS: ConnectionRow[] = [
   { service: "google", address: "ana@example.com", agentId: "ana" },
   { service: "google", address: "team@example.com", credentialKey: "google:team@example.com" },
   { service: "whatsapp", address: "5492610000009", agentId: "matias" },
-  { service: "telegram", address: "700100", agentId: "matias", extra: { self_only: true } },
+  { service: "telegram", address: "700100", agentId: "matias" },
 ];
 
 const log = {
@@ -87,38 +87,29 @@ Deno.test("askOf: a reconnect is a connection the caller may sign in, keeping it
   );
 });
 
-Deno.test("askOf: self asks for an account kept to its chat with itself; a reconnect keeps how it was kept unless told", async () => {
-  assertEquals(await ask({ service: "telegram", self: true }), {
-    service: "telegram",
-    agent: "matias",
-    self: true,
-  });
-  assertEquals(await ask({ service: "telegram", self: false }), {
-    service: "telegram",
-    agent: "matias",
-  });
+Deno.test("askOf: the mode goes with the ask, for a new account and a reconnect alike, and one left out is left to the row", async () => {
+  for (const mode of ["full", "self", "others"]) {
+    assertEquals(await ask({ service: "telegram", mode }), {
+      service: "telegram",
+      agent: "matias",
+      mode: mode as Mode,
+    });
+    assertEquals(await ask({ service: "telegram", account: "700100", mode }), {
+      service: "telegram",
+      agent: "matias",
+      account: "700100",
+      mode: mode as Mode,
+    });
+  }
   assertEquals(await ask({ service: "telegram", account: "700100" }), {
     service: "telegram",
     agent: "matias",
     account: "700100",
-    self: true,
-  });
-  assertEquals(await ask({ service: "telegram", account: "700100", self: false }), {
-    service: "telegram",
-    agent: "matias",
-    account: "700100",
-  });
-  assertEquals(await ask({ service: "whatsapp", account: "5492610000009", self: true }), {
-    service: "whatsapp",
-    agent: "matias",
-    account: "5492610000009",
-    pair: "5492610000009",
-    self: true,
   });
   await assertRejects(
-    () => ask({ service: "token", self: true, token: { name: "crm", env: "CRM", hosts: "x.io" } }),
+    () => ask({ service: "telegram", mode: "half" }),
     Error,
-    "it has no chat with itself",
+    "`mode` is one of full, self, others",
   );
 });
 

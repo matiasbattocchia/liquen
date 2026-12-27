@@ -43,7 +43,7 @@ import MANIFEST from "../../seed/slack-manifest.json" with { type: "json" };
 import { helpFlag } from "../help.ts";
 import type { AuthTestResponse } from "@slack/web-api";
 import type { Appender } from "../../store/log.ts";
-import type { Connections } from "../../store/connections.ts";
+import { type Connections, type Mode, modeMarks } from "../../store/connections.ts";
 import type { CredentialRow, Credentials } from "../../store/credentials.ts";
 import type { Draft, MessageEvent } from "../../types.ts";
 import { findRoot, orgFlag } from "../../config.ts";
@@ -53,6 +53,7 @@ import { declared, printNext, requireEdge } from "../declare.ts";
 import { type DoorAddress, doorAddress, openBrowser, signInHere, terminalUser } from "../door.ts";
 import { missingScopes, SPEC } from "./config.ts";
 import { linked } from "../health.ts";
+import { modeFlag, modeFor, modeRefused, modeWords } from "../mode.ts";
 import { entry } from "../../entry.ts";
 
 /** auth.test's answer, plus what the token may DO: the granted scopes ride the response
@@ -64,9 +65,11 @@ export type AuthTest = AuthTestResponse & { scopes?: string[] };
 export interface SlackGrantDeps {
   /** The registry name the grant belongs to (v0: principal name = agent name). */
   principal: string;
+  /** How their account is connected; absent, as it was (`connect/mode.ts`). */
+  mode?: Mode;
   creds: Pick<Credentials, "put">;
   /** The machinery's write side (§4). */
-  store: Pick<Connections, "upsertConnections" | "upsertMemberships">;
+  store: Pick<Connections, "connection" | "upsertConnections" | "upsertMemberships">;
   /** → the EventLog: the grant notification crosses the frontier as an event (§4). */
   publish: Appender["publish"];
   /** conversations.open on the granting user's own id → the self-DM channel (the
@@ -109,6 +112,7 @@ export async function landSlackUser(grant: SlackUserGrant, deps: SlackGrantDeps)
   // ownership edge already names the principal. Unresolvable ⇒ the grant still lands,
   // just without the alias (the note below says which).
   const selfIm = await (deps.openSelfIm ?? defaultOpenSelfIm)(token, user).catch(() => undefined);
+  const mode = await modeFor(deps.store, "slack", leg, deps.mode);
   await deps.store.upsertConnections([
     { service: "slack", address: team },
     {
@@ -116,7 +120,11 @@ export async function landSlackUser(grant: SlackUserGrant, deps: SlackGrantDeps)
       address: leg,
       agentId: deps.principal,
       credentialKey,
-      extra: { ...linked(now()), ...(selfIm ? { mirrors: { self: selfIm } } : {}) },
+      extra: {
+        ...linked(now()),
+        ...(selfIm ? { mirrors: { self: selfIm } } : {}),
+        ...modeMarks(mode),
+      },
     },
   ]);
   // the grant note below is the principal's to see — on a personal-only workspace the
@@ -145,7 +153,9 @@ export async function landSlackUser(grant: SlackUserGrant, deps: SlackGrantDeps)
       type: "text",
       kind: "text",
       text: `Slack connected on workspace ${team}: ${deps.principal} (slack user ${user})` +
-        (selfIm
+        (mode === "others"
+          ? modeWords(mode)
+          : selfIm
           ? ` — mind-alias bound to self-DM ${selfIm}`
           : " — self-DM unresolved, no mind-alias") +
         (missing.length ? ` — NOT granted: ${missing.join(" ")}` : ""),
@@ -501,8 +511,9 @@ async function defaultAuthTest(token: string): Promise<AuthTest> {
  *   deno task connect slack app [--bot] [--user]           # the console sitting, pasted
  *   deno task connect slack user [agent] [--app <client_id>] [--scopes "…"]
  */
-const USAGE = `usage: liquen connect slack app [--bot] [--user]
-       liquen connect slack user [agent] [--app <client_id>] [--scopes "…"]
+const USAGE = `usage: liquen connect slack app [--bot] [--user [--others | --full]]
+       liquen connect slack user [agent] [--others | --full] [--app <client_id>]
+                                 [--scopes "…"]
 
   Connect Slack from this terminal — the app's pieces pasted into the vault, a member's
   own leg through a served sign-in; knobs: connections.slack.
@@ -516,6 +527,11 @@ const USAGE = `usage: liquen connect slack app [--bot] [--user]
   user    sign a member in through the org's public door (edge.publicUrl): [agent]'s own
           leg (default: your OS username); --app picks the client when the vault holds
           several; --scopes overrides the catalog's (space- or comma-separated)
+  --full    a member's DM with themselves mirrors their agent's mind and steers it: how a
+            new leg is connected
+  --others  as --full, with the mirror off: nothing of the agent's mind is written on the
+            account, and nothing written there steers it. Nothing else differs. With
+            neither, a leg signed in again stays as it was
   --dir <org>   the org, when run from elsewhere`;
 
 if (import.meta.main) {
@@ -528,7 +544,7 @@ if (import.meta.main) {
     helpFlag(org.args, USAGE);
     const root = findRoot(org);
     const store = await openStore(root);
-    const [verb, ...rest] = org.args;
+    const { mode, args: [verb, ...rest] } = modeFlag(org.args);
     if (verb !== "app" && verb !== "user") {
       console.error(USAGE);
       Deno.exit(2);
@@ -542,6 +558,12 @@ if (import.meta.main) {
       else positional.push(rest[i]);
     }
     const me = terminalUser;
+    const agent = positional[0] ?? me();
+    const how = mode ? { mode } : {};
+    // the app's own pieces and the bot are the org's: a mode is for a member's leg
+    const member = verb === "user" || flags.has("user");
+    const refused = modeRefused({ service: "slack", ...(member ? { agent } : {}), ...how });
+    if (refused) throw refused;
 
     /** TTY: interactive prompt; piped stdin: consumed line by line (secret managers). */
     const lines = Deno.stdin.isTerminal()
@@ -647,6 +669,7 @@ if (import.meta.main) {
             const principal = ask(`Agent it belongs to (empty = ${me()}):`) ?? me();
             const { team, user, missing } = await connectSlackUser(token, {
               principal,
+              ...how,
               creds,
               store: log!,
               publish: log!.publish,
@@ -685,12 +708,12 @@ if (import.meta.main) {
       Deno.exit(2);
     }
     await requireEdge(root);
-    const agent = positional[0] ?? me();
     const scopes = flags.get("scopes")?.split(/[ ,]+/).filter(Boolean);
-    console.error(`Connecting Slack for "${agent}".\n`);
+    console.error(`Connecting Slack for "${agent}"${modeWords(mode)}.\n`);
     const code = await signInHere(root, {
       service: "slack",
       agent,
+      ...how,
       ...(flags.get("app") ? { app: flags.get("app") } : {}),
       ...(scopes?.length ? { scopes } : {}),
     });

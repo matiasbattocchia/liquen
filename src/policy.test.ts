@@ -365,6 +365,23 @@ Deno.test("policyFor: the mind-alias conversation is invisible to its own agent 
   });
 });
 
+Deno.test("policyFor: an unmirrored account's chat with itself is its agent's to see and to write, as its others are (§4)", async () => {
+  await withLog(async (log) => {
+    const account = { service: "telegram", address: "700", agentId: "ana" } as const;
+    await log.upsertConnections([{ ...account, extra: { mirrors: { self: "700" } } }]);
+    const ana = policyFor({ agentId: "ana", id: "mind" });
+    const bo = policyFor({ agentId: "bo", id: "mind" });
+    const [own, other] = [at("telegram", "700", "700"), at("telegram", "700", "555")];
+    assert(!(await sees(log, ana, own)));
+    await log.upsertConnections([{ ...account, extra: { unmirrored: true } }]);
+    for (const chat of [own, other]) {
+      assert(await sees(log, ana, chat));
+      assert(await writes(log, ana, chat));
+      assert(!(await sees(log, bo, chat)));
+    }
+  });
+});
+
 Deno.test("policyFor: an alias conversation is invisible to EVERY agent, not only its own (§4)", async () => {
   await withLog(async (log) => {
     await log.upsertConnections([

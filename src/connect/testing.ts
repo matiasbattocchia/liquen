@@ -9,7 +9,7 @@
  */
 
 import type { CredentialRow, TicketRow } from "../store/credentials.ts";
-import type { ConnectionRow, MembershipRow } from "../store/connections.ts";
+import type { ConnectionRow, MembershipRow, Mode } from "../store/connections.ts";
 import type { Draft, Event } from "../types.ts";
 import type { FlowCtx, Gate, SignInFlow, Who, Word } from "./signin.ts";
 
@@ -48,7 +48,10 @@ export function fakeGate(
       if (!t) return Promise.resolve({ refused: "this link was already used" });
       open.delete(id);
       if (opts.refuse) return Promise.resolve({ refused: opts.refuse });
-      return Promise.resolve(t.agentId ? { agent: t.agentId } : {});
+      return Promise.resolve({
+        ...(t.agentId ? { agent: t.agentId } : {}),
+        ...(t.extra.mode ? { mode: t.extra.mode as Mode } : {}),
+      });
     },
     landed(id, account, missing) {
       seen.landed.push({ ticket: id, account, ...(missing?.length ? { missing } : {}) });

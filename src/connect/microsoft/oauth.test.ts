@@ -5,7 +5,7 @@ import { membersAt } from "../../testing.ts";
 import type { Draft, Event } from "../../types.ts";
 import { newId } from "../../store/id.ts";
 import type { Appender } from "../../store/log.ts";
-import type { ConnectionRow, MembershipRow } from "../../store/connections.ts";
+import { type ConnectionRow, type MembershipRow, modeOf } from "../../store/connections.ts";
 import { DEFAULT_SCOPES } from "./config.ts";
 import { fakeGate, ticket } from "../testing.ts";
 
@@ -24,6 +24,11 @@ const TICKETS = [
     service: "microsoft",
     agentId: "ana",
     extra: { scopes: DEFAULT_SCOPES, account: "ana@contoso.com" },
+  }),
+  ticket("t-others", {
+    service: "microsoft",
+    agentId: "ana",
+    extra: { scopes: DEFAULT_SCOPES, mode: "others" },
   }),
 ];
 
@@ -76,6 +81,7 @@ async function withOAuth(
     creds,
     now: () => LINKED_AT,
     store: {
+      connection: () => Promise.resolve(null),
       upsertConnections: (rows) => {
         connections.push(...rows);
         return Promise.resolve();
@@ -162,7 +168,13 @@ Deno.test("callback: the grant writes the map — vault, connection, membership,
       address: "ana@contoso.com",
       agentId: "ana",
       credentialKey: "microsoft:ana@contoso.com",
-      extra: { state: "connected", connected_at: LINKED_AT, error: null },
+      extra: {
+        state: "connected",
+        connected_at: LINKED_AT,
+        error: null,
+        self_only: null,
+        unmirrored: null,
+      },
     }]);
     assertEquals(t.memberships.length, 1);
     assertEquals(t.published.length, 1);
@@ -172,6 +184,18 @@ Deno.test("callback: the grant writes the map — vault, connection, membership,
       who: { address: "ana@contoso.com", email: "ana@contoso.com" },
     }]);
     assertEquals(t.gate.seen.landed, [{ ticket: "t-ana", account: "ana@contoso.com" }]);
+  });
+});
+
+Deno.test("callback: the account lands in the mode the ticket asked for, and the note says it", async () => {
+  await withOAuth(async (t) => {
+    const state = stateOf(await t.start("?ticket=t-others"));
+    assertEquals((await t.callback(`?code=c&state=${state}`)).status, 200);
+    assertEquals(modeOf(t.connections[0]), "others");
+    assertStringIncludes(
+      JSON.stringify(t.published[0]),
+      "ana@contoso.com for ana, the mind not mirrored on it",
+    );
   });
 });
 

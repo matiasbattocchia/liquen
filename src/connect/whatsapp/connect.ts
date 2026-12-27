@@ -17,18 +17,24 @@ import { tenantOf } from "../bridge/pairing.ts";
 import { requireIngest } from "../declare.ts";
 import { signInHere, terminalUser } from "../door.ts";
 import { helpFlag } from "../help.ts";
-import { noSelfShared } from "../self.ts";
+import { modeFlag, modeRefused, modeWords } from "../mode.ts";
+import type { SignInAsk } from "../signin.ts";
 import { SPEC } from "./config.ts";
 
-const USAGE = `usage: liquen connect whatsapp [agent] [--self] [--phone <digits>]
+const USAGE = `usage: liquen connect whatsapp [agent] [--self | --others | --full]
+                               [--phone <digits>]
        liquen connect whatsapp --shared [--phone <digits>]
 
   Pair a WhatsApp number through the whatsmeow bridge; knobs: connections.whatsapp.
 
   [agent]           the roster member whose phone this is (default: your OS username)
-  --self            keep the number to its chat with itself, where you steer the agent:
-                    nothing else crosses either way, and no history is asked for; a
-                    pairing without it gives the agent the whole number
+  --full            every chat is the agent's to read and to send in, and your chat with
+                    yourself mirrors its mind and steers it: how a new number is connected
+  --self            that chat alone: nothing else crosses either way, and no history is
+                    asked for
+  --others          as --full, with the mirror off: nothing of the agent's mind is written
+                    on the number, and nothing you write there steers it. Nothing else
+                    differs. With none of the three, a number paired again stays as it was
   --shared          a shared number: owned by nobody, read by every agent
   --phone <digits>  the pairing-code flow for that number (international digits, no +);
                     without it, a QR code to scan from the phone
@@ -44,22 +50,24 @@ if (import.meta.main) {
     const flags = new Map<string, string>();
     const positional: string[] = [];
     let shared = false;
-    let self = false;
-    for (let i = 0; i < org.args.length; i++) {
-      if (org.args[i] === "--shared") shared = true;
-      else if (org.args[i] === "--self") self = true;
-      else if (org.args[i].startsWith("--")) flags.set(org.args[i].slice(2), org.args[++i] ?? "");
-      else positional.push(org.args[i]);
+    const { mode, args } = modeFlag(org.args);
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === "--shared") shared = true;
+      else if (args[i].startsWith("--")) flags.set(args[i].slice(2), args[++i] ?? "");
+      else positional.push(args[i]);
     }
     if (shared && positional.length > 0) {
       console.error("--shared pairs a number nobody owns: no agent to name");
       Deno.exit(2);
     }
-    if (shared && self) {
-      console.error(noSelfShared().message);
-      Deno.exit(2);
-    }
     const principal = shared ? undefined : positional[0] ?? terminalUser();
+    const ask: SignInAsk = {
+      service: "whatsapp",
+      ...(principal ? { agent: principal } : {}),
+      ...(mode ? { mode } : {}),
+    };
+    const refused = modeRefused(ask);
+    if (refused) throw refused;
     const phone = flags.get("phone") || undefined;
     if (flags.has("phone") && !phone) {
       console.error("--phone needs the number (international digits, no `+`)");
@@ -73,18 +81,13 @@ if (import.meta.main) {
 
     console.error(
       `Connecting WhatsApp as ${principal ? `agent "${principal}"` : "the org"}` +
-        `${self ? ", its chat with itself alone" : ""} — ` +
+        `${modeWords(mode)} — ` +
         `${phone ? `pairing code for ${phone}` : "QR"}.\n`,
     );
     Deno.exit(
       await signInHere(
         root,
-        {
-          service: "whatsapp",
-          ...(principal ? { agent: principal } : {}),
-          ...(phone ? { pair: phone } : {}),
-          ...(self ? { self } : {}),
-        },
+        { ...ask, ...(phone ? { pair: phone } : {}) },
         {
           where: "Scan with the phone: WhatsApp → Settings → Linked devices → Link a device\n",
           qr: (code) => qrcode.generate(code, { small: true }, (q: string) => console.error(q)),

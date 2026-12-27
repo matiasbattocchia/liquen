@@ -16,9 +16,14 @@ through, are set up at the terminal.
   the agent in `for` owns. Omit it for a new account
 - for: the agent the grant is for, when it is not you. It lands only as the account their row
   names: their email, or their phone for WhatsApp and Telegram. A token has no account to match
-- self: WhatsApp and Telegram, an account its owner only steers you from: its chat with itself
-  reaches you, nothing else on it does, no history is imported, and you send nothing through it.
-  Without it a new account is yours whole; `account` keeps how it was kept
+- mode: how a member's account is connected. Leave it out and a new one is `full`, and one
+  signed in again stays as it was
+  - `full`: every conversation is yours to read and send in, and its owner steers you from the
+    account's chat with itself, where your mind is mirrored
+  - `self`: WhatsApp and Telegram, that chat alone: nothing else on it reaches you, no history
+    is imported, and you send nothing through it
+  - `others`: WhatsApp, Telegram, Slack and Microsoft, as `full` with the mirror off: nothing
+    of your mind is written on the account, and nothing written there steers you
 - token: with service `token`, an API's token for the person to paste: what it is for, and the
   only places it is sent. The page shows them all before the paste. Asking again under the same
   name replaces it

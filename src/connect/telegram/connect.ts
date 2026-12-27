@@ -20,7 +20,7 @@ import { doorOf, follow, land, openPairing, type Pairing, tenantOf } from "../br
 import { declared, requireIngest } from "../declare.ts";
 import { terminalUser } from "../door.ts";
 import { helpFlag } from "../help.ts";
-import { noSelfShared } from "../self.ts";
+import { modeFlag, modeRefused, modeWords } from "../mode.ts";
 import { SPEC } from "./config.ts";
 import { APP_KEY, KIND } from "./release.ts";
 
@@ -36,7 +36,7 @@ export async function connectTelegramApp(
 }
 
 const USAGE = `usage: liquen connect telegram app
-       liquen connect telegram [agent] [--self] [--phone <number>]
+       liquen connect telegram [agent] [--self | --others | --full] [--phone <number>]
        liquen connect telegram --shared [--phone <number>]
 
   Sign a Telegram account in through the gotd bridge; knobs: connections.telegram.
@@ -44,9 +44,14 @@ const USAGE = `usage: liquen connect telegram app
   app               store the application's api id and api hash (my.telegram.org →
                     API development tools); once per org, before any account
   [agent]           the roster member whose account this is (default: your OS username)
-  --self            keep the account to its Saved Messages, where you steer the agent:
-                    nothing else crosses either way, and no history is imported; a sign-in
-                    without it gives the agent the whole account
+  --full            every chat is the agent's to read and to send in, and your Saved
+                    Messages mirror its mind and steer it: how a new account is connected
+  --self            that chat alone: nothing else crosses either way, and no history is
+                    imported
+  --others          as --full, with the mirror off: nothing of the agent's mind is written
+                    on the account, and nothing you write there steers it. Nothing else
+                    differs. With none of the three, an account signed in again stays as
+                    it was
   --shared          a shared account: owned by nobody, read by every agent
   --phone <number>  the code flow for that number (international, with or without +);
                     without it, a QR code to scan from the phone
@@ -61,12 +66,11 @@ if (import.meta.main) {
     const flags = new Map<string, string>();
     const positional: string[] = [];
     let shared = false;
-    let self = false;
-    for (let i = 0; i < org.args.length; i++) {
-      if (org.args[i] === "--shared") shared = true;
-      else if (org.args[i] === "--self") self = true;
-      else if (org.args[i].startsWith("--")) flags.set(org.args[i].slice(2), org.args[++i] ?? "");
-      else positional.push(org.args[i]);
+    const { mode, args } = modeFlag(org.args);
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === "--shared") shared = true;
+      else if (args[i].startsWith("--")) flags.set(args[i].slice(2), args[++i] ?? "");
+      else positional.push(args[i]);
     }
     /** TTY: a prompt; piped stdin: consumed line by line. */
     const lines = Deno.stdin.isTerminal()
@@ -93,8 +97,10 @@ if (import.meta.main) {
       if (shared && positional.length > 0) {
         throw new Error("--shared signs in an account nobody owns: no agent to name");
       }
-      if (shared && self) throw noSelfShared();
       const agent = shared ? undefined : positional[0] ?? terminalUser();
+      const how = { ...(agent ? { agent } : {}), ...(mode ? { mode } : {}) };
+      const refused = modeRefused({ service: "telegram", ...how });
+      if (refused) throw refused;
       const config = await readConfig(root);
       if (agent && !config.agents[agent]) {
         throw new Error(`no agent "${agent}" in ${root}: \`liquen agent ${agent}\` makes one`);
@@ -110,10 +116,10 @@ if (import.meta.main) {
       const qrcode = (await import("qrcode-terminal")).default;
       console.error(
         `Connecting Telegram as ${agent ? `agent "${agent}"` : "the org"}` +
-          `${self ? ", its chat with itself alone" : ""}: ` +
+          `${modeWords(mode)}: ` +
           `${phone ? `a code sent to ${phone}` : "QR"}.\n`,
       );
-      const asked = { ...(agent ? { agent } : {}), self, ...(phone ? { phone } : {}) };
+      const asked = { ...how, ...(phone ? { phone } : {}) };
       const opened = new Date().toISOString();
       let shown: string | undefined;
       const paired = await follow(door, await openPairing(door, asked), {

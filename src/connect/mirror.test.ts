@@ -28,7 +28,7 @@ async function withMirror(
     inMind: (type: string) => Promise<Event[]>;
     setDelivery: (id: string, patch: DeliveryPatch) => Promise<void>;
     waitFor: (cond: () => boolean | Promise<boolean>, ms?: number) => Promise<void>;
-    log: Pick<Connections, "deleteConnections">;
+    log: Pick<Connections, "deleteConnections" | "upsertConnections">;
   }) => Promise<void>,
   postingMs = 30, // the waited constant, shrunk (§9) — the echo tests widen it past any wait
   locale?: string, // the org's tongue — unset, the harness speaks English
@@ -191,6 +191,23 @@ Deno.test("mirror fan-out: a logged-out surface gets no copy — the live bindin
     await waitFor(async () => (await inConv("549")).length === 1);
     await new Promise((r) => setTimeout(r, 200));
     assertEquals((await inConv("D1")).length, 0);
+  });
+});
+
+Deno.test("mirror: an unmirrored account hears nothing of the mind and steers nothing — the other surface still does both", async () => {
+  await withMirror(async ({ publish, inConv, waitFor, log }) => {
+    await log.upsertConnections([
+      { service: "slack", address: "T1:U1", extra: { unmirrored: true } },
+    ]);
+    await publish(aliasInbound("a note to myself", { external_id: "slack:T1:D1:111.2" }));
+    await publish(
+      mindMsg("done!", { agent: { id: "ana", session_id: "mind" }, payload: { turn_id: "t9" } }),
+    );
+    await waitFor(async () => (await inConv("549")).length === 1);
+    await new Promise((r) => setTimeout(r, 200));
+    assertEquals((await inConv("D1")).map(textOf), ["a note to myself"]);
+    assertEquals((await inConv("mind@ana")).map(textOf), ["done!"]);
+    assertEquals((await inConv("549")).map(textOf), ["`[agent]` done!"]);
   });
 });
 

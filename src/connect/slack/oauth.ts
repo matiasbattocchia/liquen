@@ -43,7 +43,7 @@ export interface SlackOAuthConfig {
  *  the API never promised; adopting Slack's own types is what surfaces those). */
 export type SlackAccess = OauthV2AccessResponse;
 
-export interface SlackOAuthDeps extends Omit<SlackGrantDeps, "principal"> {
+export interface SlackOAuthDeps extends Omit<SlackGrantDeps, "principal" | "mode"> {
   /** The app a ticket signs in through, and the redirect it registered. */
   config: (ticket: TicketRow) => Promise<SlackOAuthConfig>;
   /** The sign-in the ticket is (connect/signin.ts): judged, then told. */
@@ -103,7 +103,8 @@ export function createSlackOAuth(deps: SlackOAuthDeps): OAuthHandler {
         ...(email ? { email } : {}),
       });
       if ("refused" in verdict) return page(403, verdict.refused);
-      if (!verdict.agent) {
+      const { agent, mode } = verdict;
+      if (!agent) {
         await deps.gate.failed(t.ticket, "a Slack user token is always someone's");
         return page(400, "a Slack user token is always someone's");
       }
@@ -112,7 +113,7 @@ export function createSlackOAuth(deps: SlackOAuthDeps): OAuthHandler {
       const missing = missingScopes(askedOf(t), grant.scope);
       await landSlackUser(
         { token: grant.access_token, team, user: grant.id, missing },
-        { ...deps, principal: verdict.agent },
+        { ...deps, principal: agent, ...(mode ? { mode } : {}) },
       );
       await deps.gate.landed(t.ticket, leg, missing);
       return page(

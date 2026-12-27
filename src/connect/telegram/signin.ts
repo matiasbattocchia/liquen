@@ -12,6 +12,7 @@
 
 import { digits, type FlowCtx, type Gate, SIGN_IN_MS, type SignInFlow } from "../signin.ts";
 import { endPage, type Form, formPage, pageHandler, pageStart, whose } from "../page.ts";
+import type { Mode } from "../../store/connections.ts";
 import type { TicketRow } from "../../store/credentials.ts";
 import { follow, openPairing, settle, type Step } from "../bridge/pairing.ts";
 import { type DoorOptions, doorway } from "../bridge/signin.ts";
@@ -124,7 +125,7 @@ export function createTelegramSignIn(
       const opened = new Date().toISOString();
       const pairing = await openPairing(at, {
         ...(t.agentId ? { agent: t.agentId } : {}),
-        self: t.extra.self === true,
+        mode: t.extra.mode as Mode | undefined,
         phone,
       });
       const { signal } = run.abort;

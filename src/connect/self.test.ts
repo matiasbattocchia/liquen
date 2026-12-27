@@ -1,7 +1,7 @@
 import { assertEquals } from "@std/assert";
 import type { AliasRow, ConnectionRow } from "../store/connections.ts";
 import type { Draft } from "../types.ts";
-import { keptToSelf, SELF_SERVICES, selfRefused } from "./self.ts";
+import { keptToSelf } from "./self.ts";
 
 const ROWS: ConnectionRow[] = [
   { service: "telegram", address: "700", agentId: "matias", extra: { self_only: true } },
@@ -86,17 +86,4 @@ Deno.test("keptToSelf: any other account publishes as it would; a single line le
   assertEquals(await publish(line("700", "555", "3")), null);
   assertEquals(await publish([line("700", "555", "4")]), []);
   assertEquals(took.length, 1);
-});
-
-Deno.test("selfRefused: only an owned account on a service with a chat with itself is kept to it", () => {
-  assertEquals(SELF_SERVICES, ["telegram", "whatsapp"]);
-  assertEquals(selfRefused({ service: "telegram", agent: "matias" }), undefined);
-  assertEquals(
-    selfRefused({ service: "whatsapp" })?.message,
-    "--self keeps an account to its owner's chat with itself, and a shared account has no owner",
-  );
-  assertEquals(
-    selfRefused({ service: "google", agent: "matias" })?.message,
-    "google keeps no account to its chat with itself: telegram and whatsapp do",
-  );
 });

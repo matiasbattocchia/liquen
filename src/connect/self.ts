@@ -1,5 +1,6 @@
 /**
- * connect/self.ts — an account connected for its chat with itself alone (§4).
+ * connect/self.ts — an account connected for its chat with itself alone (§4), the mode
+ * `self` of `connect/mode.ts`.
  *
  * `liquen connect <service> --self` marks an owned account's row `extra.self_only`: its
  * owner steers the agent from the account's chat with itself, and nothing else on it is
@@ -15,31 +16,6 @@ import { type AliasRow, type Connections, exempt, selfOnly } from "../store/conn
 import type { Draft } from "../types.ts";
 
 type Store = Pick<Connections, "connection" | "aliases">;
-
-/** The services whose sign-in keeps an account to its chat with itself: an account on them
- *  that an agent owns has one, its owner's mind surface. */
-export const SELF_SERVICES = ["telegram", "whatsapp"];
-
-/** The refusal of a shared account asked to be kept to its chat with itself. */
-export function noSelfShared(): Error {
-  return new Error(
-    "--self keeps an account to its owner's chat with itself, and a shared " +
-      "account has no owner",
-  );
-}
-
-/** Why a sign-in may not keep its account to its chat with itself, or undefined when it
- *  may. */
-export function selfRefused(ask: { service: string; agent?: string }): Error | undefined {
-  if (!SELF_SERVICES.includes(ask.service)) {
-    return new Error(
-      `${ask.service} keeps no account to its chat with itself: ` +
-        `${SELF_SERVICES.join(" and ")} do`,
-    );
-  }
-  if (!ask.agent) return noSelfShared();
-  return undefined;
-}
 
 /** The account's chat with itself among the mind surfaces: the one its owner faces. */
 export function selfChatOf(

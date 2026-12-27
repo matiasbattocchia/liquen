@@ -1,4 +1,5 @@
 import { assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
+import { modeMarks, modeOf, MODES } from "../../store/connections.ts";
 import type { MessageEvent } from "../../types.ts";
 import { BRIDGES } from "../bridges.ts";
 import { fakeGate, ticket } from "../testing.ts";
@@ -50,7 +51,7 @@ const asks = (calls: Call[], what: string) =>
 Deno.test("openPairing: the tenant, the way the traffic comes and where, and neither an owner nor a rule", async () => {
   for (const kind of BRIDGES) {
     const { door, calls } = world(kind);
-    await openPairing(door, { agent: "ana", self: false, phone: "+54 9 11 0000-0000" });
+    await openPairing(door, { agent: "ana", phone: "+54 9 11 0000-0000" });
     const [body] = asks(calls, "POST /sessions");
     const { history_since, ...rest } = body!;
     assertEquals(rest, {
@@ -67,7 +68,7 @@ Deno.test("openPairing: an org no bridge can post to is asked, and names no addr
   const { door, calls } = world(TELEGRAM, {}, {
     cfg: { delivery: "pull", organizationId: "named", historyDays: 0 },
   });
-  await openPairing(door, { self: false });
+  await openPairing(door, {});
   assertEquals(asks(calls, "POST /sessions"), [
     { owner: "named", delivery: "pull", no_history: true },
   ]);
@@ -76,7 +77,7 @@ Deno.test("openPairing: an org no bridge can post to is asked, and names no addr
 Deno.test("openPairing: a bridge before liquen's contract pairs nobody", async () => {
   const { door, calls } = world(WHATSAPP, { "GET /capabilities": { contract: "1" } });
   await assertRejects(
-    () => openPairing(door, { self: false }),
+    () => openPairing(door, {}),
     Error,
     "needs a newer release of open-bsp-whatsmeow",
   );
@@ -87,22 +88,27 @@ Deno.test("openPairing: history from where the listening stopped on its number, 
   // the number is the one on the agent's row; the log last heard it yesterday
   const heard = new Date(Date.now() - 86_400_000).toISOString();
   const known = world(WHATSAPP, {}, { heard, phone: "+54 9 11 0000-0000" });
-  await openPairing(known.door, { agent: "ana", self: false });
+  await openPairing(known.door, { agent: "ana" });
   assertEquals(asks(known.calls, "POST /sessions")[0]!.history_since, heard);
   assertEquals([known.read[0].service, known.read[0].connection], ["whatsapp", "5491100000000"]);
 
   // one whose number nobody knows is asked the whole window
   const unknown = world(WHATSAPP, {}, { heard });
   const before = Date.now();
-  await openPairing(unknown.door, { agent: "ana", self: false });
+  await openPairing(unknown.door, { agent: "ana" });
   const since = Date.parse(String(asks(unknown.calls, "POST /sessions")[0]!.history_since));
   const window = 60 * 86_400_000;
   assertEquals(since >= before - window && since <= Date.now() - window, true);
 
-  const self = world(WHATSAPP, {}, { heard, phone: "5491100000000" });
-  await openPairing(self.door, { agent: "ana", self: true });
-  assertEquals(asks(self.calls, "POST /sessions")[0]!.no_history, true);
-  assertEquals(self.read, []); // nothing to read where the listening stopped
+  // asked for now, or how the account was kept already
+  const row = { service: "whatsapp", address: "5491100000000", agentId: "ana" };
+  const kept = { ...row, extra: modeMarks("self") };
+  for (const [rows, mode] of [[[], "self"], [[kept], undefined]] as const) {
+    const self = world(WHATSAPP, {}, { heard, phone: "5491100000000", rows: [...rows] });
+    await openPairing(self.door, { agent: "ana", ...(mode ? { mode } : {}) });
+    assertEquals(asks(self.calls, "POST /sessions")[0]!.no_history, true);
+    assertEquals(self.read, []); // nothing to read where the listening stopped
+  }
 });
 
 Deno.test("follow: what the pairing shows as it changes, until the account is in", async () => {
@@ -180,7 +186,7 @@ Deno.test("land: a member's account is one row at its address, theirs, with its 
     const who = await land(
       w.door,
       { address, session, phone },
-      { agent: "ana", self: false },
+      { agent: "ana" },
       NOW,
     );
     assertEquals(who, `Ana Paz (${address})`);
@@ -202,6 +208,7 @@ Deno.test("land: a member's account is one row at its address, theirs, with its 
         delivery: "push",
         mirrors: { self: address },
         self_only: null,
+        unmirrored: null,
         history: null,
       },
     }]);
@@ -227,7 +234,7 @@ Deno.test("land: --self hears its chat with itself alone, marks the row and impo
     const w = world(kind, {
       "GET /capabilities": { contract: "2.1", history: { at_pairing: false } },
     });
-    await land(w.door, { address, session }, { agent: "ana", self: true }, NOW);
+    await land(w.door, { address, session }, { agent: "ana", mode: "self" }, NOW);
     assertEquals(asks(w.calls, `PUT /sessions/${session}/filter`), [
       { revision: "self", mode: "none", watch: ["self"], ignore: [] },
     ]);
@@ -241,18 +248,49 @@ Deno.test("land: --self hears its chat with itself alone, marks the row and impo
   }
 });
 
-Deno.test("land: a shared account is nobody's: a credentialed row, no membership, no self chat, and never --self", async () => {
+Deno.test("land: --others is a whole account in everything but its row's mark and the note", async () => {
+  for (const kind of BRIDGES) {
+    const { address } = ACCOUNT[kind.service];
+    const account = { address, session: `${address}@acme` };
+    const [full, others] = [world(kind), world(kind)];
+    await land(full.door, account, { agent: "ana", mode: "full" }, NOW);
+    await land(others.door, account, { agent: "ana", mode: "others" }, NOW);
+    assertEquals(others.calls, full.calls); // every chat heard, its history asked
+    const said = (w: typeof full) => {
+      const { connected_at: _, unmirrored, history, ...extra } = w.connections[0].extra!;
+      return { ...w.connections[0], extra, unmirrored, owed: history !== null };
+    };
+    assertEquals(said(others), { ...said(full), unmirrored: true });
+    const note = others.published[0] as MessageEvent;
+    assertStringIncludes(
+      note.parts[0].type === "text" ? note.parts[0].text : "",
+      "→ ana, the mind not mirrored on it",
+    );
+  }
+});
+
+Deno.test("land: an account signed in again stays as it was, unless the sign-in says", async () => {
+  for (const kind of BRIDGES) {
+    const { address } = ACCOUNT[kind.service];
+    const account = { address, session: `${address}@acme` };
+    for (const kept of MODES) {
+      const row = { service: kind.service, address, agentId: "ana", extra: modeMarks(kept) };
+      const w = world(kind, {}, { rows: [row] });
+      await land(w.door, account, { agent: "ana" }, NOW);
+      assertEquals(modeOf(w.connections[0]), kept);
+      await land(w.door, account, { agent: "ana", mode: "full" }, NOW);
+      assertEquals(w.connections[1].extra?.self_only, null);
+      assertEquals(w.connections[1].extra?.unmirrored, null);
+    }
+  }
+});
+
+Deno.test("land: a shared account is nobody's: a credentialed row, no membership and no self chat", async () => {
   for (const kind of BRIDGES) {
     const { address } = ACCOUNT[kind.service];
     const session = `${address}@acme`;
     const w = world(kind);
-    await assertRejects(
-      () => land(w.door, { address, session }, { self: true }, NOW),
-      Error,
-      "a shared account has no owner",
-    );
-    assertEquals([w.connections, w.calls], [[], []]);
-    await land(w.door, { address, session }, { self: false }, NOW);
+    await land(w.door, { address, session }, {}, NOW);
     assertEquals(w.connections[0].agentId, undefined);
     assertEquals(w.connections[0].credentialKey, `${kind.service}:${address}`);
     assertEquals(w.connections[0].extra?.mirrors, undefined);
@@ -268,7 +306,7 @@ Deno.test("land: a platform that hands over no history with the pairing leaves i
     "GET /capabilities": { contract: "2.1", history: { at_pairing: false } },
   }, { heard });
   const account = { address: "700100", session: "700100@acme" };
-  await land(w.door, account, { agent: "ana", self: false }, NOW);
+  await land(w.door, account, { agent: "ana" }, NOW);
   const owed = w.connections[0].extra?.history as { since: string; until: string };
   assertEquals(owed.since, heard);
   assertEquals(owed.until, w.connections[0].extra?.connected_at);
@@ -277,7 +315,11 @@ Deno.test("land: a platform that hands over no history with the pairing leaves i
 Deno.test("settle: the ticket judges the account by its address and its phone, and it lands", async () => {
   for (const kind of BRIDGES) {
     const { address, phone } = ACCOUNT[kind.service];
-    const t = ticket("t1", { service: kind.service, agentId: "ana" });
+    const t = ticket("t1", {
+      service: kind.service,
+      agentId: "ana",
+      extra: { mode: "others" },
+    });
     const gate = fakeGate([t]);
     const w = world(kind);
     const done = await settle(
@@ -291,6 +333,7 @@ Deno.test("settle: the ticket judges the account by its address and its phone, a
     assertEquals(gate.seen.judged, [{ ticket: "t1", who: { address, phone } }]);
     assertEquals(gate.seen.landed, [{ ticket: "t1", account: address }]);
     assertEquals(w.connections[0].agentId, "ana");
+    assertEquals(modeOf(w.connections[0]), "others"); // as the ticket asked
   }
 });
 

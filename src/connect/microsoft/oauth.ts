@@ -13,8 +13,9 @@
  *                  verified identity from the `id_token` (Entra signed it and handed it
  *                  over TLS — decoded, not re-verified) → the ticket judges the account
  *                  and names whom it binds to → write the map:
- *                    connections: `(microsoft, <upn>)`, `agent_id` from the ticket,
- *                                 `credential_key` → the vault row below
+ *                    connections: `(microsoft, <upn>)`, `agent_id` and the mode
+ *                                 (connect/mode.ts) from the ticket, `credential_key` →
+ *                                 the vault row below
  *                    vault:       `microsoft:<upn>` — `refresh_token` (the grant) +
  *                                 `access_token`; scopes/oid/tid/expiry in `extra`
  *                  → publish the grant event → a plain "you can close this window" page.
@@ -33,11 +34,12 @@
 
 import { GRANT_ENV, GRANT_HOSTS } from "./config.ts";
 import type { Appender } from "../../store/log.ts";
-import type { Connections } from "../../store/connections.ts";
+import { type Connections, modeMarks } from "../../store/connections.ts";
 import type { Credentials, TicketRow } from "../../store/credentials.ts";
 import type { Draft, MessageEvent } from "../../types.ts";
 import { timedFetch } from "../http.ts";
 import { linked } from "../health.ts";
+import { modeFor, modeWords } from "../mode.ts";
 import type { Gate } from "../signin.ts";
 import { askedOf, callbackTicket, page, startTicket } from "../door.ts";
 
@@ -68,7 +70,7 @@ export interface MicrosoftOAuthDeps {
   /** → the EventLog: the grant notification crosses the frontier as an event (§4). */
   publish: Appender["publish"];
   /** The machinery's write side (§4): a grant is what CREATES the connection anchor. */
-  store: Pick<Connections, "upsertConnections" | "upsertMemberships">;
+  store: Pick<Connections, "connection" | "upsertConnections" | "upsertMemberships">;
   /** The code exchange — injectable for tests; default POSTs the tenant's token endpoint. */
   exchange?: (code: string, config: MicrosoftOAuthConfig) => Promise<MicrosoftTokens>;
   now?: () => string;
@@ -136,6 +138,7 @@ export function createMicrosoftOAuth(deps: MicrosoftOAuthDeps): OAuthHandler {
       const verdict = await deps.gate.judge(t.ticket, { address: upn, email: upn });
       if ("refused" in verdict) return page(403, verdict.refused);
       const { agent } = verdict;
+      const mode = await modeFor(deps.store, "microsoft", upn, verdict.mode);
       const missing = missingScopes(askedOf(t), tok.scope);
 
       const credentialKey = `microsoft:${upn}`;
@@ -166,7 +169,7 @@ export function createMicrosoftOAuth(deps: MicrosoftOAuthDeps): OAuthHandler {
         address: upn,
         ...(agent ? { agentId: agent } : {}),
         credentialKey,
-        extra: linked(now()),
+        extra: { ...linked(now()), ...modeMarks(mode) },
       }]);
       if (agent) {
         // the grant note is the principal's to see (§6)
@@ -189,6 +192,7 @@ export function createMicrosoftOAuth(deps: MicrosoftOAuthDeps): OAuthHandler {
           type: "text",
           kind: "text",
           text: `Microsoft connected: ${upn}` + (agent ? ` for ${agent}` : " (org)") +
+            modeWords(mode) +
             (tok.scope ? ` — scopes: ${tok.scope}` : "") +
             (missing.length ? ` — NOT granted: ${missing.join(" ")}` : ""),
         }],

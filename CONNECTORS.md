@@ -307,15 +307,29 @@ calendar, holds no Teams subscription, and hosts no room.
 The store merges `extra` as an RFC 7396 patch, so a connector writes only the key it
 learns — `{ mirrors: { dms: { sol: "D77" } } }` — and removes one by patching it to `null`.
 
-### An account kept to its chat with itself: `extra.self_only`
+### How an owned account is connected: its mode
 
-A door that signs in an owned account may keep it to its self chat (`--self`, the `connect`
-tool's `self`, `SELF_SERVICES` in `connect/self.ts`): the row says `extra.self_only: true`,
-and each sign-in says it anew, `null` when it does not. The account is then its owner's
-chat with itself and nothing more. The log's gate takes a new row on it only there (the
-`aliases` view's self row) or in `connect`, the grant note's conversation, whoever writes
-it; a patch, which stamps a row already in, passes. So an ingest on such an account
-publishes through `keptToSelf` beside `marked`:
+A sign-in connects an owned account one of three ways (DESIGN §4), named by a flag at the
+door or by the `connect` tool's `mode`: `full`, `self` or `others`. The row says it in
+`extra`, and `full` is a row that says neither: `self_only: true` is `self`, `unmirrored:
+true` is `others`. The door that lands the account asks `modeFor` (`connect/mode.ts`) which
+one it is — what the sign-in asked for, else what the row says, else `full` — and writes
+`modeMarks` beside `linked`, so a sign-in that names none leaves the account as it was. A
+service whose accounts can mirror the mind takes `others`, and one whose sign-in can hear
+the chat with itself alone takes `self` too: the table in that file says which. A shared
+account takes none, and `modeRefused` says so before a sign-in opens.
+
+**`others`: `extra.unmirrored`.** The `aliases` view leaves the account out, and everything
+that knows a mind surface reads that view: nothing is mirrored there, nobody steers from
+there, and the chat with itself is a conversation the ingest lands, the agent sees and the
+agent may answer in, like the rest. A connector does nothing for it. What its ingest records
+in `mirrors` stands unread, for the day the mirror is back on.
+
+**`self`: `extra.self_only`.** The account is its owner's chat with itself and nothing more.
+The log's gate takes a new row on it only there (the `aliases` view's self row) or in
+`connect`, the grant note's conversation, whoever writes it; a patch, which stamps a row
+already in, passes. So an ingest on such an account publishes through `keptToSelf` beside
+`marked`:
 
 ```ts
 const publish = keptToSelf(marked(log.publish, createMarks({ read, knobs })), log);
@@ -588,7 +602,7 @@ traffic goes and the history it asks for, and the platform says what the person 
 scan a QR that rotates, type a code on the phone (WhatsApp by number), or give back the code
 and the two-step password (Telegram by number). Once the account is in, main judges it
 against its ticket, by its address and its phone, writes the session's rule (every chat, or
-`self` alone for an account kept to its chat with itself), then the row, the membership and
+`self` alone for an account connected in that mode, §1), then the row, the membership and
 the note. A refused account's session is ended, unless a connection stands on it. Signing
 in again replaces the session, keeps its stream and logs the old device out. `liquen connect
 --remove` logs the account out through the bridge, so its devices no longer list liquen. The

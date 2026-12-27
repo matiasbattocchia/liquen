@@ -17,20 +17,20 @@
  *          → membership: the `connect` conversation, so the note reaches the owner
  *          → the log: the grant crosses the frontier as an event (§4)
  *
- * The row is this write's alone: it says whose the account is and whether it is kept to its
- * chat with itself, so nothing of the account lands before it does. The bridge's words move
+ * The row is this write's alone: it says whose the account is and how it is connected
+ * (`mode.ts`), so nothing of the account lands before it does. The bridge's words move
  * its state once it stands, and what the bridge says first waits there until it is.
  */
 
 import { basename } from "node:path";
 import type { TicketRow } from "../../store/credentials.ts";
-import { GRANT_NOTES, SELF_ONLY } from "../../store/connections.ts";
+import { GRANT_NOTES, type Mode, modeMarks } from "../../store/connections.ts";
 import type { ConnectorSpec } from "../../config.ts";
 import type { Draft, MessageEvent } from "../../types.ts";
 import { DispatchError } from "../errors.ts";
 import { linked } from "../health.ts";
 import { heardUntil, historySince } from "../history.ts";
-import { noSelfShared } from "../self.ts";
+import { modeFor, modeWords } from "../mode.ts";
 import { digits, type FlowCtx, type Gate, type SignInLog } from "../signin.ts";
 import { answerOf, capabilitiesOf, sessionPath } from "./call.ts";
 import { type Bridge, bridgeReach } from "./child.ts";
@@ -68,13 +68,13 @@ export async function doorOf(
 export const tenantOf = (root: string, cfg: Pick<BridgeConfig, "organizationId">): string =>
   cfg.organizationId ?? basename(root);
 
-/** Whose account signs in, and how much of it is heard. */
+/** Whose account signs in, and how it is connected. */
 export interface Asked {
   /** The member whose account it is. Absent: the org's own, which an agent whose declared
    *  phone it is speaks through, steered by the roster. */
   agent?: string;
-  /** Kept to its chat with itself, its owner's to steer from (§4). */
-  self: boolean;
+  /** Absent: as the account's row says (`mode.ts`). */
+  mode?: Mode;
   /** The number a pairing by phone is for. */
   phone?: string;
 }
@@ -125,11 +125,12 @@ async function historyFrom(
  *  what the log is missing of the account it will most likely land as: the whole window
  *  when nothing says which that is, and none for an account kept to its chat with itself. */
 export async function openPairing(door: Door, asked: Asked): Promise<Pairing> {
-  const { kind, bridge, cfg } = door;
+  const { kind, bridge, cfg, log } = door;
   await capabilitiesOf(bridge, kind);
-  const since = asked.self
+  const account = await guessed(door, asked);
+  const since = await modeFor(log, kind.service, account, asked.mode) === "self"
     ? undefined
-    : await historyFrom(door, await guessed(door, asked), new Date().toISOString());
+    : await historyFrom(door, account, new Date().toISOString());
   return await answerOf<Pairing>(bridge, "POST", "/sessions", {
     owner: tenantOf(door.root, cfg),
     ...(asked.phone ? { phone_number: digits(asked.phone) } : {}),
@@ -221,25 +222,24 @@ async function selfOf(
 }
 
 /** An account that is in, written: its session's rule, the anchor row, the owner's
- *  membership, the note. Each sign-in says anew whether the account is kept to its chat
- *  with itself. `opened` is when the pairing was: what the log heard of the account by then
- *  is where its history begins. Answers the account as a person knows it. */
+ *  membership, the note. `opened` is when the pairing was: what the log heard of the account
+ *  by then is where its history begins. Answers the account as a person knows it. */
 export async function land(
   door: Door,
   { address, session }: Paired,
-  { agent, self }: Asked,
+  { agent, mode: asked }: Asked,
   opened: string,
 ): Promise<string> {
   const { kind, bridge, root, cfg, log } = door;
   const { service, label } = kind;
-  if (self && !agent) throw noSelfShared();
+  const mode = await modeFor(log, service, address, asked);
   const { history } = await capabilitiesOf(bridge, kind);
   const named = await selfOf(bridge, session);
   // what the pairing does not bring by itself is read after it (`history.ts`)
-  const since = self || history?.at_pairing !== false
+  const since = mode === "self" || history?.at_pairing !== false
     ? undefined
     : await historyFrom(door, address, opened);
-  await hear(bridge, session, self);
+  await hear(bridge, session, mode === "self");
   const now = new Date().toISOString();
   await log.upsertConnections([{
     service,
@@ -253,7 +253,7 @@ export async function land(
       organization_id: tenantOf(root, cfg),
       delivery: cfg.delivery,
       ...(agent ? { mirrors: { self: address } } : {}),
-      [SELF_ONLY]: self ? true : null,
+      ...modeMarks(mode),
       history: since ? { since, until: now } : null,
     },
   }]);
@@ -276,8 +276,7 @@ export async function land(
     parts: [{
       type: "text",
       kind: "text",
-      text: `${label} connected: ${who} → ${agent ?? "the org"}` +
-        (self ? ", its chat with itself alone" : ""),
+      text: `${label} connected: ${who} → ${agent ?? "the org"}${modeWords(mode)}`,
     }],
   };
   await log.publish(note);
@@ -293,7 +292,7 @@ export const grantSender = (service: string): string => `${service}-connect`;
 export async function settle(
   door: Door,
   paired: Paired,
-  { ticket, extra }: TicketRow,
+  { ticket }: TicketRow,
   gate: Gate,
   opened: string,
 ): Promise<{ who: string } | { refused: string }> {
@@ -306,7 +305,7 @@ export async function settle(
     return verdict;
   }
   try {
-    const who = await land(door, paired, { ...verdict, self: extra.self === true }, opened);
+    const who = await land(door, paired, verdict, opened);
     await gate.landed(ticket, address);
     return { who };
   } catch (err) {

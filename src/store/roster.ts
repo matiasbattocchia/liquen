@@ -15,7 +15,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentRow } from "./agents.ts";
-import { type ConnectionRow, selfOnly } from "./connections.ts";
+import { type ConnectionRow, selfOnly, UNMIRRORED } from "./connections.ts";
 
 /** A phone as the wire spells it: digits only. A declared handle may carry `+`, spaces or
  *  dashes; a WhatsApp address never does. */
@@ -60,7 +60,8 @@ export function bindRoster(db: DatabaseSync): void {
  *               `"*"` gives no rows: it names nobody, and who steers by it is whoever
  *               writes in the agent's steering room (the mirror's to read)
  *   aliases     (service, connection, conversation, agent_id, principal, live, raw)
- *               the mind surfaces, each read off `extra.mirrors` or derived beside it:
+ *               the mind surfaces, each read off `extra.mirrors` or derived beside it, none
+ *               of them on an account the mind is kept off (`extra.unmirrored`):
  *               self   on a connection the agent owns, its self-conversation
  *                      (`mirrors.self`, or the number itself on WhatsApp) — a revoked
  *                      one still listed, `live` 0
@@ -97,20 +98,24 @@ CREATE TEMP VIEW IF NOT EXISTS principals AS
   WHERE a.principals IS NULL
     AND EXISTS (SELECT 1 FROM connections c WHERE c.agent_id = a.agent_id);
 CREATE TEMP VIEW IF NOT EXISTS aliases AS
+  WITH mirrored AS NOT MATERIALIZED (
+    SELECT service, address, agent_id, extra, deleted_at FROM connections
+    WHERE json_extract(extra, '$.${UNMIRRORED}') IS NOT 1
+  )
   SELECT service, address AS connection,
          coalesce(json_extract(extra, '$.mirrors.self'),
                   CASE service WHEN 'whatsapp' THEN address END) AS conversation,
          agent_id, agent_id AS principal,
          deleted_at IS NULL AND json_extract(extra, '$.state') IS NOT 'signed_out' AS live,
          json_extract(extra, '$.raw') IS 1 AS raw
-  FROM connections
+  FROM mirrored
   WHERE agent_id IS NOT NULL
     AND (json_extract(extra, '$.mirrors.self') IS NOT NULL OR service = 'whatsapp')
   UNION ALL
   SELECT c.service, c.address, digits(w.phone), c.agent_id, p.principal,
          json_extract(c.extra, '$.state') IS NOT 'signed_out',
          json_extract(c.extra, '$.raw') IS 1
-  FROM connections c
+  FROM mirrored c
     JOIN principals p ON p.agent_id = c.agent_id
     JOIN agents w ON w.agent_id = p.principal
   WHERE c.deleted_at IS NULL AND c.service = 'whatsapp'
@@ -119,14 +124,14 @@ CREATE TEMP VIEW IF NOT EXISTS aliases AS
   SELECT c.service, c.address, d.value, c.agent_id, d.key,
          json_extract(c.extra, '$.state') IS NOT 'signed_out',
          json_extract(c.extra, '$.raw') IS 1
-  FROM connections c, json_each(json_extract(c.extra, '$.mirrors.dms')) d
+  FROM mirrored c, json_each(json_extract(c.extra, '$.mirrors.dms')) d
     JOIN principals p ON p.agent_id = c.agent_id AND p.principal = d.key
   WHERE c.deleted_at IS NULL AND d.type = 'text'
   UNION ALL
   SELECT c.service, c.address, d.value, d.key, d.key,
          json_extract(c.extra, '$.state') IS NOT 'signed_out',
          json_extract(c.extra, '$.raw') IS 1
-  FROM connections c, json_each(json_extract(c.extra, '$.mirrors.dms')) d
+  FROM mirrored c, json_each(json_extract(c.extra, '$.mirrors.dms')) d
     JOIN principals p ON p.agent_id = d.key AND p.principal = d.key
   WHERE c.deleted_at IS NULL AND c.agent_id IS NULL AND d.type = 'text'
     AND coalesce(
@@ -137,6 +142,6 @@ CREATE TEMP VIEW IF NOT EXISTS aliases AS
   SELECT c.service, c.address, r.value, r.key, NULL,
          json_extract(c.extra, '$.state') IS NOT 'signed_out',
          json_extract(c.extra, '$.raw') IS 1
-  FROM connections c, json_each(json_extract(c.extra, '$.mirrors.rooms')) r
+  FROM mirrored c, json_each(json_extract(c.extra, '$.mirrors.rooms')) r
     JOIN agents a ON a.agent_id = r.key
   WHERE c.deleted_at IS NULL AND c.agent_id IS NULL AND r.type = 'text';`;

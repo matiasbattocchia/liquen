@@ -8985,6 +8985,32 @@ Open:
 - A `gap` is said in the run log and not read back, though the bridge can be asked for a
   chat's history.
 
+### `--others`: an account with the mirror off (2026-12-27) — BUILT
+
+matias asked for a third way to connect an account, "a way to turn off the mind mirroring in
+that account", on every service that mirrors. It takes the mirror off and changes nothing
+else. Leaving the chat with oneself out too, as the complement of `--self`, was drawn first
+and dropped by matias: it would have been an exception to it.
+
+- **One place.** A mind surface is a row of the `aliases` view, for the mirror, the ingest,
+  the visibility law, `send` and presence alike. So the mode is a mark on the account's row
+  that the view reads (`extra.unmirrored`), in both stores, and no connector has a line for
+  it.
+- **A mode, and three names for it.** `--self` was a yes or no that every sign-in said anew,
+  so signing in again without it opened the account whole. It is now `full`, `self` or
+  `others`, by a flag at the door or `mode` in the `connect` tool (`self: true` before), and
+  a sign-in that names none keeps the row's, for `self` as well. `--full` is the way back.
+- **What was already on the chat with oneself comes into view.** The mirror's copies there are
+  rows of the log like any other, and an account turned to `others` shows them to its agent
+  in that conversation. They are its own words and its owner's.
+
+Open:
+
+- An agent refuses to `send` to an address the roster gives its principal ("that address is
+  your principal"), on every service. On WhatsApp a number's chat with itself is that very
+  address, so with `--others` the agent reads that chat and is refused when it writes there.
+  Telegram, Slack and Teams name the chat by an id, and there it writes.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

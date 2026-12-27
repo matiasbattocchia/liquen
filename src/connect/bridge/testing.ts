@@ -120,6 +120,10 @@ export function fakeDoor(
           mind: "mind@ana",
           ...(opts.phone ? { phone: opts.phone } : {}),
         }]),
+      connection: (service: string, address: string) =>
+        Promise.resolve(
+          opts.rows?.find((r) => r.service === service && r.address === address) ?? null,
+        ),
       connections: () => Promise.resolve(opts.rows ?? []),
       aliases: () => Promise.resolve([]),
       read: (q: ReadQuery) => {

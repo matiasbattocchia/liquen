@@ -7,6 +7,7 @@
  * on the ticket, and a restart goes on from there.
  */
 
+import type { Mode } from "../../store/connections.ts";
 import type { SignInFlow, Word } from "../signin.ts";
 import {
   follow,
@@ -46,7 +47,8 @@ export function createWhatsappSignIn(opts: DoorOptions = {}): SignInFlow {
 
     async run(t, ctx, gate, signal) {
       const at = await door(ctx);
-      const { pair, pending, opened = new Date().toISOString() } = t.extra as {
+      const { mode, pair, pending, opened = new Date().toISOString() } = t.extra as {
+        mode?: Mode;
         pair?: string;
         pending?: string;
         opened?: string;
@@ -56,7 +58,7 @@ export function createWhatsappSignIn(opts: DoorOptions = {}): SignInFlow {
       else {
         pairing = await openPairing(at, {
           ...(t.agentId ? { agent: t.agentId } : {}),
-          self: t.extra.self === true,
+          ...(mode ? { mode } : {}),
           ...(pair ? { phone: pair } : {}),
         });
         await gate.note(t.ticket, { pending: pairing.pairing, opened });

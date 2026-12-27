@@ -5,7 +5,7 @@ import { membersAt } from "../../testing.ts";
 import type { Draft, Event, MessageEvent } from "../../types.ts";
 import { newId } from "../../store/id.ts";
 import type { Appender } from "../../store/log.ts";
-import type { ConnectionRow, MembershipRow } from "../../store/connections.ts";
+import { type ConnectionRow, type MembershipRow, modeOf } from "../../store/connections.ts";
 import { fakeGate, ticket } from "../testing.ts";
 
 const LINKED_AT = "2026-10-20T00:00:00.000Z";
@@ -32,6 +32,11 @@ const TICKETS = [
     service: "slack",
     agentId: "ana",
     extra: { scopes: SCOPES, email: "ana@example.com" },
+  }),
+  ticket("t-others", {
+    service: "slack",
+    agentId: "ana",
+    extra: { scopes: SCOPES, mode: "others" },
   }),
 ];
 
@@ -76,6 +81,7 @@ async function withOAuth(
     emailOf: () => Promise.resolve("ana@example.com"),
     // the map's write side in miniature: the grant creates anchor + binding (§4)
     store: {
+      connection: () => Promise.resolve(null),
       upsertConnections: (rows) => {
         connections.push(...rows);
         return Promise.resolve();
@@ -202,6 +208,8 @@ Deno.test("callback: exchanges the code and lands the leg as a paste would — b
             connected_at: LINKED_AT,
             error: null,
             mirrors: { self: "D0SELF" },
+            self_only: null,
+            unmirrored: null,
           },
         },
       ]);
@@ -216,6 +224,13 @@ Deno.test("callback: exchanges the code and lands the leg as a paste would — b
       assertStringIncludes((note.parts[0] as { text: string }).text, "ana (slack user U9)");
     },
   );
+});
+
+Deno.test("callback: the leg lands in the mode the ticket asked for", async () => {
+  await withOAuth(async ({ start, callback, connections }) => {
+    assertEquals((await callback("c1", stateOf(await start("t-others")))).status, 200);
+    assertEquals(connections.map((c) => modeOf(c)), ["full", "others"]); // the workspace, the leg
+  });
 });
 
 Deno.test("callback: a state cannot be used twice (replay dies)", async () => {

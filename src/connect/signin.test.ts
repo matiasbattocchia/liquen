@@ -86,6 +86,7 @@ async function harness(
         Promise.resolve(
           ["ana", "bo"].map((agentId) => ({ agentId, mind: `mind@${agentId}` })),
         ),
+      connection: () => Promise.resolve(null),
       connections: () => Promise.resolve(opts.connections ?? []),
       aliases: () => Promise.resolve([]),
       read: () => Promise.resolve([]),
@@ -432,20 +433,26 @@ Deno.test("open: a grant for a name off the roster is refused in a sentence", as
   }
 });
 
-Deno.test("open: self is asked of an owned account on a service with a chat with itself, or refused before any ticket", async () => {
+Deno.test("open: a mode the account cannot take is refused before any ticket; whoever joins an open one says the mode last", async () => {
   const h = await harness({ svc: linkFlow(), whatsapp: linkFlow() });
   try {
     await assertRejects(
-      () => h.signIns.open({ service: "svc", agent: "ana", self: true }),
+      () => h.signIns.open({ service: "svc", agent: "ana", mode: "others" }),
       Error,
-      "svc keeps no account to its chat with itself: telegram and whatsapp do",
+      "svc takes no `others`",
     );
     await assertRejects(
-      () => h.signIns.open({ service: "whatsapp", self: true }),
+      () => h.signIns.open({ service: "whatsapp", mode: "self" }),
       Error,
-      "a shared account has no owner",
+      "a shared one has none",
     );
     assertEquals(await h.creds.tickets(), []);
+    const mode = async () => (await h.creds.tickets()).map((t) => t.extra.mode);
+    await h.signIns.open({ service: "whatsapp", agent: "ana" });
+    assertEquals(await mode(), [undefined]);
+    await h.signIns.open({ service: "whatsapp", agent: "ana", mode: "others" });
+    await h.signIns.open({ service: "whatsapp", agent: "ana" });
+    assertEquals(await mode(), ["others"]);
   } finally {
     await h.close();
   }

@@ -1144,14 +1144,24 @@ acts as must be the agent's alone: a person also running that number on WhatsApp
 would read the mind's traffic and could write into it. That is a deployment rule, not a
 classifier's — it cannot be checked, only kept.
 
-**An account kept to its chat with itself.** An owned WhatsApp or Telegram account may be
-connected for its self chat alone (`extra.self_only`, set by the sign-in): its owner steers
-the agent there, and nothing else on the account is the agent's. The log's frontier gate
-takes a new row on it only in that chat or in the grant note's conversation, whoever writes
-it, so nothing else the wire says on the account lands and no agent sends through it; the
-agent does not speak through it, its ingest leaves out the rest before the gate is asked,
-and it imports no history. It is still the agent's account, so the agent is a person's and
-steers itself.
+**How much of an account, and whether the mind is on it.** The owner of an account connects
+it one of three ways, said at the sign-in and kept on the row; a sign-in that says none
+leaves the account as it was, and a new one is `full`.
+
+- `full` (`--full`): every conversation on it is the agent's to read and to send in, and it
+  hosts the mind's surfaces above.
+- `others` (`--others`, `extra.unmirrored`): the same account with the mirror off. It hosts
+  no surface, so nothing of the mind is written on it and nothing written there steers, its
+  chat with itself and a principal's DM included: those are conversations like any other.
+  For WhatsApp, Telegram, Slack and Microsoft, the ones that can host a surface.
+- `self` (`--self`, `extra.self_only`): the chat with itself alone, on WhatsApp and Telegram.
+  The owner steers there, and nothing else on the account is the agent's. The log's frontier
+  gate takes a new row on it only in that chat or in the grant note's conversation, whoever
+  writes it, so nothing else the wire says on the account lands and no agent sends through
+  it; the agent does not speak through it, its ingest leaves out the rest before the gate is
+  asked, and it imports no history.
+
+In all three it is the agent's account, so the agent is a person's and steers itself.
 
 **A sign-in's history.** A sign-in imports what the log is missing of the account and no
 more: from where the listening stopped, the newest line the wire brought before it, never

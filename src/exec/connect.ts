@@ -18,8 +18,8 @@
  *     one `for` owns, or a shared one. The grant keeps the row's owner.
  *   • a token names itself (`token`), and is the caller's or `for`'s: capability, not
  *     identity, so there is no handle to match and no connection to reconnect.
- *   • `self` keeps a WhatsApp or Telegram account to its chat with itself, its owner's to
- *     steer from (§4). A reconnect keeps the account as it was kept unless the call says.
+ *   • `mode` says how the account is connected (connect/mode.ts), refused where main's
+ *     table opens the sign-in. A call that names none leaves it as it was.
  *
  * WhatsApp goes by pairing code alone, since a QR rotates too fast for a chat: the number
  * is the account's for a reconnect, else the phone on the row the grant is for.
@@ -28,7 +28,7 @@
 import type { ExecTool } from "../xi.ts";
 import type { Json } from "../types.ts";
 import type { Registry } from "../store/agents.ts";
-import { type Connections, selfOnly } from "../store/connections.ts";
+import { type Connections, MODES } from "../store/connections.ts";
 import type { SignInAsk, SignIns, Word } from "../connect/signin.ts";
 import type { TokenArgs } from "../connect/token/grant.ts";
 import { describeCall } from "../describe.ts";
@@ -44,7 +44,7 @@ export function connectSpec(services: string[]) {
         service: { type: "string", enum: services },
         account: { type: "string" },
         for: { type: "string" },
-        self: { type: "boolean" },
+        mode: { type: "string", enum: MODES },
         token: {
           type: "object",
           properties: {
@@ -92,13 +92,14 @@ export async function askOf(
   if (!row) throw new Error(`no agent "${target}"`);
   const account = typeof input.account === "string" ? input.account.trim() : "";
 
-  const self = typeof input.self === "boolean" ? input.self : undefined;
+  const mode = MODES.find((m) => m === input.mode);
+  if (input.mode !== undefined && !mode) throw new Error(`\`mode\` is one of ${MODES.join(", ")}`);
+  const how = mode ? { mode } : {};
   if (service === "token") {
     if (account) {
       throw new Error("a token is no connection: ask again under its name, and it is replaced");
     }
-    if (self) throw new Error("a token is no account: it has no chat with itself");
-    return { service, agent: target, token: tokenOf(input.token) };
+    return { service, agent: target, token: tokenOf(input.token), ...how };
   }
   if (input.token !== undefined) throw new Error("`token` goes with service `token` alone");
 
@@ -111,18 +112,16 @@ export async function askOf(
     if (owner && owner !== deps.agentId && owner !== other) {
       throw new Error(`${service} ${conn.address} is ${owner}'s: only a call for them signs it in`);
     }
-    // a sign-in again keeps the account as it was kept, unless the call says
-    const kept = self ?? selfOnly(conn);
     return {
       service,
       ...(owner ? { agent: owner } : {}),
       account: conn.address,
       ...(service === "whatsapp" ? { pair: conn.address } : {}),
-      ...(kept ? { self: true } : {}),
+      ...how,
     };
   }
 
-  const ask: SignInAsk = { service, agent: target, ...(self ? { self } : {}) };
+  const ask: SignInAsk = { service, agent: target, ...how };
   if (other) {
     if (service === "github") {
       throw new Error("GitHub takes no `for`: its account carries no handle the row keeps");

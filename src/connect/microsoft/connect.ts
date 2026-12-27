@@ -41,6 +41,8 @@ import { readConfig } from "../../org.ts";
 import { callbackAddress, ingestAddress, reachLine } from "../../edge.ts";
 import { declared, printNext, requireEdge } from "../declare.ts";
 import { signInHere, terminalUser } from "../door.ts";
+import { modeFlag, modeRefused, modeWords } from "../mode.ts";
+import type { SignInAsk } from "../signin.ts";
 import { SPEC } from "./config.ts";
 import { entry } from "../../entry.ts";
 
@@ -113,7 +115,9 @@ export function appGuide(callback: string, scopes: string[]): string {
 }
 
 const USAGE = `usage: liquen connect microsoft app
-       liquen connect microsoft account [agent] [--shared] [--app <client_id>] [--scopes "…"]
+       liquen connect microsoft account [agent] [--others | --full] [--app <client_id>]
+                                        [--scopes "…"]
+       liquen connect microsoft account --shared [--app <client_id>] [--scopes "…"]
 
   Connect Microsoft 365 from this terminal — the app registration into the vault, an
   account through the browser here; knobs: connections.microsoft.
@@ -123,6 +127,11 @@ const USAGE = `usage: liquen connect microsoft app
   account   sign a Microsoft account in: [agent]'s (default: your OS username) or, with
             --shared, one nobody owns; --app picks the registration when the vault holds
             several; --scopes overrides the catalog's (space- or comma-separated)
+  --full    a member's Teams chat with themselves mirrors their agent's mind and steers it:
+            how a new account is connected
+  --others  as --full, with the mirror off: nothing of the agent's mind is written on the
+            account, and nothing written there steers it. Nothing else differs. With
+            neither, an account signed in again stays as it was
   --dir <org>   the org, when run from elsewhere`;
 
 if (import.meta.main) {
@@ -132,7 +141,7 @@ if (import.meta.main) {
     helpFlag(org.args, USAGE);
     const root = findRoot(org);
     const store = await openStore(root);
-    const [verb, ...rest] = org.args;
+    const { mode, args: [verb, ...rest] } = modeFlag(org.args);
 
     const flags = new Map<string, string>();
     const positional: string[] = [];
@@ -183,14 +192,21 @@ if (import.meta.main) {
       } else if (verb === "account") {
         const agent = flags.has("shared") ? undefined : positional[0] ?? terminalUser();
         const scopes = flags.get("scopes")?.split(/[ ,]+/).filter(Boolean);
+        const ask: SignInAsk = {
+          service: SERVICE,
+          ...(agent ? { agent } : {}),
+          ...(mode ? { mode } : {}),
+        };
+        const refused = modeRefused(ask);
+        if (refused) throw refused;
         const { edge } = await readConfig(root);
         await requireEdge(root);
         console.error(
-          `Connecting a Microsoft account${agent ? ` for "${agent}"` : " (org — ownerless)"}.\n`,
+          `Connecting a Microsoft account${agent ? ` for "${agent}"` : " (org — ownerless)"}` +
+            `${modeWords(mode)}.\n`,
         );
         const code = await signInHere(root, {
-          service: SERVICE,
-          ...(agent ? { agent } : {}),
+          ...ask,
           ...(flags.get("app") ? { app: flags.get("app") } : {}),
           ...(scopes?.length ? { scopes } : {}),
         }, {
