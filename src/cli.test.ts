@@ -38,6 +38,7 @@ Deno.test({
           ...args,
         ],
         cwd: root,
+        env: { LIQUEN_JOB: "" }, // a person's shell, whoever runs the suite
         stdout: "piped",
         stderr: "piped",
       }).output();
@@ -96,6 +97,7 @@ const starting = (sandbox: null | "bwrap") => async () => {
         "¿dónde estás?",
       ],
       cwd: here,
+      env: { LIQUEN_JOB: "" }, // a person's shell, whoever runs the suite
       stdout: "piped",
       stderr: "piped",
     }).output();

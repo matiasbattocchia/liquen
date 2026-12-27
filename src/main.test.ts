@@ -16,6 +16,7 @@ import type { ModelTransport } from "./mu.ts";
 import { canned, scripted } from "./testing.ts";
 import { readTurns } from "./turns.ts";
 import { poke, removeAgent, upsertAgent } from "./roster.ts";
+import { principalDoor } from "./run.ts";
 import { onFiles } from "./store/seed.ts";
 import { databaseOf, storeAt } from "./store/mod.ts";
 import { encodeBase64 } from "@std/encoding/base64";
@@ -872,7 +873,7 @@ Deno.test({
     const { transport } = scripted([reply("hecho")]);
     const main = await start({ dir, debounceMs: 0, principals: [agent("1")] }, { transport });
     try {
-      const conn = await Deno.connect({ transport: "unix", path: `${dir}/agents/a1/door.sock` });
+      const conn = await Deno.connect({ transport: "unix", path: principalDoor(dir, "a1") });
       const statuses: { status: string; after?: string }[] = [];
       const replies: ((r: Record<string, unknown>) => void)[] = [];
       (async () => {
@@ -1206,9 +1207,10 @@ Deno.test({
   },
 });
 
-/** An attach client on an agent's door, by hand: newline-JSON requests answered in order. */
-async function door(dir: string, agent: string) {
-  const conn = await Deno.connect({ transport: "unix", path: `${dir}/agents/${agent}/door.sock` });
+/** A client on an agent's door, on its principal's socket or on the one `path` names, by hand:
+ *  newline-JSON requests answered in order. */
+async function door(dir: string, agent: string, path = principalDoor(dir, agent)) {
+  const conn = await Deno.connect({ transport: "unix", path });
   const replies: ((r: Record<string, unknown>) => void)[] = [];
   (async () => {
     const lines = conn.readable.pipeThrough(new TextDecoderStream())
@@ -1259,7 +1261,7 @@ Deno.test({
           extra: { backfill: true },
         } as Draft<MessageEvent>,
       ]);
-      const client = await door(dir, "a1");
+      const client = await door(dir, "a1", `${dir}/agents/a1/door.sock`);
       const page = async (ref: unknown) =>
         (await main.log.read({
           conversation: "build@a1",

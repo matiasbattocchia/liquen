@@ -308,7 +308,7 @@ Deno.test({
   async fn() {
     const { dir, log, config, down } = await up();
     try {
-      const client = await rawClient(dir);
+      const client = await rawClient(dir, ownDoor(dir));
       const bad = await client.request({ op: "call", tool: "search", bash: 3 });
       assertEquals(bad.ok, false);
       const bash = "01a0fd7f-cde6-7000-8000-412733bbb999";
@@ -337,11 +337,14 @@ Deno.test({
   },
 });
 
+/** ana's own socket, the one her scripts reach. */
+const ownDoor = (dir: string) => `${dir}/agents/ana/door.sock`;
+
 /** A raw attach client — the interface's half of the wire, newline-JSON by hand:
  *  requests answered in order, {event}/{delta}/{status} pushed after a tail (a reply
  *  always carries `ok`; a push never does). */
-/** A client on ana's own socket, or on the one `path` names (the principal's). */
-async function rawClient(dir: string, path = `${dir}/agents/ana/door.sock`) {
+/** A client on the principal's socket of ana's door, or on the one `path` names (her own). */
+async function rawClient(dir: string, path = principalDoor(dir, "ana")) {
   const conn = await Deno.connect({ transport: "unix", path });
   const events: Event[] = [];
   const deltas: unknown[] = [];
@@ -441,6 +444,74 @@ Deno.test({
 });
 
 Deno.test({
+  name:
+    "door: each socket has one voice — the agent's own answers no card and says no word as its principal, running or paused, and the principal's makes no call",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    const dir = await Deno.makeTempDir({ prefix: "mu-door-" });
+    const log = await openLog(`${dir}/log`);
+    await members(log, "ana");
+    const born: string[] = [];
+    const port = (session: string) => {
+      born.push(session);
+      return Promise.resolve(log);
+    };
+    const doors = await installDoors(dir, [{ ...AGENT, port }]);
+    try {
+      // a made-up step of the agent's, waiting on its principal
+      await log.publish(cardFor("01a0fd7f-cde6-7000-8000-412733ccc333"));
+      const before = (await log.read()).length;
+      const refused = async (path: string, whose: string, takes: string, reqs: object[]) => {
+        for (const req of reqs as Record<string, unknown>[]) {
+          const c = await rawClient(dir, path);
+          assertEquals(await c.request({ ...req, session: "other" }), {
+            ok: false,
+            error: `the ${whose} door takes ${takes}, not "${req.op}"`,
+          });
+          c.conn.close();
+        }
+      };
+      const own = [ownDoor(dir), "agent's own", "call, object, secret"] as const;
+      const principal = [
+        principalDoor(dir, "ana"),
+        "principal's",
+        "message, permission_response, control, tail",
+      ] as const;
+      for (const paused of [false, true]) {
+        await doors.open({ ...AGENT, port, paused });
+        await refused(...own, [
+          { op: "permission_response", text: "/y" },
+          { op: "permission_response", text: "/y all" },
+          { op: "message", text: "go on", sender: { address: "ana" } },
+          { op: "control", kind: "cancel" },
+          { op: "tail" },
+          { op: "tail", observe: true, recall: 5 },
+          { op: "nope" },
+        ]);
+        await refused(...principal, [
+          { op: "call", tool: "search", input: {} },
+          { op: "object", uri: "storage://media/x.png" },
+          { op: "secret", name: "sign" },
+          { op: "nope" },
+        ]);
+      }
+      // nothing was written, no session was born, and the card still waits on its principal
+      assertEquals((await log.read()).length, before);
+      assertEquals(born, []);
+      assertEquals(
+        (await log.gates({ agentId: "ana", sessionId: "mind" })).map((c) => c.payload.ref_id),
+        ["01a0fd7f-cde6-7000-8000-412733ccc333"],
+      );
+    } finally {
+      await doors.close();
+      await log.close();
+      await Deno.remove(dir, { recursive: true });
+    }
+  },
+});
+
+Deno.test({
   name: "door: a verdict is read off the line — its handle, its scope, its reason, its reach",
   sanitizeResources: false,
   sanitizeOps: false,
@@ -487,7 +558,7 @@ Deno.test({
   async fn() {
     const { dir, log, down } = await up();
     try {
-      const client = await rawClient(dir);
+      const client = await rawClient(dir, ownDoor(dir));
       for (const input of [null, [], "text", 3, true]) {
         const r = await client.request({ op: "call", tool: "search", input });
         assertEquals(r.ok, false, `refused: ${JSON.stringify(input)}`);
@@ -648,7 +719,7 @@ Deno.test({
     };
     try {
       // a client that asks for the stream and then reads nothing — a wedged interface
-      const conn = await Deno.connect({ transport: "unix", path: `${dir}/agents/ana/door.sock` });
+      const conn = await Deno.connect({ transport: "unix", path: principalDoor(dir, "ana") });
       await conn.write(new TextEncoder().encode(JSON.stringify({ op: "tail" }) + "\n"));
       await wait(() => doors.attachments() === 1);
       await new Promise((r) => setTimeout(r, 100)); // the tail is registered
@@ -926,8 +997,12 @@ Deno.test({
       const refused = await c.request({ op: "message", text: "hola" });
       assertEquals(refused.ok, false);
       assertStringIncludes(String(refused.error), "paused");
-      assertEquals((await c.request({ op: "call", tool: "search", input: {} })).ok, false);
       assertEquals((await c.request({ op: "control", kind: "cancel" })).ok, false);
+      const own = await rawClient(dir, ownDoor(dir));
+      const call = await own.request({ op: "call", tool: "search", input: {} });
+      assertEquals(call.ok, false);
+      assertStringIncludes(String(call.error), "paused");
+      own.conn.close();
       assertEquals((await log.read()).length, 0);
       // a read: the tail opens, and what lands in the room reaches it
       assertEquals((await c.request({ op: "tail" })).ok, true);
@@ -1201,7 +1276,7 @@ Deno.test({
       output_tokens: 1,
     });
     const watch = async (observe: boolean) => {
-      const conn = await Deno.connect({ transport: "unix", path: `${dir}/agents/ana/door.sock` });
+      const conn = await Deno.connect({ transport: "unix", path: principalDoor(dir, "ana") });
       const seen: string[] = [];
       const w = wire(conn, {
         event: (e) => seen.push(`event ${e.payload?.turn_id ?? e.type}`),

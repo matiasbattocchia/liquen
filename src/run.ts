@@ -7,8 +7,8 @@
  * org left them: every process that makes `run/` or a file in it goes through `runDir`. No
  * agent reaches into it: an agent's door lives in its own folder, the egress proxy is a TCP
  * port, and each socket here is spoken to by the org's own processes alone. So whoever runs
- * a `liquen` command on the org is the user the org runs as, and the agents' doors are
- * served here again, as the principal's (`principalDoor`).
+ * a `liquen` command on the org is the user the org runs as, and what an agent's principal
+ * says to it goes in here (`principalDoor`).
  */
 
 /** The folder's name, under the data root. */
@@ -38,8 +38,8 @@ export function runDir(data: string): string {
 /** The folder of the principal's doors, in `run/`. */
 const DOORS = "doors";
 
-/** The principal's door to an agent (door.ts): the agent's door served again in `run/`,
- *  where no agent reaches, under the data root `data`. */
+/** The principal's socket of an agent's door (door.ts), where messages, approvals, cuts and
+ *  tails go: in `run/`, where no agent reaches, under the data root `data`. */
 export function principalDoor(data: string, agentId: string): string {
   return `${data}/${RUN}/${DOORS}/${agentId}.sock`;
 }

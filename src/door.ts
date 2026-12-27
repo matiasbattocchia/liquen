@@ -2,15 +2,20 @@
  * door.ts — the syscall boundary AND the attach seam (DESIGN §9): how anything in user
  * space — a script, an interface — reaches the log.
  *
- * One door per agent, served by main on two unix sockets: `agents/<name>/door.sock`, the
- * agent's own, in its folder, and `run/doors/<name>.sock`, the principal's, in the
- * harness's own folder (run.ts), out of every bubble's view and every agent's user's
- * reach. A `call` is a
- * tool_use in the agent's name — the same event the model's own call is, ruled by the same
- * permission table and answered by the same branch `act` answers a fresh call with, on the
- * agent's scoped port (§2, §9) — and the door replies with its answer, the one the model
- * would have read: search's hits, a send's receipt, `pending_approval` for an ask. One
- * path, so a policy on ANY tool rules scripts and model alike. The use lands with its
+ * One door per agent, served by main on two unix sockets, each with ONE VOICE:
+ * `agents/<name>/door.sock`, in the agent's folder, speaks for the agent, and takes what its
+ * scripts ask, `call` · `object` · `secret`; `run/doors/<name>.sock`, in the harness's own
+ * folder (run.ts), speaks for its principal, and takes what an interface says, `message` ·
+ * `permission_response` · `control` · `tail`. No verb is on both, so what an agent runs
+ * neither answers a card of its own nor says a word as its principal. `run/` is out of every
+ * bubble's view and every agent's user's reach; a bare shell runs as the user, reaches it as
+ * it reaches everything, and there the line is convention.
+ *
+ * A `call` is a tool_use in the agent's name — the same event the model's own call is, ruled
+ * by the same permission table and answered by the same branch `act` answers a fresh call
+ * with, on the agent's scoped port (§2, §9) — and the door replies with its answer, the one
+ * the model would have read: search's hits, a send's receipt, `pending_approval` for an ask.
+ * One path, so a policy on ANY tool rules scripts and model alike. The use lands with its
  * answer in one write, so no turn finds it unanswered. What is said of the call after that
  * (a ruling, the run it allows, a send's fate) is the mind's, and wakes it. Over the log the
  * door's whole authority is the agent's scoped port, so it never acts as root there. The
@@ -25,14 +30,14 @@
  * a bubble's view holds the agent's own folder and no peer's, so the one door a bubbled
  * shell reaches is its own; a bare shell reaches every door, and there the door is
  * convention, like the rest of the exec plane. The same proof is the whole of a `secret`
- * operation's: the agent it is done for is the socket's. One principal per agent
- * makes the same proof cover the principal verbs: whoever may open this socket may speak
- * as this agent's principal, and `sender` is how they sign that speech — a display name,
- * inside an envelope the door already pinned to this agent's mind.
+ * operation's: the agent it is done for is the socket's. One principal per agent makes the
+ * principal's socket prove as much: whoever may open it is this agent's principal, and
+ * `sender` is how they sign what they say — a display name, inside an envelope the door
+ * already pinned to this agent's mind.
  *
  * The wire, newline-JSON, requests answered in order per connection. Every verb takes an
  * optional `session` — the bare name of the session it speaks to (§4); absent, the mind.
- * Naming one is what births it:
+ * Naming one is what births it. The agent's socket:
  *   call                 {op, tool, input, session?,     → tool_use, gated as ever,
  *                         bash?}                           answered → {ok, id, output,
  *                                                          is_error?}. `bash` names the
@@ -40,16 +45,6 @@
  *                                                          calling (`Extra.bash`): its
  *                                                          answer wakes nobody, and the
  *                                                          window folds it into that call
- *   message              {op, text, sender?, session?}   → the principal's half of the
- *                                                          complex (no turn_id, §3) → {ok, id}
- *   permission_response  {op, text, sender?,  → the principal's `/y` · `/n` line, read
- *                         session?}             against the open cards (`verdict.ts`): a
- *                                               settlement per card it answers, the first
- *                                               carrying the line → {ok, id, refs, verdict}
- *   control              {op, kind, sender?, session?}   → the principal's hard stop,
- *                                                          typed: `cancel`
- *                                                          cuts the session's running turn
- *                                                          (§2) → {ok, id}
  *   object               {op, uri, session?}             → a kept object's bytes (§8), when
  *                                                          an event the session can read
  *                                                          references it → {ok, mime, data}
@@ -61,7 +56,18 @@
  *                                                          what `liquen-sign` asks a
  *                                                          signature of. No session: it
  *                                                          writes nothing to the log
- *   tail          {op, from?, session?, recall?,
+ * The principal's:
+ *   message              {op, text, sender?, session?}   → the principal's half of the
+ *                                                          complex (no turn_id, §3) → {ok, id}
+ *   permission_response  {op, text, sender?,  → the principal's `/y` · `/n` line, read
+ *                         session?}             against the open cards (`verdict.ts`): a
+ *                                               settlement per card it answers, the first
+ *                                               carrying the line → {ok, id, refs, verdict}
+ *   control              {op, kind, sender?, session?}   → the principal's hard stop,
+ *                                                          typed: `cancel`
+ *                                                          cuts the session's running turn
+ *                                                          (§2) → {ok, id}
+ *   tail         {op, from?, session?, recall?,
  *                  model?, effort?, provider?,
  *                  observe?}                     → {ok, recalled?, spend?} — then the
  *                                                  connection also PUSHES: {event} per row
@@ -259,13 +265,28 @@ function pushStatus(t: Tailer, line: Status): void {
   }
 }
 
+/** A socket of a door: whose it is, and the verbs it takes. */
+interface Voice {
+  whose: string;
+  takes: string[];
+}
+
+/** The agent's own socket: what its scripts and its file binaries ask. */
+const AGENT: Voice = { whose: "agent's own", takes: ["call", "object", "secret"] };
+
+/** The principal's: what an interface says. */
+const PRINCIPAL: Voice = {
+  whose: "principal's",
+  takes: ["message", "permission_response", "control", "tail"],
+};
+
 /** Serve one door per agent under `dir` — a unix socket in each agent's own folder, and
  *  the principal's beside the harness's other sockets (`principalDoor`). */
 export async function installDoors(dir: string, agents: DoorAgent[] = []): Promise<Doors> {
   /** One agent's door: who answers it now, its sockets, and the connections it holds. */
   interface Door {
     agent: DoorAgent;
-    sockets: { listener: Deno.Listener; path: string }[];
+    sockets: { listener: Deno.Listener; path: string; voice: Voice }[];
     conns: Set<Deno.Conn>;
     serving: Promise<void>[];
   }
@@ -275,13 +296,13 @@ export async function installDoors(dir: string, agents: DoorAgent[] = []): Promi
   // busy edge, since the edge itself was pushed before the tail existed
   const running = new Set<string>();
 
-  const listen = async (path: string) => {
+  const listen = async (path: string, voice: Voice) => {
     try {
       await Deno.remove(path); // a stale socket from a crashed run refuses the bind
     } catch { /* none */ }
     const listener = Deno.listen({ transport: "unix", path });
     await Deno.chmod(path, 0o600);
-    return { listener, path };
+    return { listener, path, voice };
   };
 
   const open = async (agent: DoorAgent) => {
@@ -292,20 +313,20 @@ export async function installDoors(dir: string, agents: DoorAgent[] = []): Promi
     }
     const home = `${dir}/agents/${agent.agentId}`;
     await Deno.mkdir(home, { recursive: true });
-    // the principal's first: a client that finds the agent's socket finds it too
     principalDoors(dir);
-    const principal = await listen(principalDoor(dir, agent.agentId));
-    const mine = await listen(`${home}/door.sock`);
+    const principal = await listen(principalDoor(dir, agent.agentId), PRINCIPAL);
+    const mine = await listen(`${home}/door.sock`, AGENT);
     // the agent's alone: connecting takes write permission on the socket, so its owner
     // is the agent's uid and no peer holds a bit on it
     await own(mine.path, agentUser(agent.agentId));
     const cast = new Set<Tailer>();
     casts.set(agent.agentId, cast);
     const door: Door = { agent, sockets: [mine, principal], conns: new Set(), serving: [] };
-    door.serving = door.sockets.map(({ listener }) =>
+    const busy = (session: string) => running.has(`${agent.agentId}/${session}`);
+    door.serving = door.sockets.map(({ listener, voice }) =>
       accepting(listener, (conn) => {
         door.conns.add(conn);
-        serve(conn, door.agent, cast, (session) => running.has(`${agent.agentId}/${session}`))
+        serve(conn, door.agent, voice, cast, busy)
           .catch((err) => console.error(`[door] ${agent.agentId}:`, err))
           .finally(() => {
             door.conns.delete(conn);
@@ -371,6 +392,7 @@ export async function installDoors(dir: string, agents: DoorAgent[] = []): Promi
 async function serve(
   conn: Deno.Conn,
   agent: DoorAgent,
+  voice: Voice,
   cast: Set<Tailer>,
   busy: (session: string) => boolean,
 ) {
@@ -447,7 +469,7 @@ async function serve(
       buffered = buffered.slice(nl + 1);
       if (!line.trim()) continue;
       try {
-        await write(await handle(JSON.parse(line), agent, turnId, tail, tune));
+        await write(await handle(JSON.parse(line), agent, voice, turnId, tail, tune));
       } catch (err) {
         await write({ ok: false, error: err instanceof Error ? err.message : String(err) });
       }
@@ -465,10 +487,16 @@ const ORDERS = ["call", "message", "permission_response", "control"];
 async function handle(
   req: Record<string, unknown>,
   agent: DoorAgent,
+  { whose, takes }: Voice,
   turnId: string,
   tail: (session: string, from?: string, observe?: boolean) => Promise<void>,
   tune: (session: string, settings: Tune) => Promise<void>,
 ): Promise<Record<string, unknown>> {
+  // the socket's voice comes before anything the request says: a verb that is not its own is
+  // refused with nothing read, written or born
+  if (!takes.includes(req.op as string)) {
+    throw new Error(`the ${whose} door takes ${takes.join(", ")}, not "${String(req.op)}"`);
+  }
   // an operation with a secret the agent never holds, for the agent the socket names: it
   // speaks to no session, and a paused agent's jobs may still ask it
   if (req.op === "secret") {
@@ -611,39 +639,33 @@ async function handle(
     const mime = mimeOf(keyOf(uri)) ?? sniffMime(bytes) ?? "application/octet-stream";
     return { ok: true, mime, data: encodeBase64(bytes) };
   }
-  if (req.op === "tail") {
-    // what the session thinks with (§9), tried before the tail opens: a provider that cannot
-    // run the model at that effort refuses the attach, never a turn, and nothing is left
-    // attached
-    const settings = tuneOf(req);
-    if (settings) await tune(session, settings);
-    // read the past before opening on the present, so the two never name the same row
-    const observe = req.observe === true;
-    const recalled = req.recall === undefined
-      ? undefined
-      : await recap(port, address, req.recall, observe ? WATCHED : RECALLED);
-    // an observer's recall is paid with the spend of the steps it holds
-    const steps = [
-      ...new Set((recalled ?? []).map((e) => e.payload?.turn_id).filter(isStep)),
-    ];
-    const spend = observe && steps.length && agent.spend ? await agent.spend(steps) : undefined;
-    // the asks still open, by id (§9): standing state off the store, so a surface answers
-    // a card asked before anything its recall reaches
-    const open = (await port.gates({ agentId: agent.agentId, sessionId: session }))
-      .map((c) => c.payload.ref_id);
-    await tail(session, typeof req.from === "string" ? req.from : undefined, observe);
-    return {
-      ok: true,
-      status: "tailing",
-      ...(open.length ? { open } : {}),
-      ...(recalled ? { recalled } : {}),
-      ...(spend ? { spend } : {}),
-    };
-  }
-  throw new Error(
-    `unknown op "${String(req.op)}" — the door speaks call, message, control, ` +
-      "permission_response, tail",
-  );
+  // `tail`, the verb left. What the session thinks with (§9) is tried before the tail opens:
+  // a provider that cannot run the model at that effort refuses the attach, never a turn,
+  // and nothing is left attached
+  const settings = tuneOf(req);
+  if (settings) await tune(session, settings);
+  // read the past before opening on the present, so the two never name the same row
+  const observe = req.observe === true;
+  const recalled = req.recall === undefined
+    ? undefined
+    : await recap(port, address, req.recall, observe ? WATCHED : RECALLED);
+  // an observer's recall is paid with the spend of the steps it holds
+  const steps = [
+    ...new Set((recalled ?? []).map((e) => e.payload?.turn_id).filter(isStep)),
+  ];
+  const spend = observe && steps.length && agent.spend ? await agent.spend(steps) : undefined;
+  // the asks still open, by id (§9): standing state off the store, so a surface answers a
+  // card asked before anything its recall reaches
+  const open = (await port.gates({ agentId: agent.agentId, sessionId: session }))
+    .map((c) => c.payload.ref_id);
+  await tail(session, typeof req.from === "string" ? req.from : undefined, observe);
+  return {
+    ok: true,
+    status: "tailing",
+    ...(open.length ? { open } : {}),
+    ...(recalled ? { recalled } : {}),
+    ...(spend ? { spend } : {}),
+  };
 }
 
 const CONTROLS: readonly ControlKind[] = ["cancel"];

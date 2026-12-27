@@ -424,7 +424,8 @@ const DEPLOYMENT: Entry[] = [
   {
     key: "sandbox",
     value: null,
-    doc: 'where the agents\' shells run: null ⇒ this machine, as you; "bwrap" ⇒ this ' +
+    doc: "where the agents' shells run: null ⇒ this machine, as you, so a shell reaches all " +
+      'you do, your way of approving its steps included; "bwrap" ⇒ this ' +
       "machine, each agent in a bubble of its own (bubblewrap, the recommended way on " +
       "Linux) that sees its own folder, the shared floor, the system and what " +
       "deployment.mounts names, on the network " +

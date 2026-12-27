@@ -8860,6 +8860,36 @@ What is left of a moving cwd is the sticky one, off since 2026-10-09 (`STICKY_CW
 `.cwd` file, `ExecPlane.cwd` and the files port's `cwd` serve it alone. Turned on, it needs the
 recovery back.
 
+### Each socket of a door has one voice (2026-12-27) — LANDED
+
+The agent's own socket took every verb, `permission_response`, `message`, `control` and `tail`
+among them, so a script an agent ran could answer the card its own call had raised, or speak as its
+principal, inside a bubble too: the socket is in the folder a bubble shows. Decided with the user:
+one voice to a socket. Who uses each verb was read off the code, and none is used by both:
+
+| Socket | Verbs | Who asks them |
+| --- | --- | --- |
+| the agent's own | `call` | its scripts (script.ts) |
+| | `object` | `aread` (bin/afs.ts) |
+| | `secret` | `liquen-sign` (bin/sign.ts) |
+| the principal's | `message`, `permission_response`, `control` | `liquen repl`, `liquen cli` |
+| | `tail` | those two and `liquen log tail` |
+
+A verb sent to the other's socket is refused before the rest of the request is read. An attach
+dials the principal's socket alone, and the three commands say, from an agent's shell, that they
+are for a person.
+
+What else writes an answer to a card, read and not tested: the mirror, for a line whose writer
+steers the agent; `cancel`, always a no; and the tick's lapse, always a no. None goes through the
+agent's socket.
+
+**What stops working:** `liquen cli`, `liquen repl` and `liquen log tail` from an agent's shell,
+against its own org or another. And against a main of 0.1.85 or older, which serves no socket for
+the principal: it answers after a restart.
+
+With no sandbox an agent runs as the user and reaches the principal's socket as the user does, so
+there the line is a convention. The docs say so.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

@@ -1,5 +1,56 @@
-import { assertEquals, assertThrows } from "@std/assert";
-import { type Reply, steering, tuneFlags, wire } from "./attach.ts";
+import { assertEquals, assertRejects, assertStringIncludes, assertThrows } from "@std/assert";
+import { attach, type Attached, type Reply, steering, tuneFlags, wire } from "./attach.ts";
+import { JOB_ENV } from "./exec/jobs.ts";
+import { principalDoors } from "./run.ts";
+
+Deno.test("attach: on the principal's socket alone, never on the agent's own", async () => {
+  const dir = await Deno.makeTempDir();
+  await Deno.mkdir(`${dir}/agents/ana`, { recursive: true });
+  principalDoors(dir);
+  const own = Deno.listen({ transport: "unix", path: `${dir}/agents/ana/door.sock` });
+  try {
+    await assertRejects(
+      () => attach({ dir, target: "ana" } as Attached, { raise: false }),
+      Error,
+      "nothing is running for ana",
+    );
+  } finally {
+    own.close();
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("cli, repl and log tail are for a person: from an agent's shell each says so", async () => {
+  const dir = await Deno.makeTempDir(); // no org in reach, as in a bubble
+  const run = async (command: string, args: string[], job: string) => {
+    const out = await new Deno.Command(Deno.execPath(), {
+      args: ["run", "-A", new URL(`./commands/${command}.ts`, import.meta.url).pathname, ...args],
+      cwd: dir,
+      env: { [JOB_ENV]: job },
+      stdin: "null",
+    }).output();
+    return { code: out.code, err: new TextDecoder().decode(out.stderr).trim() };
+  };
+  try {
+    for (
+      const [command, args, does] of [
+        ["cli", ["/y"], "`liquen cli` speaks"],
+        ["repl", [], "`liquen repl` speaks"],
+        ["log", ["tail"], "`liquen log tail` watches"],
+      ] as const
+    ) {
+      assertEquals(await run(command, [...args], "01a0fd7f-cde6-7000-8000-412733bbb998"), {
+        code: 2,
+        err: `${does} for a person, and this is an agent's shell: an agent's scripts call its ` +
+          "own tools, through its own door",
+      });
+      // from a person's, the first thing missing is the org
+      assertStringIncludes((await run(command, [...args], "")).err, "not inside a liquen org");
+    }
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
 
 Deno.test("tuneFlags: the model flags are spliced out, and a word the harness lacks fails here", () => {
   // the flags leave the argv, so a surface's own parsing sees only its own words

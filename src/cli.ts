@@ -16,8 +16,9 @@
  * stdout is the transcript, as the REPL shows it (text streams live; tool calls as
  * described lines; thinking stays silent). stderr is failure: the log's error rows and
  * the CLI's own. Exit 0 = idle arrived over our message; 1 = no daemon, a hang-up, or
- * the timeout; 2 = usage; 3 = `--fail-on-tool-error` and a call of the session's that ran
- * after our message failed — a scripted wake's way to tell "it ran" from "it worked".
+ * the timeout; 2 = usage, or an agent's shell (`forPerson`); 3 = `--fail-on-tool-error` and
+ * a call of the session's that ran after our message failed — a scripted wake's way to tell
+ * "it ran" from "it worked".
  *
  * A card the agent raises waits in the session on its own — the turn closes around it — so
  * the transcript ends on `? approve <handle>`, and the answer is another instruction in
@@ -25,7 +26,16 @@
  * `/cancel` to cut a running turn. Steering is said and the CLI exits on the door's reply.
  */
 
-import { attach, resolveAgent, steering, tuneFlags, type Wire, wire, WORKS } from "./attach.ts";
+import {
+  attach,
+  forPerson,
+  resolveAgent,
+  steering,
+  tuneFlags,
+  type Wire,
+  wire,
+  WORKS,
+} from "./attach.ts";
 import { shortId } from "./render.ts";
 import { MIND, sessionAddress } from "./session.ts";
 import { painter } from "./paint.ts";
@@ -88,6 +98,7 @@ export const run = (): Promise<void> => entry(instruct);
 async function instruct(): Promise<void> {
   const org = orgFlag();
   helpFlag(org.args, USAGE);
+  forPerson("`liquen cli` speaks");
   // what the session thinks with, for this one instruction (§9): the flags hold while the
   // CLI is attached, and the roster's values come back when it exits
   const tune = tuneFlags(org.args);

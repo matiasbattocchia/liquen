@@ -34,7 +34,7 @@
  */
 
 import meta from "../deno.json" with { type: "json" };
-import { attach, resolveAgent, steering, tuneFlags, wire, WORKS } from "./attach.ts";
+import { attach, forPerson, resolveAgent, steering, tuneFlags, wire, WORKS } from "./attach.ts";
 import { createScreen } from "./line.ts";
 import { orgFlag } from "./config.ts";
 import { MIND, sessionAddress } from "./session.ts";
@@ -66,6 +66,7 @@ async function converse(): Promise<void> {
   const org = orgFlag();
   const args = org.args;
   helpFlag(args, USAGE);
+  forPerson("`liquen repl` speaks");
   const si = args.indexOf("--session");
   const session = si >= 0 ? args.splice(si, 2)[1] ?? "" : MIND;
   // what the session thinks with is a session choice too (§9): the flags hold while this

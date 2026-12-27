@@ -3196,25 +3196,31 @@ call on the root side, the `secret` op: an operation of the secrets service (bel
 secrets service"), done for the socket's agent with a secret its shell never holds, and
 naming no session.
 
-**The principal has a socket of its own.** main serves each agent's door on a second
-socket, `run/doors/<name>.sock` (`principalDoor`), in the harness's own `run/`: 0700, the
-org's user's, absent from every bubble's view, so wherever the exec plane fences an
-agent's shell, that shell does not reach it. A bare shell reaches `run/` as it reaches
-everything, and there the line is convention, like the rest of the exec plane; a gateway's
-sandbox reaches neither socket.
+**Each socket has one voice.** main serves each agent's door on two: the agent's own, in
+its folder, which takes what its scripts ask — `call`, `object`, `secret` — and the
+principal's, `run/doors/<name>.sock` (`principalDoor`), which takes what a person says and
+watches — `message`, `permission_response`, `control`, `tail`. No verb is on both, and one
+sent to the other's socket is refused before the rest of it is read, so nothing an agent
+runs answers its own card, or speaks as its principal, through the door it is given. The
+principal's is in the harness's own `run/`: 0700, the org's user's, absent from every
+bubble's view, so wherever the exec plane fences an agent's shell, that shell does not
+reach it; a gateway's sandbox reaches neither. **With no sandbox an agent's shell runs as
+you and reaches the principal's socket as you do: there, that it does not approve its own
+steps is a convention.** `liquen cli`, `liquen repl` and `liquen log tail` say they are
+for a person when an agent's shell runs them (`forPerson`), which is a word on what the
+door is for and holds nobody.
 
 **The door is also the attach seam.** An interface — the REPL, a one-turn CLI, whatever
-else — never holds a log handle: it speaks to its agent through the principal's socket
-(the agent's own when that one cannot be reached, as from inside the agent's sandbox),
-which serves five ops: `call` (above), `message` (the principal's half of the complex, no
-`turn_id`), `control` (the principal's hard stop, typed — `cancel` cuts the session's
-running turn, §2), `permission_response` (a gate answered: the principal's line, read
-against the open cards by the same rule the mirror reads a surface's by), and `tail` (the agent's scoped
-view pushed from a cursor, model deltas riding the same wire — `onDelta` is a fan-out over
-the tailers; its `recall` asks the reply to carry the last N messages of that session's
-room — both halves of every complex, read off the scoped view like anything else — which
-is how a surface that only ever holds the present opens knowing what was said through it;
-its `model` · `effort` · `provider` are what the session thinks with for as long as the
+else — never holds a log handle: it speaks to its agent through the principal's socket, by
+its four verbs: `message` (the principal's half of the complex, no `turn_id`), `control`
+(the principal's hard stop, typed — `cancel` cuts the session's running turn, §2),
+`permission_response` (a gate answered: the principal's line, read against the open cards
+by the same rule the mirror reads a surface's by), and `tail` (the agent's scoped view
+pushed from a cursor, model deltas riding the same wire — `onDelta` is a fan-out over the
+tailers; its `recall` asks the reply to carry the last N messages of that session's room —
+both halves of every complex, read off the scoped view like anything else — which is how a
+surface that only ever holds the present opens knowing what was said through it; its
+`model` · `effort` · `provider` are what the session thinks with for as long as the
 connection lives — `liquen repl --model … --effort … --provider …`, the CLI alike —
 checked as boot checks the roster, so a provider that cannot run the model at that effort
 refuses the attach, and the hang-up puts the roster's values back; the tune lives in main
@@ -3275,9 +3281,10 @@ watcher needs and a principal's surface folds away: the recall holds the thinkin
 the reply the spend of the steps it recalled, and each model call's spend crosses as
 `{usage}` the moment the step it paid for has crossed that tail — metered before its step
 lands, held until then, so it stands under its step and never reaches a tail that does not
-hold the step. The painter draws it watching (every outcome a row, with the run's facts); `--json` is the same rows, one object a line, for
-a program. A watcher never raises a daemon: a boot answers whatever the log owes, and
-watching must never be what set the agent working.
+hold the step. The painter draws it watching (every outcome a row, with the run's facts);
+`--json` is the same rows, one object a line, for a program. A watcher never raises a
+daemon: a boot answers whatever the log owes, and watching must never be what set the
+agent working.
 
 **A turn is read back, never tracked.** "Turn" has no row (§5): `turns.ts` derives one from
 a session's room the way render derives the boundary — the steps (`turn_id`) from the look
@@ -3936,9 +3943,10 @@ the boot says so on Linux, once per run.
   two, one inside the other, the inner says how its folder shows, whichever the org names
   first. An entry that a link in a folder the bubble shows leads to is refused with what to
   name instead: the view has that name already, and bubblewrap lays nothing on a link. A
-  PATH folder outside the system's is in view when an entry is it or holds it, and the PATH a shell is issued is the harness's without the folders its view leaves out. The
-  boot prints both halves: the PATH folders a bubble shows, and the ones left out, each as
-  the entry that shows it, which for a tool that runs on files beside its PATH folder
+  PATH folder outside the system's is in view when an entry is it or holds it, and the PATH
+  a shell is issued is the harness's without the folders its view leaves out. The boot
+  prints both halves: the PATH folders a bubble shows, and the ones left out, each as the
+  entry that shows it, which for a tool that runs on files beside its PATH folder
   (mise, nvm, uv, the Google Cloud SDK, Homebrew) is the tool's whole folder.
   A mount that lies in the user's home is also laid at the same place in the agent's
   folder, which is its shells' `HOME`, so a CLI finds the login it keeps (`~/.config/gh`)
@@ -4129,23 +4137,23 @@ no command does. Whoever raises main APPLIES it to the store first, and main onl
 the store: the supervisor at `liquen start`, an interface before it raises an ephemeral
 main (attach.ts), an embedder through the package's `start` (raise.ts); and
 `liquen reload` applies an edit to a running org. The apply is THREE-WAY (`applyFile`,
-org.ts). The store keeps a base, what the file said at its last apply (`config_base`), and each leaf the file states is weighed against it and
-against the store. A leaf the file states as the base had it is left alone, so a
-command's write survives; one the file moved and the store did not takes the file's
-value; one both moved apart is a conflict: the store's value stays, and the apply says
-each one with both values and the two ways out, `liquen reload --overwrite`, which takes
-the file's value wherever it differs from the store's, and `liquen config`, whose output
-the file can take to match the store. A conflict keeps its old base, so every apply says
-it until one of those settles it. A leaf with no base compares as absent. Taking a key
-out of the file stops applying it and resets nothing. The roster weighs the same way, each
-entry's leaves under `roster.<name>` in the base, so an agent the file declares and a
-command removed stays removed while the file says of it what it said, and comes back with
-`--overwrite`. Commands write any key, the file's included. The org as it would stand is
-checked whole before a row is written, so a file the org cannot run on changes nothing.
-`deployment` is the one section the store cannot hold, since it names where the store is:
-it is read off the file by every process, at its start. A phone is taken quoted or bare:
-YAML reads `+549…` as a number, and the catalog takes a number there as its digits, which
-is all a handle is compared by.
+org.ts). The store keeps a base, what the file said at its last apply (`config_base`), and
+each leaf the file states is weighed against it and against the store. A leaf the file
+states as the base had it is left alone, so a command's write survives; one the file moved
+and the store did not takes the file's value; one both moved apart is a conflict: the
+store's value stays, and the apply says each one with both values and the two ways out,
+`liquen reload --overwrite`, which takes the file's value wherever it differs from the
+store's, and `liquen config`, whose output the file can take to match the store. A
+conflict keeps its old base, so every apply says it until one of those settles it. A leaf
+with no base compares as absent. Taking a key out of the file stops applying it and resets
+nothing. The roster weighs the same way, each entry's leaves under `roster.<name>` in the
+base, so an agent the file declares and a command removed stays removed while the file
+says of it what it said, and comes back with `--overwrite`. Commands write any key, the
+file's included. The org as it would stand is checked whole before a row is written, so a
+file the org cannot run on changes nothing. `deployment` is the one section the store
+cannot hold, since it names where the store is: it is read off the file by every process,
+at its start. A phone is taken quoted or bare: YAML reads `+549…` as a number, and the
+catalog takes a number there as its digits, which is all a handle is compared by.
 
 **Every process reads the store on each use.** A unit of work, a turn, a tick, a
 sign-in, a delivery, a poll, a send, reads the configuration as it starts and holds that
@@ -4392,8 +4400,8 @@ loudly, the same law as an unknown config key.
   org's narrows what it finds. No agent needs it: a door lives in the agent's own folder
   and the egress proxy is a TCP port. The consequence is the operator's: whoever runs a
   `liquen` command on an org is the user the org runs as, root where root runs it. The
-  principal's doors are here too (`run/doors/`), which is what makes the place an attach
-  names the principal's alone (§9, the door).
+  principals' sockets are here too (`run/doors/`), so what is said and approved there is
+  the org's user's (§9, the door).
 - **One port, and the connectors listen where they live.** The org binds one port,
   `edge.port`, and nothing else: every connector serves its ingest on a Unix socket under
   the org's own folder, `data/run/ingest/<service>.sock`, and main serves a sign-in door on

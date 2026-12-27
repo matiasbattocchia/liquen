@@ -22,7 +22,7 @@
  * content; spend is `type: "usage"`, a turn edge `type: "status"`.
  */
 
-import { attach, resolveAgent, wire } from "./attach.ts";
+import { attach, forPerson, resolveAgent, wire } from "./attach.ts";
 import { DIM, painter, RED, RESET, spendAfter } from "./paint.ts";
 import { tailOf } from "./line.ts";
 import { describeCall, lineOf } from "./describe.ts";
@@ -200,6 +200,7 @@ export async function runTail(args: string[], dir?: string): Promise<void> {
   {
     const org = { dir, args };
     const flags = parseTailArgs(org.args);
+    forPerson("`liquen log tail` watches");
     const root = findRoot(org);
     const roster = Object.keys((await readConfig(root)).agents);
     const a = await resolveAgent(flags.agent ?? defaultAgent(roster), org.dir);

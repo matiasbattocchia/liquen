@@ -1041,7 +1041,8 @@ Deno.test({
 });
 
 Deno.test({
-  name: "bubble: the principal's door is nowhere in it",
+  name:
+    "bubble: the principal's door is nowhere in it, and the agent's own takes no approval from it",
   ignore: !hasBwrap,
   sanitizeResources: false,
   sanitizeOps: false,
@@ -1056,7 +1057,23 @@ Deno.test({
       try {
         assert((await Deno.stat(principalDoor(dir, "a1"))).isSocket);
         assertEquals(await run(`test -e ${dir}/run || echo absent`), "absent");
-        assertEquals(await run(`test -S ~/door.sock && echo its own`), "its own");
+        // a made-up answer to a card, from inside
+        await Deno.writeTextFile(
+          `${dir}/agents/a1/ask.js`,
+          `const c = await Deno.connect({ transport: "unix", path: Deno.args[0] });\n` +
+            `const ask = { op: "permission_response", text: "/y" };\n` +
+            `await c.write(new TextEncoder().encode(JSON.stringify(ask) + "\\n"));\n` +
+            `const b = new Uint8Array(4096);\n` +
+            `console.log(new TextDecoder().decode(b.subarray(0, (await c.read(b)) ?? 0)).trim());\n`,
+        );
+        assertEquals(
+          JSON.parse(await run(`'${Deno.execPath()}' run -A --no-config ask.js ~/door.sock`)),
+          {
+            ok: false,
+            error: `the agent's own door takes call, object, secret, not "permission_response"`,
+          },
+        );
+        assertEquals(await log.read(), []);
       } finally {
         await doors.close();
         await log.close();
