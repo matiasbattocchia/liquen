@@ -37,7 +37,8 @@
  *
  * Ids are minted while the write lock is held, so mint order = commit order — except for two
  * processes writing in the SAME millisecond, where only the random tail separates them. That
- * sub-ms inversion is accepted: display order is `ts` (real-world event time), not id.
+ * sub-ms inversion is accepted: display order is `ts` (real-world event time), not id, and a
+ * subscriber gets both rows (`placeIn`).
  */
 
 import { DatabaseSync } from "node:sqlite";
@@ -451,19 +452,83 @@ const SQLITE: Dialect = {
 // how often a subscription looks past its cursor: the latency of a row another process
 // wrote. A publish in this process wakes this process's subscriptions at once.
 const POLL_MS = 300;
-/** How long a tail looks again at a row its law hides, while no row past it is delivered. A
+/** How long a tail goes on looking for a row that comes into its reach after it landed. A
  *  room may open to the subscriber a moment after a line lands in it: one message two
- *  accounts deliver is one row, and each delivery enrolls its own member. */
-const HIDDEN_MS = 5_000;
+ *  accounts deliver is one row, and each delivery enrolls its own member. And a row may land
+ *  under one already delivered: two processes mint in one millisecond, or stamp a move and
+ *  then wait for the write lock. */
+const SETTLE_MS = 5_000;
 
-/** Where a tail's cursor ends a pump whose law may have hidden rows, `newest` being the last
- *  row there was before the scan, seen or not. A row the law hides is looked at for
- *  `HIDDEN_MS` at most, so a poll costs what landed lately and not since the start. At most:
- *  the cursor also stands on the last row it delivered, so a row the subscriber sees passes
- *  every hidden one under it at once. */
-export function past(newest: string): string {
-  const due = idAt(Date.now() - HIDDEN_MS);
-  return newest < due ? newest : due;
+/** One stream a tail follows. Its key orders its rows and compares as text. */
+export interface Stream {
+  key(r: Row): string;
+  /** Where the keys of a moment begin. */
+  at(ms: number): string;
+  /** The newest key there is, as `m`. */
+  newest: string;
+  /** What stands past `$cursor` and is not in `$given`, a JSON list of keys, in order. */
+  after: string;
+}
+
+/** A tail's two streams: what is appended, and, for a subscriber that asked (`updates`), what
+ *  moved after it landed. `updated_at > created_at` keeps a fresh insert off the second, and
+ *  the id in its key breaks the tie a batch stamp leaves, one `updated_at` across every row it
+ *  touched. The law (§6) is in the scan itself: a row the subscriber may not see never leaves
+ *  the engine. `listed` is the engine's select of the keys in `$given`. */
+export function streamsOf(
+  law: Law | undefined,
+  listed: string,
+): { appends: Stream; moves: Stream } {
+  const seen = law ? ` AND (${law.sql})` : "";
+  return {
+    appends: {
+      key: (r) => r.id,
+      at: idAt,
+      newest: "SELECT MAX(id) AS m FROM events",
+      after: `SELECT * FROM events WHERE id > $cursor AND id NOT IN (${listed})${seen}
+        ORDER BY id ASC`,
+    },
+    moves: {
+      key: (r) => `${r.updated_at} ${r.id}`,
+      at: (ms) => new Date(ms).toISOString(),
+      newest: `SELECT updated_at || ' ' || id AS m FROM events WHERE updated_at > created_at
+        ORDER BY updated_at DESC, id DESC LIMIT 1`,
+      after: `SELECT * FROM events WHERE updated_at > created_at
+          AND updated_at >= substr($cursor, 1, 24) AND updated_at || ' ' || id > $cursor
+          AND updated_at || ' ' || id NOT IN (${listed})${seen}
+        ORDER BY updated_at ASC, id ASC`,
+    },
+  };
+}
+
+/** A tail's place in a stream, from the key `start` on. A write's ring looks at what landed
+ *  past the last look, so a bulk import costs each row once. The poll looks back
+ *  `SETTLE_MS` too, less what was given: every row is given once, whatever lands around it,
+ *  and a poll costs what landed lately, not since the start. */
+export function placeIn(stream: Stream, start: string) {
+  let head = start; // where the last look ended
+  let settled = start; // up to here nothing is looked at again
+  const given = new Set<string>();
+  return {
+    /** What a look binds. */
+    look: (back: boolean): { cursor: string; given: string } =>
+      back ? { cursor: settled, given: JSON.stringify([...given]) } : { cursor: head, given: "[]" },
+    give(r: Row): void {
+      const key = stream.key(r);
+      given.add(key);
+      if (key > head) head = key;
+    },
+    /** A look is over. `newest` is the last key there was before it, given or hidden; with no
+     *  law nothing is hidden, and the last one given is the newest. */
+    looked(newest = head): void {
+      if (newest > head) head = newest;
+      const due = stream.at(Date.now() - SETTLE_MS);
+      const end = newest < due ? newest : due;
+      if (end <= settled) return;
+      settled = end;
+      for (const key of given) if (key <= settled) given.delete(key);
+    },
+  };
 }
 
 /** What a tail does with each row. Nobody waits on a tail, so what the filter or the listener
@@ -1645,7 +1710,7 @@ function migrateV4(db: DatabaseSync) {
   db.exec("PRAGMA user_version = 4");
 }
 
-/* ── tail: a poll every POLL_MS and a wake on every local publish, cursored on `id` ──
+/* ── tail: a poll every POLL_MS and a wake on every local publish, by key (`placeIn`) ──
  *
  * Nothing in a process may open the database's files but SQLite — a file watcher on their
  * folder included. POSIX drops every lock a process holds on a file when any descriptor it
@@ -1653,10 +1718,10 @@ function migrateV4(db: DatabaseSync) {
  * a process that silently lost them is invisible to the next one, which then rebuilds the
  * shared-memory file under its mapping (SIGBUS) or deletes the WAL as the last one out.
  *
- * The cursor is the id itself: every row's id is a store-minted UUIDv7, so lexical order is
- * mint order, and mint happens under the write lock — no rowid needed (it was a SQLite-only
- * crutch for when producers minted their own, possibly v4, ids). `from` needs no lookup: an
- * id IS a position, even one this log never stored. */
+ * An append's key is the id itself: every row's id is a store-minted UUIDv7, so lexical order
+ * is mint order, and mint happens under the write lock — no rowid needed (it was a
+ * SQLite-only crutch for when producers minted their own, possibly v4, ids). `from` needs no
+ * lookup: an id IS a position, even one this log never stored. */
 
 function tail(
   db: DatabaseSync,
@@ -1668,56 +1733,36 @@ function tail(
   let poll: ReturnType<typeof setTimeout> | undefined;
   let chain: Promise<void> = Promise.resolve();
 
-  const maxId = db.prepare("SELECT MAX(id) AS m FROM events");
-  // the law (§6) in the scan itself: a row the subscriber may not see never leaves the engine
-  const law = opts.law ? ` AND (${opts.law.sql})` : "";
   const named = opts.law?.params ?? {};
-  const after = db.prepare(`SELECT * FROM events WHERE id > $cursor${law} ORDER BY id ASC`);
-  // the update stream (`opts.updates`): rows whose lifecycle moved after they landed, in
-  // the order they moved. `updated_at > created_at` keeps a fresh insert off it — that row
-  // is the append stream's — and `id` breaks the tie a batch stamp leaves, one
-  // `updated_at` across every row it touched.
-  const lastMoved = db.prepare(
-    `SELECT updated_at, id FROM events WHERE updated_at > created_at
-     ORDER BY updated_at DESC, id DESC LIMIT 1`,
-  );
-  const movedAfter = db.prepare(
-    `SELECT * FROM events WHERE updated_at > created_at
-       AND (updated_at > $at OR (updated_at = $at AND id > $cursor))${law}
-     ORDER BY updated_at ASC, id ASC`,
-  );
+  const deliver = handing(listener, opts);
 
   // Seed SYNCHRONOUSLY, here — not in the first pump. `subscribe()` returning is the
   // subscriber's guarantee: everything appended after it is delivered. A lazy seed would
-  // read MAX(id) after the first publishes had landed and skip them as backlog.
+  // read the newest key after the first publishes had landed and skip them as backlog.
+  const follow = (stream: Stream, start?: string) => {
+    const newest = db.prepare(stream.newest);
+    const after = db.prepare(stream.after);
+    const last = () => (newest.get() as { m: string | null } | undefined)?.m ?? "";
+    const place = placeIn(stream, start ?? last());
+    return (back: boolean) => {
+      const there = opts.law ? last() : undefined;
+      for (const r of after.all({ ...named, ...place.look(back) }) as unknown as Row[]) {
+        place.give(r);
+        deliver(r);
+      }
+      place.looked(there);
+    };
+  };
+  const { appends, moves } = streamsOf(opts.law, "SELECT value FROM json_each($given)");
   // live: skip what's already there · from: resume just after that id ("" ⇒ replay all).
-  let cursor = opts.from ?? ((maxId.get() as { m: string | null }).m ?? "");
-  // updates start live whatever `from` says: an offer made before this subscriber existed
+  // Updates start live whatever `from` says: an offer made before this subscriber existed
   // stands in the row's state, and the subscriber reads it there (`read({state})`)
-  const seed = opts.updates
-    ? lastMoved.get() as { updated_at: string; id: string } | undefined
-    : undefined;
-  let moved: [string, string] = seed ? [seed.updated_at, seed.id] : ["", ""];
+  const follows = [follow(appends, opts.from), ...(opts.updates ? [follow(moves)] : [])];
 
-  const deliver = handing(listener, opts);
   let failing = false;
-  const pump = (): Promise<void> => (chain = chain.then(() => {
+  const pump = (back: boolean): Promise<void> => (chain = chain.then(() => {
     if (closed) return;
-    // without a law the scan returns every row, and its last one is the newest
-    const newest = law ? (maxId.get() as { m: string | null }).m ?? "" : "";
-    for (const r of after.all({ ...named, cursor }) as unknown as Row[]) {
-      cursor = r.id;
-      deliver(r);
-    }
-    const end = past(newest);
-    if (end > cursor) cursor = end;
-    if (!opts.updates) return;
-    for (
-      const r of movedAfter.all({ ...named, at: moved[0], cursor: moved[1] }) as unknown as Row[]
-    ) {
-      moved = [r.updated_at, r.id];
-      deliver(r);
-    }
+    for (const look of follows) look(back);
   }).then(() => {
     failing = false;
   }, (err) => {
@@ -1728,13 +1773,13 @@ function tail(
 
   const loop = () => {
     if (closed) return;
-    void pump().then(() => {
+    void pump(true).then(() => {
       if (!closed) poll = setTimeout(loop, POLL_MS);
     });
   };
-  loop(); // the first pass delivers whatever is already past the cursor (a `from` backlog)
-  // a local insert's wake: the same pump, off the poll's rhythm
-  const kick = () => void pump();
+  loop(); // the first pass delivers whatever is already past the start (a `from` backlog)
+  // a local insert's wake: off the poll's rhythm, at what is new
+  const kick = () => void pump(false);
   tails.add(kick);
 
   return () => {

@@ -8626,17 +8626,8 @@ seconds and 0.2% after.
 What an agent may read did not change, and neither did what wakes it once it is in the room:
 a wake's news is what lies past its last turn, so a row that lay before it woke nobody by
 being delivered late. A restart starts every cursor at the newest row, as before, and each
-agent looks at its whole window as it comes up.
-
-Open:
-
-- The five seconds hold only while nothing past the hidden row is delivered: the cursor also
-  stands on the last row it delivered. So a line in another room, landing in those seconds,
-  passes the hidden one for good, and the agent reads it at its next wake or the clock's.
-- For the same reason, of two rows that two processes mint in one millisecond, the one with
-  the lower id is passed when it lands after the other was delivered. This was so before too.
-- The update stream's cursor (`updates`) moves on returned rows alone too. Its subscribers
-  read the raw log, with no law, so it stands still for none of them.
+agent looks at its whole window as it comes up. What the five seconds did not hold for is
+closed in "A row that comes late is given all the same" (2026-12-27).
 
 ### A subscriber that threw once heard nothing more (2026-12-24) — FIXED
 
@@ -9003,10 +8994,41 @@ and dropped by matias: it would have been an exception to it.
 
 Open:
 
-- An agent refuses to `send` to an address the roster gives its principal ("that address is
-  your principal"), on every service. On WhatsApp a number's chat with itself is that very
-  address, so with `--others` the agent reads that chat and is refused when it writes there.
-  Telegram, Slack and Teams name the chat by an id, and there it writes.
+- With `--others` the agent reads its owner's chat with themselves on every service, and
+  writes there on Slack and Teams alone, which name that chat by an id of its own. On
+  WhatsApp and Telegram the chat has the account's address, and two rules refuse a `send`
+  to it: one to an address the roster gives a principal ("that address is your principal",
+  `selfSend`), and one from an account to itself ("is your own account", `unreachable`).
+
+### A row that comes late is given all the same (2026-12-27) — FIXED
+
+A tail's cursor also stood on the last row it had delivered, so whatever came into reach under
+that row was passed for good. Three rows did:
+
+- a line whose room opens to the agent just after it lands, when a line of another room was
+  delivered in between: the agent read it at its next wake, or the clock's;
+- of two rows two processes mint in one millisecond, the lower id, when it lands second;
+- a move (`updates`) stamped before one already delivered and written after it, its writer
+  having waited for the write lock. A send offered again that way waited for a restart.
+
+One rule holds for every subscriber and both streams now (`placeIn`), on both stores: a tail
+remembers what it gave in the last five seconds, and each poll looks at those five seconds
+again for what it did not. Each row is given once. A write's own ring looks only past the last
+look, so an import costs each row once.
+
+Ten tails of one process while it writes 10,000 rows at once take 19% of a core in the two
+seconds after, 7% in the next five and about 1% at rest, where they took 1% throughout: the
+price of a burst is remembering it. The import itself took 3.7 s, against 3.2.
+
+Open:
+
+- A turn that reads its window between the line's landing and its room's opening counts the line
+  as read, since a wake's news is what lies past the last row that turn held. The line is in
+  the next window and wakes nobody by itself. A line of the world waits five seconds for its
+  burst before a turn runs, so this takes a turn that starts at once: the principal's, an
+  alarm's, a tool's.
+- What lands in the five seconds before a subscription starts, and comes into reach after, is
+  not given to it. Each agent looks at its whole window as it comes up.
 
 ### What is open (2026-10-20)
 

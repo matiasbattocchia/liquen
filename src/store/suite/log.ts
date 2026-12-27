@@ -658,6 +658,54 @@ export function logSuite(s: Substrate): void {
     });
   });
 
+  Deno.test("subscribe: a line whose room opens just after it is delivered once, though a later line was delivered first", async () => {
+    await withLog(async (log) => {
+      await cast(log);
+      const enter = (conversation: string) =>
+        log.upsertMemberships([
+          { service: "local", connection: "default", conversation, agentId: "matias" },
+        ]);
+      await enter("c2");
+      const got: Event[] = [];
+      const off = log.subscribe((e) => got.push(e), {
+        law: {
+          sql: `EXISTS (SELECT 1 FROM memberships m
+            WHERE m.conversation_address = events.conversation_address
+              AND m.agent_id = $law_agent)`,
+          params: { law_agent: "matias" },
+        },
+      });
+      const say = (conversation: string) => {
+        const id = newId();
+        return log.publish({ ...msg("01", conversation, id), id });
+      };
+      const hidden = await say("c1");
+      const seen = await say("c2");
+      await new Promise((r) => setTimeout(r, 400)); // past a poll
+      assertEquals(got.map((e) => e.id), [seen!.id]);
+      await enter("c1");
+      await new Promise((r) => setTimeout(r, 700)); // two polls
+      off();
+      assertEquals(got.map((e) => e.id), [seen!.id, hidden!.id]);
+    });
+  });
+
+  Deno.test("subscribe: of two rows minted in one millisecond, the lower id that lands second is delivered, once", async () => {
+    await withLog(async (log) => {
+      const got: Event[] = [];
+      const off = log.subscribe((e) => got.push(e));
+      const at = Date.now();
+      const mint = createIdGen(() => at);
+      const [under, over] = [mint(), mint()];
+      await log.publish({ ...msg("01", "c1", "second"), id: over });
+      await new Promise((r) => setTimeout(r, 400)); // past a poll: it was delivered
+      await log.publish({ ...msg("02", "c1", "first"), id: under });
+      await new Promise((r) => setTimeout(r, 700)); // two polls
+      off();
+      assertEquals(got.map((e) => e.id), [over, under]);
+    });
+  });
+
   Deno.test("subscribe `from` replays the backlog after a known id (id is the cursor)", async () => {
     await withLog(async (log) => {
       await log.publish(msg("01", "c1", "a"));

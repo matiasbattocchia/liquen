@@ -33,7 +33,7 @@ import type {
   SubscribeOptions,
   UsageRow,
 } from "../log.ts";
-import { egressOf, handing, past, usageOf } from "../log.ts";
+import { egressOf, handing, placeIn, type Stream, streamsOf, usageOf } from "../log.ts";
 import { createLocker, type Lease, LeaseLost } from "../lock.ts";
 import {
   build,
@@ -571,8 +571,8 @@ export async function openPgLog(
   } as Log;
 }
 
-/** The tail: `LISTEN` on the change feed, a poll behind it, cursored on `id` for appends
- *  and on `(updated_at, id)` for moves — the SQLite tail's cursors, read by query. */
+/** The tail: `LISTEN` on the change feed, a poll behind it, over the SQLite tail's streams and
+ *  by its rule (`placeIn`), read by query. */
 function tail(
   sql: Sql,
   channel: string,
@@ -583,84 +583,66 @@ function tail(
   let closed = false;
   let poll: ReturnType<typeof setTimeout> | undefined;
   let unlisten: (() => Promise<void>) | undefined;
-  let cursor: string | undefined;
-  let moved: [string, string] = ["", ""];
-
-  // the law (§6) in the scan itself: a row the subscriber may not see never leaves the engine
-  const law = opts.law ? ` AND (${opts.law.sql})` : "";
   const named = opts.law?.params ?? {};
-  const after = `SELECT * FROM events WHERE id > $cursor${law} ORDER BY id ASC`;
-  const movedAfter = `SELECT * FROM events WHERE updated_at > created_at
-       AND (updated_at > $at OR (updated_at = $at AND id > $cursor))${law}
-     ORDER BY updated_at ASC, id ASC`;
-
   const deliver = handing(listener, opts);
 
-  // the ring before the cursor, so nothing lands unheard between the two. A failed listen
+  const follow = async (stream: Stream, start?: string) => {
+    const last = async () => (await rows<{ m: string | null }>(sql, stream.newest))[0]?.m ?? "";
+    const place = placeIn(stream, start ?? await last());
+    return async (back: boolean) => {
+      const there = opts.law ? await last() : undefined;
+      const c = compile(stream.after, [], { ...named, ...place.look(back) });
+      for (const r of await rows<Row>(sql, c.text, c.params)) {
+        if (closed) return;
+        place.give(r);
+        deliver(r);
+      }
+      place.looked(there);
+    };
+  };
+  const { appends, moves } = streamsOf(
+    opts.law,
+    "SELECT jsonb_array_elements_text($given::text::jsonb)",
+  );
+  let follows: Awaited<ReturnType<typeof follow>>[] | undefined;
+
+  // the ring before the cursors, so nothing lands unheard between the two. A failed listen
   // leaves the poll to carry the stream; a failed seed is retried by the next pump.
   const seed = async () => {
     if (unlisten === undefined) {
       try {
-        unlisten = (await sql.listen(channel, () => void pump())).unlisten;
+        unlisten = (await sql.listen(channel, () => void pump(false))).unlisten;
       } catch {
         // the poll carries it
       }
     }
-    const start = opts.from ??
-      (await rows<{ m: string | null }>(sql, "SELECT max(id) AS m FROM events"))[0]?.m ?? "";
-    if (opts.updates) {
-      // updates start live whatever `from` says: an offer made before this subscriber
-      // existed stands in the row's state, and the subscriber reads it there
-      const [last] = await rows<{ updated_at: string; id: string }>(
-        sql,
-        `SELECT updated_at, id FROM events WHERE updated_at > created_at
-         ORDER BY updated_at DESC, id DESC LIMIT 1`,
-      );
-      if (last) moved = [last.updated_at, last.id];
-    }
-    cursor = start;
+    // updates start live whatever `from` says: an offer made before this subscriber
+    // existed stands in the row's state, and the subscriber reads it there
+    return follows = [
+      await follow(appends, opts.from),
+      ...(opts.updates ? [await follow(moves)] : []),
+    ];
   };
   const seeded = seed();
   seeding.add(seeded);
   const settle = () => seeding.delete(seeded);
   seeded.then(settle, settle);
 
-  let chain: Promise<void> = seeded.catch(() => {});
-  const pump = (): Promise<void> => (chain = chain.then(async () => {
+  let chain: Promise<unknown> = seeded.catch(() => {});
+  const pump = (back: boolean): Promise<unknown> => (chain = chain.then(async () => {
     if (closed) return;
-    if (cursor === undefined) await seed();
-    // without a law the scan returns every row, and its last one is the newest
-    const newest = law
-      ? (await rows<{ m: string | null }>(sql, "SELECT max(id) AS m FROM events"))[0]?.m ?? ""
-      : "";
-    for (const r of await scan(after, { ...named, cursor })) {
-      if (closed) return;
-      cursor = r.id;
-      deliver(r);
-    }
-    const end = past(newest);
-    if (end > (cursor ?? "")) cursor = end;
-    if (!opts.updates) return;
-    for (const r of await scan(movedAfter, { ...named, at: moved[0], cursor: moved[1] })) {
-      if (closed) return;
-      moved = [r.updated_at, r.id];
-      deliver(r);
-    }
+    for (const look of follows ?? await seed()) await look(back);
   }).catch(() => {
     // the store is closing or unreachable — the next ring or poll tries again
   }));
-  const scan = (text: string, bound: Record<string, unknown>) => {
-    const c = compile(text, [], bound);
-    return rows<Row>(sql, c.text, c.params);
-  };
 
-  void pump(); // whatever is already past the cursor (a `from` backlog)
+  void pump(true); // whatever is already past the start (a `from` backlog)
   const loop = () => {
     if (closed) return;
     const next = () => {
       if (!closed) poll = setTimeout(loop, POLL_MS);
     };
-    pump().then(next, next);
+    pump(true).then(next, next);
   };
   poll = setTimeout(loop, POLL_MS);
 

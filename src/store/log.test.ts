@@ -4,9 +4,9 @@
  * lock's patience.
  */
 
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { DatabaseSync } from "node:sqlite";
-import { type Log, openLog } from "./log.ts";
+import { type Log, openLog, streamsOf } from "./log.ts";
 import { CREDENTIALS_DDL } from "./credentials.ts";
 import type { Draft, MessageEvent } from "../types.ts";
 import { logSuite } from "./suite/log.ts";
@@ -520,6 +520,44 @@ Deno.test("the health check waits out a lock another process holds on the file",
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
+});
+
+Deno.test("subscribe({updates}): a move stamped before one already delivered, and landing after it, is delivered once", async () => {
+  await withLog(async (log, dir) => {
+    await log.publish(msg("01", "mind@m", "uno"));
+    await log.publish(msg("02", "mind@m", "dos"));
+    const got: string[] = [];
+    const off = log.subscribe((e) => got.push(e.id), { updates: true });
+    // another process's writes, each with the stamp it took before the write lock was its own
+    const db = new DatabaseSync(`${dir}/log.db`);
+    const move = (id: string, at: number) =>
+      db.prepare("UPDATE events SET updated_at = ? WHERE id = ?")
+        .run(new Date(at).toISOString(), id);
+    const now = Date.now();
+    move("01", now + 50);
+    await new Promise((r) => setTimeout(r, 400)); // past a poll
+    move("02", now + 20);
+    await new Promise((r) => setTimeout(r, 700)); // two polls
+    off();
+    db.close();
+    assertEquals(got, ["01", "02"]);
+  });
+});
+
+Deno.test("a tail's looks walk an index: appends by id, moves by when they moved", async () => {
+  await withLog((_log, dir) => {
+    const db = new DatabaseSync(`${dir}/log.db`);
+    const plan = (sql: string, bound: Record<string, string>) =>
+      (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(bound) as { detail: string }[])
+        .map((r) => r.detail).join("\n");
+    const { appends, moves } = streamsOf(undefined, "SELECT value FROM json_each($given)");
+    const look = { cursor: "", given: "[]" };
+    assertStringIncludes(plan(appends.after, look), "(id>?)");
+    assertStringIncludes(plan(moves.after, look), "events_updated (updated_at>?)");
+    assertStringIncludes(plan(moves.newest, {}), "events_updated");
+    db.close();
+    return Promise.resolve();
+  });
 });
 
 Deno.test("a file that is not a database is refused as corrupt, naming the engine's reason", async () => {
