@@ -44,7 +44,7 @@ export const WORKS =
   org. Any other folder you name by its path: with no sandbox the agent reaches what you do,
   in a bubble (deployment.sandbox "bwrap") what deployment.mounts names.`;
 
-/** `--model <name>` · `--effort <level>` ·`--provider <name>`: a session choice, like the
+/** `--model <name>` · `--effort <level>` · `--provider <name>`: a session choice, like the
  *  session itself, so flags and never config. Spliced OUT of `args`, so a surface's own
  *  parsing sees only its own words; a level or a provider the harness has no word for
  *  fails here, before anything attaches — the daemon judges the model's name against the
@@ -153,7 +153,11 @@ export async function attach(
       return await Deno.connect({ transport: "unix", path });
     } catch {
       if (Date.now() > deadline) {
-        throw new Error(`no daemon answered on ${path} — run \`liquen start\` to see it boot`);
+        throw new Error(
+          `no daemon answered on ${path} — run \`liquen start\` to see it boot, or ` +
+            "`liquen restart` if the org already runs, on 0.1.85 or older: its main has no " +
+            "such socket",
+        );
       }
       await new Promise((r) => setTimeout(r, ATTACH_RETRY_MS));
     }

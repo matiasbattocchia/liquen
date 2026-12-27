@@ -350,8 +350,8 @@ export async function outsideOrg(
       if (how) {
         throw new Error(
           `a bubble shows ${path}, which ${how} the org's folder, ${folder}, and may show the ` +
-            "org by the data classification alone: move one of the two, or take the path out of " +
-            "deployment.mounts",
+            "org by the data classification alone: move the org, or else that path (deno by " +
+            "installing it elsewhere, its cache with DENO_DIR, a mount in deployment.mounts)",
         );
       }
     }
