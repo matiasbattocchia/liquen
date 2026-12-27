@@ -43,7 +43,8 @@
  * history brings it later, or never. The log's own law answers, for every kind and service.
  * What is a line, an edit, a reaction or a delete, lands naming the id, and reads as one
  * with the message whenever that comes; what is a stamp on the message's row, a receipt or
- * the deleted mark, is let go without the row.
+ * the deleted mark, is let go without the row. A receipt that says how far a chat was read
+ * is stamped on the lines before the one it names too, once the batch's own are in.
  */
 
 import { SENDER_ABOUT, SENDER_SAVED } from "../../sender.ts";
@@ -330,6 +331,11 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
     try {
       const drafts = await mapped(session, said, connection);
       if (drafts.length) await deps.publish(drafts); // one transaction: all of it, or none
+      // the batch's own lines are rows by now, those a receipt speaks for among them
+      for (const s of deps.read ? said.statuses ?? [] : []) {
+        const covered = await mapCovered(s, deps.read!, { service, connection, now });
+        if (covered.length) await deps.publish(covered);
+      }
     } catch (err) {
       if (!(await removed(session, connection))) throw err;
     }
@@ -921,20 +927,77 @@ function mapRevoke(
  *  furthest stage, and every stage present lands on its own stamp (`delivered_at`,
  *  `read_at`, `played_at`, `failed_at`) — scalars in a direct chat, and in groups
  *  per-participant maps that `json_patch` accumulates reader by reader. */
+function lifecycleOf(status: BridgeStatus["status"]): Lifecycle {
+  const st: Lifecycle = {};
+  const state = stateOf(status);
+  if (state) st.state = state;
+  if (status.failed !== undefined) st.failed_at = String(status.failed);
+  if (status.delivered !== undefined) {
+    st.delivered_at = status.delivered as Lifecycle["delivered_at"];
+  }
+  if (status.read !== undefined) st.read_at = status.read as Lifecycle["read_at"];
+  if (status.played !== undefined) st.played_at = status.played as Lifecycle["played_at"];
+  return st;
+}
+
+/** A receipt, on the message it names. */
 function mapStatus(s: BridgeStatus, ctx: Ctx): Draft<MessageEvent> {
   if (!s.external_id) throw new Error("a receipt of no message");
-  const st: Lifecycle = {};
-  const state = stateOf(s.status);
-  if (state) st.state = state;
-  if (s.status.failed !== undefined) st.failed_at = String(s.status.failed);
-  if (s.status.delivered !== undefined) {
-    st.delivered_at = s.status.delivered as Lifecycle["delivered_at"];
+  return mergeOnly(
+    ctx,
+    externalIdOf(ctx.service, s.external_id),
+    ctx.now(),
+    lifecycleOf(s.status),
+  );
+}
+
+/** How many rows a receipt reaches back at a time. */
+const COVERED_PAGE = 100;
+
+/** Whether a row says already that whoever read it now did. */
+const readBy = (held: Lifecycle["read_at"], now: NonNullable<Lifecycle["read_at"]>): boolean =>
+  typeof now === "string"
+    ? held !== undefined
+    : typeof held === "object" && Object.keys(now).every((who) => held[who] !== undefined);
+
+/** What a receipt that speaks for its chat (`up_to`) says of the lines before the one it
+ *  names: read too, each on its own row, those of the side that was read. It goes back a
+ *  page at a time, to one an earlier receipt reached, which spoke for all behind it. A
+ *  deleted line stays deleted. Off the log and in its order, so where the log does not hold
+ *  the message it names there is nothing to go back from. */
+async function mapCovered(
+  s: BridgeStatus,
+  read: Reader["read"],
+  ctx: Pick<Ctx, "service" | "connection" | "now">,
+): Promise<Draft<MessageEvent>[]> {
+  if (!s?.up_to || !s.external_id || !s.status?.read) return [];
+  const { service, connection } = ctx;
+  const status = lifecycleOf(s.status);
+  const at = status.read_at!;
+  const ours = s.by !== connection; // the account's lines, unless it is the account that read
+  const drafts: Draft<MessageEvent>[] = [];
+  let [from] = await read({ externalId: externalIdOf(service, s.external_id), limit: 1 });
+  while (from) {
+    const rows = await read({
+      service,
+      connection,
+      conversation: from.envelope.conversation.address,
+      types: ["message"],
+      beforeId: from.id,
+      limit: COVERED_PAGE,
+    });
+    const side = rows.filter(({ envelope: { external_id, sender }, status }) =>
+      external_id && !status?.deleted_at &&
+      (!sender || sender.address === connection) === ours
+    );
+    const unread = side.filter((e) => !readBy(e.status?.read_at, at));
+    for (const e of unread) {
+      drafts.push(mergeOnly(ctx, e.envelope.external_id!, ctx.now(), status));
+    }
+    if (rows.length < COVERED_PAGE || unread.length < side.length) break;
+    from = rows[0];
   }
-  if (s.status.read !== undefined) st.read_at = s.status.read as Lifecycle["read_at"];
-  if (s.status.played !== undefined) {
-    st.played_at = s.status.played as Lifecycle["played_at"];
-  }
-  return mergeOnly(ctx, externalIdOf(ctx.service, s.external_id), ctx.now(), st);
+  return drafts;
 }
 
 /** How many of a conversation's newest rows a typing state reads for the writer's stamp:

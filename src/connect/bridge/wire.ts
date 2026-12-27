@@ -133,8 +133,12 @@ export interface BridgeStatus {
   conversation_address: string;
   status: Record<string, unknown>;
   /** Who read it: the account itself, on another of its devices, or the other side of a
-   *  direct chat. */
+   *  direct chat. Absent for a group's reader the platform does not name. */
   by?: string;
+  /** It speaks for every earlier message of its side of the chat too, where the platform
+   *  says how far a chat is read: the account's own for the other side's reading, the other
+   *  side's for the account's. */
+  up_to?: boolean;
 }
 
 export type BridgeEdit =

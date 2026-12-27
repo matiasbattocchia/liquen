@@ -9054,6 +9054,18 @@ whether the client closes or resets.
 Open: a plain request's head half sent waits in the HTTP server, which has no clock on a
 server that listens to nothing. It ends with its client.
 
+### What a bridge of contract 2.1 says, and liquen passed over (2026-12-27) — FIXED
+
+open-bsp-gotd ran with liquen for the first time, over a Telegram made up on the same machine,
+its stream asked for and posted. It showed what reading its contract had not. Each is mended
+in the shared connector, so both services have it:
+
+- **A chat read marked its last line alone.** Telegram says how far a chat was read, once, and
+  not each message (`up_to`). The stamp now goes on every line before that one, of the side
+  that was read, back to where the last receipt reached. It follows the log's order, so a line
+  offered again and sent late can take the stamp of a receipt it was not part of, or wait for
+  the next.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

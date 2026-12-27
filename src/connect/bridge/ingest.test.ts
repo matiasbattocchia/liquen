@@ -1672,6 +1672,146 @@ Deno.test("what acts on a message the log does not hold: a line lands naming it,
   }
 });
 
+/** An ingest of `service` on a log of its own, whose account is `batch()`'s. `said` posts a
+ *  batch, `states` answers each line of a chat with its state and when it was read. */
+async function onLog(
+  service: "whatsapp" | "telegram",
+  body: (at: {
+    said: (over: Partial<BridgeBatch>) => Promise<void>;
+    states: (chat: string) => Promise<Record<string, unknown[]>>;
+    reads: () => number;
+  }) => Promise<void>,
+) {
+  const dir = await Deno.makeTempDir();
+  const log = await openLog(dir);
+  try {
+    await log.upsertConnections([{ service, address: batch().organization_address }]);
+    let reads = 0;
+    const read: Reader["read"] = (q) => {
+      reads++;
+      return log.read(q);
+    };
+    const { handler } = harness({ publish: log.publish.bind(log), read }, service);
+    await body({
+      said: async (over) => assertEquals((await handler(post(batch(over)))).status, 204),
+      states: async (conversation) =>
+        Object.fromEntries(
+          (await log.read({ conversation })).map((e) => [
+            e.envelope.external_id!.split(":")[1],
+            [e.status?.state, e.status?.read_at],
+          ]),
+        ),
+      reads: () => reads,
+    });
+  } finally {
+    await log.close();
+    await Deno.remove(dir, { recursive: true });
+  }
+}
+
+const OWN = batch().organization_address;
+const THEM = "5491155550199";
+const line = (external_id: string, over: Partial<BridgeMessage> = {}) =>
+  textMessage({ external_id, ...over });
+
+Deno.test("a receipt that speaks for its chat reaches the lines before it, those of the side that was read", async () => {
+  for (const service of ["whatsapp", "telegram"] as const) {
+    await onLog(service, async ({ said, states }) => {
+      const mine = { sender_address: OWN };
+      const elsewhere = { conversation_address: "5491155550177", sender_address: OWN };
+      await said({
+        messages: [
+          line("1", mine),
+          line("2"),
+          line("3", mine),
+          line("4", mine),
+          line("5"),
+          line("6", mine),
+          line("x", elsewhere),
+        ],
+      });
+      await said({
+        revokes: [{ original_message_id: "3", conversation_address: THEM, timestamp: "T0" }],
+      });
+      const read = (external_id: string, by: string, at: string, up_to = true) => ({
+        statuses: [{ external_id, conversation_address: THEM, status: { read: at }, by, up_to }],
+      });
+      const now = async () => {
+        const { 1: a, 2: b, 3: c, 4: d, 5: e, 6: f } = await states(THEM);
+        return [a, b, c, d, e, f];
+      };
+      const [none, gone] = [[undefined, undefined], ["deleted", undefined]];
+      // they read it: the account's own, up to the one named
+      await said(read("4", THEM, "T1"));
+      const theirs = ["read", "T1"];
+      assertEquals(await now(), [theirs, none, gone, theirs, none, none]);
+      // the account read it on its phone: what they wrote
+      await said(read("5", OWN, "T2"));
+      const own = ["read", "T2"];
+      assertEquals(await now(), [theirs, own, gone, theirs, own, none]);
+      // the next one leaves what was read when it was
+      await said(read("6", THEM, "T3"));
+      assertEquals(await now(), [theirs, own, gone, theirs, own, ["read", "T3"]]);
+      assertEquals(await states("5491155550177"), { x: none });
+      // one of a message the log does not hold says nothing of the rest
+      await said({ messages: [line("7", mine)] });
+      await said(read("99", THEM, "T4"));
+      assertEquals((await states(THEM))[7], none);
+      // and one that speaks for itself alone is that line's
+      await said({ messages: [line("8", mine)] });
+      await said(read("8", THEM, "T5", false));
+      assertEquals((await states(THEM))[7], none);
+      assertEquals((await states(THEM))[8], ["read", "T5"]);
+    });
+  }
+});
+
+Deno.test("a receipt goes back as far as the last one, over the lines it comes with", async () => {
+  await onLog("telegram", async ({ said, states, reads }) => {
+    const lines = (from: number, to: number) =>
+      Array.from(
+        { length: to - from + 1 },
+        (_, i) => line(String(from + i), { sender_address: OWN }),
+      );
+    const receipt = (id: number, at: string) => ({
+      external_id: String(id),
+      conversation_address: THEM,
+      status: { read: at },
+      by: THEM,
+      up_to: true,
+    });
+    const count = async () => {
+      const at = Object.values(await states(THEM)).map(([, read]) => read);
+      return ["T1", "T2", undefined].map((t) => at.filter((read) => read === t).length);
+    };
+    await said({ messages: lines(1, 252), statuses: [receipt(250, "T1")] });
+    assertEquals(await count(), [250, 0, 2]);
+    const before = reads();
+    await said({ messages: lines(253, 260), statuses: [receipt(260, "T2")] });
+    assertEquals(await count(), [250, 10, 0]);
+    assertEquals(reads() - before, 2); // the line it names, and one page
+  });
+});
+
+Deno.test("a group's receipt adds its reader where the platform names them, and says when where it does not", async () => {
+  await onLog("telegram", async ({ said, states }) => {
+    const group = { conversation_address: "-4001" };
+    const mine = { ...group, sender_address: OWN };
+    await said({
+      messages: [line("1", mine), line("2", group), line("3", mine), line("4", group)],
+    });
+    const status = { ...group, up_to: true };
+    await said({
+      statuses: [
+        { ...status, external_id: "3", status: { read: "T1" } },
+        { ...status, external_id: "4", status: { read: { [OWN]: "T2" } }, by: OWN },
+      ],
+    });
+    const [own, theirs] = [["read", "T1"], ["read", { [OWN]: "T2" }]];
+    assertEquals(await states("-4001"), { 1: own, 2: theirs, 3: own, 4: theirs });
+  });
+});
+
 /* ── Telegram: user ids, a text's formatting beside it, a room's facts ───────────────── */
 
 const ACCOUNT = "700100";

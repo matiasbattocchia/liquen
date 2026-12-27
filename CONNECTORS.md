@@ -582,6 +582,11 @@ and both services: a line (an edit, a reaction, a delete) lands naming the messa
 reads as one with it whenever a history brings it; a stamp on the message's row (a receipt,
 the deleted mark) is let go without the row.
 
+**A receipt** is stamped on the row of the message it names. WhatsApp says each message
+read, and Telegram how far a chat was read (`up_to`): the same stamp goes on every line
+before that one, the account's own when the other side read, the other side's when the
+account did on another device, back to where an earlier receipt reached.
+
 **Files** are fetched from the bridge by the name it gives them (`media/<id>`) and kept
 before their line lands. One the bridge refuses, or one that has failed for twenty minutes,
 becomes a `media_placeholder` that says what it was. A history's files are named and left on
