@@ -4,10 +4,11 @@
  *
  * Telegram pushes over the session itself, so there is no request to serve: `client.ts`
  * turns the SDK's updates into `TgEvent`s and this file maps each to drafts, in arrival
- * order, one publish per event. A publish that fails is tried again until it lands: the
- * session's own cursor moves on whether or not the handler did, so a line let go here is
- * gone. The one refusal that is final is the log's for an account whose row was removed:
- * nothing of it lands any more, and its drafts are let go.
+ * order, one publish per event. A step that fails on the way (the log's reads, a file, a
+ * gap's history, the account's state) is tried again (`again.ts`), and a publish until it
+ * lands: the session's own cursor moves on whether or not the handler did, so a line let go
+ * here is gone. The one refusal of the log's that is final is for an account whose row was
+ * removed: nothing of it lands any more, and its drafts are let go.
  *
  * Mapping (§3, §4). The connection is the account's user id. A conversation's address is
  * its marked id and its kind the chat's own type: a user is `direct`, a basic group a
@@ -67,13 +68,13 @@ import type {
 } from "../../types.ts";
 import { roomPart } from "../../room.ts";
 import { setState, type StateStore } from "../health.ts";
+import { again, refused } from "./again.ts";
 import type { Bios } from "./bio.ts";
 import { fromTelegram } from "./text.ts";
 import { reactionDiff, standingOn } from "./reactions.ts";
 import {
   chatOf,
   externalId,
-  FloodWait,
   messageIdOf,
   ownNumbering,
   SERVICE,
@@ -94,11 +95,9 @@ export const BIO_WAIT_MS = 4_000;
 /** How many message ids of direct chats and basic groups are remembered with their chat:
  *  a delete there names the id alone. */
 const RECENT = 8192;
-/** How many times one chat's import is read again after a flood wait. */
-const IMPORT_TRIES = 3;
-/** The pause before a failed publish is tried again, doubling up to the cap. */
-const RETRY_MS = 1_000;
-const RETRY_CAP_MS = 30_000;
+/** How long one chat's import is tried: it holds up no live line, and Telegram's waits
+ *  between history reads are long. */
+const IMPORT_MS = 60 * 60_000;
 
 export interface TelegramIngestDeps {
   /** The account's session: its own identity, how its app holds a chat, and the history a
@@ -222,6 +221,7 @@ export function createTelegramIngest(deps: TelegramIngestDeps): {
 } {
   const now = deps.now ?? (() => new Date().toISOString());
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const ending = Promise.withResolvers<void>();
   const account = deps.wire.self;
   const connection = account.id;
   const recent = new Map<number, string>(); // message id → chat, direct chats and basic groups
@@ -231,6 +231,24 @@ export function createTelegramIngest(deps: TelegramIngestDeps): {
   /** Whether a line dated `at` is history: it happened before the sign-in this opening
    *  follows. */
   const history = (at: string) => deps.signedIn !== undefined && at < deps.signedIn;
+
+  /** Whether the account's row still stands: once it is removed, the log takes nothing
+   *  more of it, and a publish it refuses is refused for good. */
+  const standing = async () =>
+    !deps.store ||
+    (await deps.store.connections()).some((r) => r.service === SERVICE && r.address === connection);
+
+  /** A step tried until it goes through, however long the log is away. Undefined when the
+   *  ingest stopped, which cuts a wait short, or the account's row is gone; past `within`
+   *  its failure is thrown. */
+  const steadily = <T>(what: string, step: () => Promise<T>, within?: number) =>
+    again(step, {
+      failed: (err) => deps.onError?.(what, err),
+      wanted: async () => !stopped && await standing().catch(() => true),
+      outage: () => standing().then(() => false, () => true),
+      ...(within !== undefined ? { within } : {}),
+      sleep: (ms) => Promise.race([sleep(ms), ending.promise]),
+    });
 
   const remember = (m: TgMessage) => {
     if (ownNumbering(m.chat.id)) return;
@@ -276,18 +294,19 @@ export function createTelegramIngest(deps: TelegramIngestDeps): {
         const why = deps.storage ? `${megabytes(f.size!)}, left on Telegram` : "not fetched";
         said = [`[${named}: ${why}]`, text].filter(Boolean).join("\n");
       } else {
-        try {
-          const bytes = await f.bytes();
-          const file = await saveMedia(deps.storage, bytes, {
+        const { storage } = deps;
+        let bytes: Uint8Array | undefined;
+        const save = async () =>
+          saveMedia(storage, bytes ??= await f.bytes(), {
             mime_type: f.mime,
             ...(f.name ? { name: f.name } : {}),
           });
-          parts.push({ type: "file", kind: f.kind, file, ...(text ? { text } : {}) });
-          said = "";
-        } catch (err) {
+        const file = await steadily(`fetching ${named}`, save).catch((err) => {
           deps.onError?.(`fetching ${named}`, err);
-          said = [`[${named}: could not be fetched]`, text].filter(Boolean).join("\n");
-        }
+          return undefined;
+        });
+        if (file) parts.push({ type: "file", kind: f.kind, file, ...(text ? { text } : {}) });
+        said = file ? "" : [`[${named}: could not be fetched]`, text].filter(Boolean).join("\n");
       }
     }
     if (m.location) {
@@ -536,27 +555,25 @@ export function createTelegramIngest(deps: TelegramIngestDeps): {
    *  a line is mapped, so the account's other chats cost no file and no about text; on any
    *  other account, every chat. */
   const heard = async (chat: TgPeer): Promise<boolean> =>
-    chat.id === connection || !(await selfOnlyRow());
-
-  /** Whether the account's row still stands: once it is removed, the log takes nothing
-   *  more of it, and a publish it refuses is refused for good. */
-  const standing = async () =>
-    !deps.store ||
-    (await deps.store.connections()).some((r) => r.service === SERVICE && r.address === connection);
+    chat.id === connection ||
+    (await steadily("reading the account's row", selfOnlyRow)) === false;
 
   /** Publish, again and again until it lands, the ingest stops, or the row is gone. */
   const publish = async (drafts: Draft<MessageEvent>[]) => {
-    if (!drafts.length) return;
-    for (let wait = RETRY_MS; !stopped; wait = Math.min(wait * 2, RETRY_CAP_MS)) {
-      try {
-        await deps.publish(drafts);
-        return;
-      } catch (err) {
-        deps.onError?.("publishing", err);
-        if (!(await standing().catch(() => true))) return;
-        await sleep(wait);
-      }
-    }
+    if (!drafts.length || stopped) return;
+    await steadily("publishing", () => deps.publish(drafts), Infinity);
+  };
+
+  /** The drafts with their senders classified; none when nobody is left to take them. */
+  const classified = async (
+    drafts: Draft<MessageEvent>[],
+    phones: Map<string, string>,
+  ): Promise<Draft<MessageEvent>[]> => {
+    const step = async () => {
+      await classify(drafts, phones);
+      return drafts;
+    };
+    return await steadily("classifying", step) ?? [];
   };
 
   /** A message's whole set of reactions, against what the log holds of it. */
@@ -593,14 +610,14 @@ export function createTelegramIngest(deps: TelegramIngestDeps): {
 
   /** The drafts of a run of messages, mapped, classified and with their DMs recorded. */
   const linesOf = async (ms: TgMessage[]): Promise<Draft<MessageEvent>[]> => {
-    const drafts: Draft<MessageEvent>[] = [];
+    const mapped: Draft<MessageEvent>[] = [];
     for (const m of ms) {
       const d = await mapMessage(m);
-      if (d) drafts.push(d);
+      if (d) mapped.push(d);
       const e = mapEdit(m);
-      if (e) drafts.push(e);
+      if (e) mapped.push(e);
     }
-    await classify(drafts, phonesOf(ms));
+    const drafts = await classified(mapped, phonesOf(ms));
     await recordDms(drafts);
     return drafts;
   };
@@ -621,34 +638,34 @@ export function createTelegramIngest(deps: TelegramIngestDeps): {
 
   /** The messages a channel's replay left out, read from its history: the newest row the
    *  log holds of the room is where the listening stopped, a forum's read across its
-   *  topics. A room the log never heard is left alone. */
-  const readGap = async (chat: string): Promise<Draft<MessageEvent>[]> => {
+   *  topics, which Telegram refuses to list for a room that is no forum. A room the log
+   *  never heard is left alone. */
+  const missedIn = async (chat: string): Promise<TgMessage[]> => {
     if (!deps.read) return [];
     let since = await newestIn(chat);
-    const topics = await deps.wire.topics(chat).catch(() => [] as number[]);
+    const topics = await deps.wire.topics(chat).catch((err) => {
+      if (refused(err)) return [];
+      throw err;
+    });
     for (const topic of topics) since = Math.max(since, await newestIn(topicAddress(chat, topic)));
-    if (since === 0) return [];
-    return await linesOf(await deps.wire.history(chat, since));
+    return since === 0 ? [] : await deps.wire.history(chat, since);
   };
 
-  /** One chat's history, read again after a flood wait Telegram names. */
+  /** One chat's history, dated before the sign-in. */
   const importChat = async (chat: TgPeer, since: string) => {
-    for (let tries = 0; !stopped; tries++) {
-      try {
-        const ms = (await deps.wire.since(chat.id, since)).filter((m) => history(m.date));
-        return await publish(await linesOf(ms));
-      } catch (err) {
-        if (!(err instanceof FloodWait) || tries >= IMPORT_TRIES) {
-          return deps.onError?.(`importing the history of ${chat.id}`, err);
-        }
-        await sleep(err.seconds * 1_000);
-      }
+    const what = `importing the history of ${chat.id}`;
+    try {
+      const ms = await steadily(what, () => deps.wire.since(chat.id, since), IMPORT_MS) ?? [];
+      await publish(await linesOf(ms.filter((m) => history(m.date))));
+    } catch (err) {
+      deps.onError?.(what, err);
     }
   };
 
   return {
     stop() {
       stopped = true;
+      ending.resolve();
     },
     async backfill(since) {
       if (deps.signedIn === undefined || await selfOnlyRow()) return true;
@@ -664,45 +681,58 @@ export function createTelegramIngest(deps: TelegramIngestDeps): {
           if (!(await heard(event.message.chat))) return;
           const d = await mapMessage(event.message);
           if (!d) return;
-          await classify([d], phonesOf([event.message]));
-          await recordDms([d]);
-          return publish([d]);
+          const drafts = await classified([d], phonesOf([event.message]));
+          await recordDms(drafts);
+          return publish(drafts);
         }
         case "edit": {
           if (!(await heard(event.message.chat))) return;
           const d = mapEdit(event.message);
           if (!d) return;
-          await classify([d], phonesOf([event.message]));
-          return publish([d]);
+          return publish(await classified([d], phonesOf([event.message])));
         }
-        case "delete":
-          return publish(await mapDelete(event.ids, event.chat));
-        case "reactions":
+        case "delete": {
+          const map = () => mapDelete(event.ids, event.chat);
+          return publish(await steadily("a delete", map) ?? []);
+        }
+        case "reactions": {
           if (!(await heard(event.chat))) return;
+          const what = `the reactions on ${event.chat.id}/${event.id}`;
           try {
-            return await publish(await mapReactions(event));
+            return await publish(await steadily(what, () => mapReactions(event)) ?? []);
           } catch (err) {
-            deps.onError?.(`the reactions on ${event.chat.id}/${event.id}`, err);
+            deps.onError?.(what, err);
             return;
           }
+        }
         case "read":
           return publish([
             mergeOnly(event.chat, event.id, { state: "read", read_at: now() }),
           ]);
-        case "gap":
+        case "gap": {
+          const what = `reading the gap of ${event.chat}`;
           try {
-            return await publish(await readGap(event.chat));
+            const missed = await steadily(what, () => missedIn(event.chat)) ?? [];
+            return await publish(await linesOf(missed));
           } catch (err) {
-            deps.onError?.(`reading the gap of ${event.chat}`, err);
+            deps.onError?.(what, err);
             return;
           }
-        case "state":
-          if (!deps.store) return;
-          await setState(deps.store, { service: SERVICE, address: connection }, event.state, {
-            ...(event.error ? { error: event.error } : {}),
-            now: now(),
-          });
+        }
+        case "state": {
+          const { store } = deps;
+          if (!store) return;
+          const at = now();
+          await steadily(
+            "noting the session's state",
+            () =>
+              setState(store, { service: SERVICE, address: connection }, event.state, {
+                ...(event.error ? { error: event.error } : {}),
+                now: at,
+              }),
+          );
           return;
+        }
       }
     },
   };

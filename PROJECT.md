@@ -8890,6 +8890,32 @@ the principal: it answers after a restart.
 With no sandbox an agent runs as the user and reaches the principal's socket as the user does, so
 there the line is a convention. The docs say so.
 
+### Everything Telegram's session says is tried again, as a publish is (2026-12-23) — LANDED
+
+matias asked for one treatment of all that the bridges send. In the Telegram connector only
+the publish was tried until it landed; what comes before it had one try, and the session
+does not say a thing twice. A log away for a moment lost the message, the delete or the
+reactions being mapped then, a file that failed to download was named and never fetched, and
+a gap that met a flood wait was never read.
+
+- **One retry for every step** (`connect/telegram/again.ts`): the account's row, the sender's
+  classification, where a delete's message sits, the reactions against the log, a file, a
+  gap's history, the import, the session's state on the row.
+- **What ends it.** A log that is away is waited for however long. Telegram's flood wait is
+  waited as long as it says, and its refusal is final at once. A step that keeps failing
+  with the log there is dropped after 5 minutes (an hour for a chat's import), since the
+  account's other events wait behind it; a file dropped so leaves its line, saying so.
+- **Reactions** are read in the client, off the order of the rest, so a set a newer one
+  overtook is dropped.
+- **What arrives while the account opens** waits for the ingest. One event of it that failed
+  took the ones behind it along; now it is said and they go on, as after the opening.
+
+Open:
+
+- The connector holds what waits in memory: a restart while the log is away loses it, a
+  message's as well.
+- None of it has met a live account.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

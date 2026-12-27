@@ -566,6 +566,161 @@ Deno.test("telegram ingest: a publish that fails is tried again until it lands",
   assertEquals(errors, ["publishing", "publishing"]);
 });
 
+/** A store that is away for its first `away` asks, then holds the account's row and Sol's. */
+function flakyStore(away: number) {
+  const rows: Record<string, ConnectionRow> = {
+    "700100": { service: "telegram", address: "700100", agentId: "ana" },
+    "700200": { service: "telegram", address: "700200", agentId: "sol" },
+  };
+  const upserts: ConnectionRow[] = [];
+  let asks = 0;
+  const ask = <T>(answer: () => T): Promise<T> =>
+    ++asks <= away
+      ? Promise.reject(new Error("connection refused"))
+      : Promise.resolve().then(answer);
+  return {
+    upserts,
+    ask,
+    connection: (_s: string, address: string) => ask(() => rows[address] ?? null),
+    connections: () => ask(() => Object.values(rows)),
+    upsertConnections: (more: ConnectionRow[]) =>
+      ask(() => {
+        upserts.push(...more);
+      }),
+    publish: keeper().publish,
+  };
+}
+
+Deno.test("telegram ingest: a line waits for a log that is away, and lands as its sender's", async () => {
+  // longer than a step that fails on its own is given
+  const store = flakyStore(500);
+  const { ingest, published } = harness({ store });
+  await ingest.handle({ type: "message", message: message() });
+  assertEquals(published.map((d) => d.agent), [{ id: "sol" }]);
+});
+
+Deno.test("telegram ingest: a delete, a reaction, a gap and the session's state wait for the log as a line does", async () => {
+  const row = {
+    envelope: {
+      external_id: "telegram:700100.-1009000.90",
+      conversation: { address: "-1009000/45" },
+    },
+  } as Event;
+  const flaky = () => {
+    const store = flakyStore(30);
+    const wire = fakeWire({
+      history: (_chat: string, since: number) =>
+        Promise.resolve([message({ id: since + 1, chat: FORUM })]),
+    });
+    return { store, ...harness({ store, wire, read: () => store.ask(() => [row]) }) };
+  };
+  const deleted = flaky();
+  await deleted.ingest.handle({ type: "delete", ids: [90], chat: FORUM.id });
+  assertEquals(deleted.published[0].envelope.conversation.address, "-1009000/45");
+  const reacted = flaky();
+  await reacted.ingest.handle({
+    type: "reactions",
+    chat: TEAM,
+    id: 41,
+    reactions: [{ by: SOL, emoji: "👍", date: NOW }],
+  });
+  assertEquals(reacted.published.map((d) => d.payload?.action), ["add"]);
+  const missed = flaky();
+  await missed.ingest.handle({ type: "gap", chat: FORUM.id });
+  assertEquals(missed.published.map((d) => d.envelope.external_id), [
+    "telegram:700100.-1009000.91",
+  ]);
+  const state = flaky();
+  await state.ingest.handle({ type: "state", state: "unavailable" });
+  assertEquals(state.store.upserts.map((r) => r.extra?.state), ["unavailable"]);
+});
+
+Deno.test("telegram ingest: a stop cuts a wait short, and what waited is let go", async () => {
+  let waiting = () => {};
+  const reached = new Promise<void>((r) => waiting = r);
+  const { ingest, published } = harness({
+    store: flakyStore(Infinity),
+    sleep: () => {
+      waiting();
+      return new Promise(() => {});
+    },
+  });
+  const handled = ingest.handle({ type: "message", message: message() });
+  await reached;
+  ingest.stop();
+  await handled;
+  assertEquals(published, []);
+});
+
+Deno.test("telegram ingest: a gap Telegram makes wait is read after the wait, a forum's topics too", async () => {
+  const flooded = new Set<string>();
+  const afterAWait = <T>(read: string, answer: T) => {
+    if (flooded.has(read)) return Promise.resolve(answer);
+    flooded.add(read);
+    return Promise.reject(refusal(420, "FLOOD_WAIT_40"));
+  };
+  const waits: number[] = [];
+  const { ingest, published } = harness({
+    wire: fakeWire({
+      topics: () => afterAWait("topics", [45]),
+      history: (_chat: string, since: number) =>
+        afterAWait("history", [message({ id: since + 1, chat: FORUM })]),
+    }),
+    read: (q) =>
+      Promise.resolve(
+        q?.conversation === "-1009000/45"
+          ? [{ envelope: { external_id: "telegram:700100.-1009000.90" } } as Event]
+          : [],
+      ),
+    sleep: (ms) => {
+      waits.push(ms);
+      return Promise.resolve();
+    },
+  });
+  await ingest.handle({ type: "gap", chat: FORUM.id });
+  assertEquals(published.map((d) => d.envelope.external_id), ["telegram:700100.-1009000.91"]);
+  assertEquals(waits, [40_000, 40_000]);
+});
+
+Deno.test("telegram ingest: a file is fetched again until it comes, and kept once; one refused is named at once", async () => {
+  const storage = memoryStorage();
+  const put = storage.put;
+  let puts = 0;
+  storage.put = (key, bytes, ...rest) =>
+    ++puts < 3 ? Promise.reject(new Error("503 from the bucket")) : put(key, bytes, ...rest);
+  const errors: string[] = [];
+  const { ingest, published } = harness({ storage, onError: (what) => errors.push(what) });
+  let fetches = 0;
+  const photo = (id: number, bytes: () => Promise<Uint8Array>) =>
+    message({ id, text: "mirá", file: { kind: "image", mime: "image/jpeg", bytes } });
+  await ingest.handle({
+    type: "message",
+    message: photo(
+      41,
+      () =>
+        ++fetches < 3
+          ? Promise.reject(new Error("the connection timed out"))
+          : Promise.resolve(new Uint8Array([1, 2])),
+    ),
+  });
+  assertEquals(published[0].parts.map((p) => p.type), ["file"]);
+  assertEquals([fetches, puts, storage.kept.size], [3, 3, 1]);
+  assertEquals(errors, Array(4).fill("fetching image"));
+
+  let asks = 0;
+  await ingest.handle({
+    type: "message",
+    message: photo(42, () => {
+      asks++;
+      return Promise.reject(refusal(400, "FILE_REFERENCE_EXPIRED"));
+    }),
+  });
+  assertEquals(asks, 1);
+  assertEquals(published[1].parts, [
+    { type: "text", kind: "text", text: "[image: could not be fetched]\nmirá" },
+  ]);
+});
+
 Deno.test("telegram ingest: a refusal for an account whose row was removed is final", async () => {
   let tries = 0;
   const live: ConnectionRow[] = [];

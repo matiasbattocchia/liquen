@@ -112,6 +112,10 @@ export async function runTelegram(): Promise<() => Promise<void>> {
     const route: { handle?: (event: TgEvent) => Promise<void> } = {};
     let chain: Promise<void> = Promise.resolve();
     const early: TgEvent[] = [];
+    // an event that fails for good is said, and the ones behind it go on
+    const take = (handle: (event: TgEvent) => Promise<void>, event: TgEvent) => {
+      chain = chain.then(() => handle(event)).catch((err) => fail("an event", err));
+    };
     const opened = await openTelegram({
       apiId,
       apiHash,
@@ -119,9 +123,8 @@ export async function runTelegram(): Promise<() => Promise<void>> {
       cache: cachePath(root, account),
       onError: fail,
       onEvent: (event) => {
-        const take = route.handle;
-        if (!take) return void early.push(event);
-        chain = chain.then(() => take(event)).catch((err) => fail("an event", err));
+        if (route.handle) take(route.handle, event);
+        else early.push(event);
       },
     });
     const reader = bios
@@ -143,7 +146,7 @@ export async function runTelegram(): Promise<() => Promise<void>> {
       onError: fail,
     });
     route.handle = ingest.handle;
-    for (const event of early) chain = chain.then(() => ingest.handle(event));
+    for (const event of early) take(ingest.handle, event);
     // the history runs behind the live session, from where the listening stopped, and is in
     // once every chat went through
     const imported = signedIn && historyDays > 0

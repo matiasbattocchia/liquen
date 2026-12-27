@@ -53,6 +53,7 @@ import {
 import type { ConnectionState } from "../../store/connections.ts";
 import type { MediaKind } from "../../types.ts";
 import { DispatchError, SignedOut } from "../errors.ts";
+import { again } from "./again.ts";
 import {
   chatOf,
   FloodWait,
@@ -364,7 +365,7 @@ export function createTelegramWire(
   const fileOf = (m: Message): TgFile | undefined => {
     const media = m.media;
     if (!media) return undefined;
-    const bytes = async () => await client.downloadAsBuffer(media as never);
+    const bytes = () => asked(async () => await client.downloadAsBuffer(media as never));
     switch (media.type) {
       case "photo":
         return { kind: "image", mime: "image/jpeg", bytes };
@@ -930,12 +931,25 @@ export async function openTelegram(opts: OpenOptions): Promise<TelegramSession> 
     return { type: "reactions", chat, ...topic, id: u.msgId, reactions: listed.flatMap(said) };
   };
 
+  // the newest update of each message whose reactions are being read: a set is whole, so
+  // one that a newer overtook would put back what the newer took off
+  const reading = new Map<string, tl.RawUpdateMessageReactions>();
+  let closed = false;
   client.onRawUpdate.add(guarded("a reactions update", ({ update, peers }) => {
     if (update._ !== "updateMessageReactions") return;
-    reactionsOf(update, peers).then(
-      (event) => event && opts.onEvent(event),
-      (err) => opts.onError?.("reading reactions", err),
-    );
+    const key = `${getMarkedPeerId(update.peer)}/${update.msgId}`;
+    const newest = () => !closed && reading.get(key) === update;
+    const failed = (err: unknown) => opts.onError?.("reading reactions", err);
+    const read = () =>
+      reactionsOf(update, peers).catch((err) => {
+        throw wireError(err);
+      });
+    reading.set(key, update);
+    again(read, { failed, wanted: newest }).then((event) => {
+      if (event && newest()) opts.onEvent(event);
+    }).catch(failed).finally(() => {
+      if (reading.get(key) === update) reading.delete(key);
+    });
   }));
   client.onRawUpdate.add(guarded("a settings update", ({ update }) => {
     if (update._ === "updateNotifySettings" && update.peer._ === "notifyPeer") {
@@ -1001,9 +1015,11 @@ export async function openTelegram(opts: OpenOptions): Promise<TelegramSession> 
   return {
     wire,
     stop: async () => {
+      closed = true;
       await client.destroy();
     },
     logOut: async () => {
+      closed = true;
       try {
         await client.logOut();
       } catch (err) {
