@@ -6,7 +6,9 @@
 
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { DatabaseSync } from "node:sqlite";
-import { type Log, openLog, streamsOf } from "./log.ts";
+import { type Log, openLog, placeIn, streamsOf } from "./log.ts";
+import type { Row } from "./events.ts";
+import { idAt } from "./id.ts";
 import { CREDENTIALS_DDL } from "./credentials.ts";
 import type { Draft, MessageEvent } from "../types.ts";
 import { logSuite } from "./suite/log.ts";
@@ -522,13 +524,88 @@ Deno.test("the health check waits out a lock another process holds on the file",
   }
 });
 
+Deno.test("a row's stamp is taken once the write lock is held, however long the wait for it", async () => {
+  await withLog(async (log, dir) => {
+    await log.upsertConnections([{ service: "slack", address: "T1" }]);
+    const said = msg("01", "c1", "hola");
+    const by = { id: "ana", session_id: "mind" };
+    const envelope = { ...said.envelope, service: "slack" as const, connection_address: "T1" };
+    await log.publish([said, { ...said, id: "02", agent: by, envelope }]);
+    const db = new DatabaseSync(`${dir}/log.db`, { readOnly: true });
+    const writes: Record<string, () => Promise<unknown>> = {
+      publish: () => log.publish(said), // the row it has already, merged
+      setDelivery: () => log.setDelivery("02", { status: { state: "queued" } }),
+      withdraw: () => log.withdraw("02", said.ts, by),
+    };
+    for (const [what, write] of Object.entries(writes)) {
+      const holder = new Deno.Command(Deno.execPath(), {
+        args: [
+          "eval",
+          `import { DatabaseSync } from "node:sqlite";
+         const db = new DatabaseSync("${dir}/log.db");
+         db.exec("BEGIN IMMEDIATE");
+         console.log("held");
+         await new Promise((r) => setTimeout(r, 400));
+         console.log(new Date().toISOString());
+         db.exec("COMMIT");
+         db.close();`,
+        ],
+        stdout: "piped",
+        stderr: "inherit",
+      }).spawn();
+      const reader = holder.stdout.pipeThrough(new TextDecoderStream()).getReader();
+      await reader.read(); // "held"
+      await write();
+      const freed = (await reader.read()).value!.trim();
+      await reader.cancel();
+      await holder.status;
+      const { at } = db.prepare("SELECT MAX(updated_at) AS at FROM events").get() as { at: string };
+      assert(at >= freed, `${what}: stamped ${at}, the lock was free at ${freed}`);
+    }
+    db.close();
+  });
+});
+
+Deno.test("a tail settles what a look back had five seconds to find: not what a slow look, or a ring of its own, left unlooked", () => {
+  const { appends } = streamsOf(undefined, "");
+  const clock = Date.now;
+  const T0 = clock();
+  let at = 0; // seconds past T0
+  Date.now = () => T0 + at * 1000;
+  try {
+    const row = (s: number) => ({ id: `${idAt(T0 + s * 1000)}-x` }) as Row;
+    const place = placeIn(appends, idAt(T0 - 60_000));
+    /** One look, over at `end`, that gives `rows`; where it started. */
+    const look = (back: boolean, end: number, ...rows: Row[]) => {
+      const { cursor } = place.look(back);
+      at = end;
+      for (const r of rows) place.give(r);
+      place.looked();
+      return cursor;
+    };
+    look(true, 0, row(-1));
+    // a ring's look, six seconds on: it saw what is new, and nothing under it
+    at = 6;
+    look(false, 6, row(6));
+    // a look back whose listener takes six seconds over one row
+    assert(look(true, 12, row(6.1)) < row(-4.9).id);
+    assertEquals(look(true, 12), idAt(T0 + 1000)); // five before the slow one began
+    // what is behind by five seconds is not looked at again
+    at = 30;
+    look(true, 30);
+    assertEquals(look(true, 30), row(6.1).id);
+  } finally {
+    Date.now = clock;
+  }
+});
+
 Deno.test("subscribe({updates}): a move stamped before one already delivered, and landing after it, is delivered once", async () => {
   await withLog(async (log, dir) => {
     await log.publish(msg("01", "mind@m", "uno"));
     await log.publish(msg("02", "mind@m", "dos"));
     const got: string[] = [];
     const off = log.subscribe((e) => got.push(e.id), { updates: true });
-    // another process's writes, each with the stamp it took before the write lock was its own
+    // two other processes' writes, the second one's clock behind the first's
     const db = new DatabaseSync(`${dir}/log.db`);
     const move = (id: string, at: number) =>
       db.prepare("UPDATE events SET updated_at = ? WHERE id = ?")

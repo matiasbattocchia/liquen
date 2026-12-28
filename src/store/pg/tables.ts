@@ -552,6 +552,10 @@ const TRANSIENT = `CASE jsonb_typeof(status -> 'error_code')
                   OR (status ->> 'error_code')::numeric >= 500
   ELSE coalesce(jsonb_typeof(status -> 'error_code'), 'null') = 'null' END`;
 
+/** A move's stamp, which orders the update stream (sweep.ts `MOVED`): asked for inside the
+ *  writer's serial section. */
+const moved = () => new Date().toISOString();
+
 /** The sweep (§5), inside the writer's serial section: its stamp is the update stream's
  *  cursor, so it takes its place in line like any other move. */
 export function pgSweeper(
@@ -570,14 +574,14 @@ export function pgSweeper(
                'state', 'queued',
                'queued_at', $1::text,
                'attempts', coalesce((status ->> 'attempts')::integer, 0) + 1)),
-             updated_at = $1::text
+             updated_at = $${RETRY_BACKOFF_MS.length + 2}::text
            WHERE ${OURS}
              AND status ->> 'state' = 'failed'
              AND status ->> 'withdrawn_at' IS NULL
              AND ${TRANSIENT}
              AND status ->> 'failed_at' <=
                  CASE coalesce((status ->> 'attempts')::integer, 0) ${rung} END`,
-          [now, ...cutoffs],
+          [now, ...cutoffs, moved()],
         )
       );
     },
@@ -652,12 +656,12 @@ export function pgSweeper(
              status = json_patch(status, jsonb_build_object(
                'state', 'withdrawn', 'withdrawn_at', $2::text,
                'withdrawn_by', jsonb_build_object('id', $3::text, 'session_id', $4::text))),
-             updated_at = $2::text
+             updated_at = $5::text
            WHERE id = $1::text
              AND type = 'message' AND agent_id IS NOT NULL AND external_id IS NULL
              AND NOT flag(extra, 'delta')
              AND status ->> 'state' IN ('queued', 'failed')`,
-          [id, now, by.id, by.session_id],
+          [id, now, by.id, by.session_id, moved()],
         )) > 0
       );
     },
@@ -668,7 +672,7 @@ export function pgSweeper(
           `UPDATE events SET
              status = json_patch(status, jsonb_build_object(
                'state', 'failed', 'failed_at', $1::text, 'error', $4::text, 'error_code', 404)),
-             updated_at = $1::text
+             updated_at = $5::text
            WHERE type = 'message' AND agent_id IS NOT NULL AND external_id IS NULL
              AND NOT flag(extra, 'delta')
              AND service = $2::text AND connection_address = $3::text
@@ -681,7 +685,7 @@ export function pgSweeper(
                        OR EXISTS (SELECT 1 FROM aliases a
                                    WHERE a.service = $2::text AND a.connection = $3::text
                                      AND a.conversation = events.conversation_address)))`,
-          [now, service, connection, ABANDONED],
+          [now, service, connection, ABANDONED, moved()],
         )
       );
     },

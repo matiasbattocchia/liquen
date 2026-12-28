@@ -455,8 +455,8 @@ const POLL_MS = 300;
 /** How long a tail goes on looking for a row that comes into its reach after it landed. A
  *  room may open to the subscriber a moment after a line lands in it: one message two
  *  accounts deliver is one row, and each delivery enrolls its own member. And a row may land
- *  under one already delivered: two processes mint in one millisecond, or stamp a move and
- *  then wait for the write lock. */
+ *  under one already delivered: two processes mint in one millisecond, or their clocks are
+ *  not the same. */
 const SETTLE_MS = 5_000;
 
 /** One stream a tail follows. Its key orders its rows and compares as text. */
@@ -508,21 +508,25 @@ export function streamsOf(
 export function placeIn(stream: Stream, start: string) {
   let head = start; // where the last look ended
   let settled = start; // up to here nothing is looked at again
+  let due = start; // where the last look back may settle: `SETTLE_MS` before it began
   const given = new Set<string>();
   return {
     /** What a look binds. */
-    look: (back: boolean): { cursor: string; given: string } =>
-      back ? { cursor: settled, given: JSON.stringify([...given]) } : { cursor: head, given: "[]" },
+    look(back: boolean): { cursor: string; given: string } {
+      if (!back) return { cursor: head, given: "[]" };
+      due = stream.at(Date.now() - SETTLE_MS);
+      return { cursor: settled, given: JSON.stringify([...given]) };
+    },
     give(r: Row): void {
       const key = stream.key(r);
       given.add(key);
       if (key > head) head = key;
     },
     /** A look is over. `newest` is the last key there was before it, given or hidden; with no
-     *  law nothing is hidden, and the last one given is the newest. */
+     *  law nothing is hidden, and the last one given is the newest. What settles is what a
+     *  look back had `SETTLE_MS` to find, however long the look or the listener took. */
     looked(newest = head): void {
       if (newest > head) head = newest;
-      const due = stream.at(Date.now() - SETTLE_MS);
       const end = newest < due ? newest : due;
       if (end <= settled) return;
       settled = end;
@@ -950,7 +954,6 @@ export async function openLog(
         throw offSelf(service, address, conversation.address);
       }
     }
-    const now = new Date().toISOString();
     // The transaction is one SYNCHRONOUS block — nothing yields between BEGIN and COMMIT,
     // so two publishes in this process can never interleave inside it. Only the wait for
     // the write lock can be sat out: `busy_timeout` waits out an ordinary contender inside
@@ -970,6 +973,8 @@ export async function openLog(
       }
     }
     try {
+      // the rows' stamp, taken under the lock: they are written in the order they are stamped
+      const now = new Date().toISOString();
       // a turn ending under a lease proves it still holds it, INSIDE the write transaction
       // so no steal can land between the check and the inserts. A holder declared dead has
       // a successor redoing this very window: its events would be that turn twice over.
@@ -1014,20 +1019,22 @@ export async function openLog(
   );
 
   return {
-    meter(row: UsageRow): Promise<void> {
-      spend.run(
-        row.created_at,
-        row.agent_id ?? null,
-        row.turn_id ?? null,
-        row.kind ?? null,
-        row.model,
-        row.input_tokens,
-        row.output_tokens,
-        row.cache_read_tokens ?? null,
-        row.cache_write_tokens ?? null,
-      );
-      return Promise.resolve();
-    },
+    // nobody waits for these two, so a write that fails, the store locked past its patience,
+    // is told by the promise and never thrown at the caller, whose request was served
+    meter: (row: UsageRow): Promise<void> =>
+      Promise.try(() =>
+        void spend.run(
+          row.created_at,
+          row.agent_id ?? null,
+          row.turn_id ?? null,
+          row.kind ?? null,
+          row.model,
+          row.input_tokens,
+          row.output_tokens,
+          row.cache_read_tokens ?? null,
+          row.cache_write_tokens ?? null,
+        )
+      ),
 
     spend(q: SpendQuery = {}): Promise<UsageRow[]> {
       const where: string[] = [];
@@ -1061,18 +1068,18 @@ export async function openLog(
       );
     },
 
-    egress(row: EgressRow): Promise<void> {
-      egressed.run(
-        row.created_at,
-        row.agent_id ?? null,
-        row.method,
-        row.host,
-        row.path,
-        row.status,
-        row.swapped ? 1 : 0,
-      );
-      return Promise.resolve();
-    },
+    egress: (row: EgressRow): Promise<void> =>
+      Promise.try(() =>
+        void egressed.run(
+          row.created_at,
+          row.agent_id ?? null,
+          row.method,
+          row.host,
+          row.path,
+          row.status,
+          row.swapped ? 1 : 0,
+        )
+      ),
 
     requests(q: EgressQuery = {}): Promise<EgressRow[]> {
       const where: string[] = [];
@@ -1180,9 +1187,9 @@ export async function openLog(
     },
 
     setDelivery(id: EventId, patch: DeliveryPatch): Promise<void> {
-      const now = new Date().toISOString();
       db.exec("BEGIN IMMEDIATE");
       try {
+        const now = new Date().toISOString(); // under the lock, as a publish's
         if (patch.external_id) {
           // the echo race: the platform's webhook can deliver our own artifact BEFORE this
           // backfill runs — the upsert then INSERTed it as a new row (and woke the tail).

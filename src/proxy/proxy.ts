@@ -52,8 +52,8 @@
  * was joined to, and a request `fetch` has no form for (a GET with a body, a TRACE) is
  * answered 501. An origin that leaves an answer half way breaks the client's half with it, so
  * a cut answer never reads as a whole one. A client that leaves, or stops sending, ends what
- * its origin was asked, answered or not; one that has not said what it wants in a minute is
- * answered 408.
+ * its origin was asked, answered or not; one with no request under way for a minute is closed
+ * (`IDLE_MS`), and told so with a 408 when it never said what it wanted.
  *
  * The proxy speaks IDENTITY to its client. `fetch` negotiates compression with the origin
  * and hands back a DECODED body, but the headers it exposes still describe the encoded
@@ -128,8 +128,10 @@ function basicOf(key: string, value: string): string | null {
 /** `text`, its UTF-8 bytes one char each: what `btoa` encodes. */
 const bytesOf = (text: string): string => String.fromCharCode(...new TextEncoder().encode(text));
 
-/** How long a client has to send its CONNECT whole, or a plain request's first byte. */
-const HEAD_MS = 60_000;
+/** How long a connection stands with no request under way: before its first, whatever part of
+ *  a head or a handshake it sent, and after each answer. A tunnel bridged blind is under way
+ *  for as long as it is open, and so is an upgrade. */
+const IDLE_MS = 60_000;
 /** The audit's status for a request whose client left before its origin answered. */
 const CLIENT_LEFT = 499;
 
@@ -317,6 +319,27 @@ export interface Proxy {
  *  absolute form, each naming its agent itself. */
 type Feed = { authority: string; agentId: string } | { plain: true };
 
+/** Ends `socket` once it has had no request under way for `ms`. A request that comes on it is
+ *  said with `asked`, which answers what says it is over. */
+function idling(socket: Duplex, ms: number): { asked: () => () => void } {
+  let under = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const rest = () => {
+    if (!socket.destroyed) timer = setTimeout(() => socket.destroy(), ms);
+  };
+  rest();
+  socket.on("close", () => clearTimeout(timer));
+  return {
+    asked: () => {
+      under++;
+      clearTimeout(timer);
+      return () => {
+        if (--under === 0) rest();
+      };
+    },
+  };
+}
+
 /** The agent a `Proxy-Authorization` value names, when the nonce it carries is that
  *  agent's own; null for any other value, or none. */
 export function callerOf(
@@ -340,19 +363,21 @@ export function callerOf(
 /** Start the proxy on loopback. `port: 0` picks an ephemeral one (read `.port` back). */
 export function startProxy(
   deps: ProxyDeps,
-  opts: { port?: number; hostname?: string; headMs?: number } = {},
+  opts: { port?: number; hostname?: string; idleMs?: number } = {},
 ): Proxy {
   const hostname = opts.hostname ?? "127.0.0.1";
-  const headMs = opts.headMs ?? HEAD_MS;
+  const idleMs = opts.idleMs ?? IDLE_MS;
   const audit = deps.audit ?? defaultAudit;
   const open = new Set<Deno.Conn>();
   // the parsing side: an HTTP server no socket listens for, handed each connection it serves.
   // Nobody catches what an event's handler throws, so each hands the event to an async
   // function whole, and what fails in it ends that connection
-  const feeds = new WeakMap<object, Feed>();
+  const feeds = new WeakMap<object, Feed & ReturnType<typeof idling>>();
   const server = http.createServer((req, res) => {
     const served = async () => {
       const feed = feeds.get(req.socket);
+      const over = feed?.asked();
+      if (over) res.on("close", over);
       if (!feed) res.writeHead(421).end();
       else if ("plain" in feed) await servePlain(req, res, deps);
       else await serve(feed.authority, "https:", req.url ?? "/", req, res, deps, feed.agentId);
@@ -363,6 +388,7 @@ export function startProxy(
     const bridged = async () => {
       const feed = feeds.get(socket);
       if (!feed || !("plain" in feed)) return void socket.destroy();
+      feed.asked(); // and it is over when the connection is
       const agentId = callerOf(req.headers["proxy-authorization"], deps.caller);
       if (agentId !== null) return await bridgeUpgrade(req, socket, early, audit, agentId, deps);
       socket.end(
@@ -402,9 +428,9 @@ export function startProxy(
   };
   const handleConn = async (conn: Deno.Conn): Promise<void> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<"late">((r) => timer = setTimeout(() => r("late"), headMs));
+    const late = new Promise<"late">((r) => timer = setTimeout(() => r("late"), idleMs));
     const head = await Promise.race([readHead(conn), late]).finally(() => clearTimeout(timer));
-    if (head === "late") return deny(conn, 408, `no request came in ${headMs / 1000} s`);
+    if (head === "late") return deny(conn, 408, `no request came in ${idleMs / 1000} s`);
     if (!head) return deny(conn, 400, "send CONNECT host:port, or a request in absolute form");
     if (head.authority === undefined) return feed(conn, head.early, { plain: true });
     const authority = head.authority;
@@ -465,7 +491,7 @@ export function startProxy(
         setNoDelay: () => raw,
         setKeepAlive: () => raw,
       });
-    feeds.set(socket, as);
+    feeds.set(socket, { ...as, ...idling(socket, idleMs) });
     return new Promise<void>((resolve) => {
       socket.on("error", () => socket.destroy());
       socket.on("close", () => resolve());

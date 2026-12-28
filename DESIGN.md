@@ -3780,8 +3780,11 @@ true for exec (kernel handles it), false for control (only harness/human authori
      as readily as the world. A dial that fails or is refused says why, as its status line's
      phrase and its body, and is audited like a request. A client that leaves ends what its
      origin was asked, and a request nobody answered is audited all the same, since its
-     token went out: `499` when the client left, `502` when the origin failed. The
-     terminated plaintext is where further policy (method/path) would attach.
+     token may have gone out: `499` when the client left, which may have been before its
+     origin was dialed, and `502` when the origin failed. A connection with no request under
+     way for a minute is closed, wherever its client stopped (`IDLE_MS`); a tunnel bridged
+     blind is under way while it is open. The terminated plaintext is where further policy
+     (method/path) would attach.
      Not the nicest (CA to manage, cert-pinning
      fights) but the most secure, with no per-service tiers and no interim mechanisms;
      rungs 1–2 above are recorded as the analysis of why they lost, not as options.

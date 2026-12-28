@@ -978,7 +978,7 @@ Deno.test("startProxy: a client that sends no request, or half a CONNECT, is ans
       audit: () => {},
       originFetch: () => Promise.resolve(new Response("ok")),
     },
-    { headMs: 100 },
+    { idleMs: 100 },
   );
   try {
     for (const said of ["", "CONNECT x.te"]) {
@@ -989,15 +989,109 @@ Deno.test("startProxy: a client that sends no request, or half a CONNECT, is ans
       assert(s.destroyed || s.readableEnded, "the connection is still open");
       s.destroy();
     }
-    // one whose head came is not held to it
-    const s = net.connect(proxy.port, "127.0.0.1");
-    s.write(`CONNECT x.test:443 HTTP/1.1\r\n${HEAD}\r\n`);
-    await new Promise((r) => s.once("data", r));
-    await pause(300);
-    assert(!s.destroyed && !s.readableEnded, "the tunnel was closed on its client");
-    s.destroy();
   } finally {
     await proxy.shutdown();
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("startProxy: a connection with no request under way is closed, wherever its client stopped, and one with a request, a blind tunnel or an upgrade stands", async () => {
+  const dir = await Deno.makeTempDir();
+  const blind = net.createServer((s) => {
+    s.on("error", () => {});
+    s.once("data", () => s.write("HTTP/1.1 101 Switching Protocols\r\n\r\n"));
+  });
+  await new Promise<void>((r) => blind.listen(0, "127.0.0.1", r));
+  const origin = `127.0.0.1:${(blind.address() as net.AddressInfo).port}`;
+  const proxy = startProxy({
+    ca: await openCA(dir),
+    caller,
+    grantFor,
+    broker: fakeBroker(),
+    audit: () => {},
+    terminates: (authority) => authority === "x.test",
+    originFetch: async (input) => {
+      if (String(input).endsWith("/slow")) await pause(900);
+      return new Response("ok");
+    },
+  }, { idleMs: 300 });
+  const sockets: net.Socket[] = [];
+  const dial = async (said: string) => {
+    const s = net.connect(proxy.port, "127.0.0.1");
+    s.on("error", () => {});
+    sockets.push(s);
+    await new Promise((r) => s.once("connect", r));
+    s.write(said);
+    return s;
+  };
+  const tunnel = async (to: string) => {
+    const s = await dial(`CONNECT ${to} HTTP/1.1\r\n${HEAD}\r\n`);
+    await new Promise((r) => s.once("data", r));
+    return s;
+  };
+  const secured = async () => {
+    const under = await tunnel("x.test:443");
+    const inner = tls.connect({ socket: under, rejectUnauthorized: false });
+    inner.on("error", () => {});
+    await new Promise((r) => inner.once("secureConnect", r));
+    return { under, inner };
+  };
+  const GET = (target: string, more = "") => `GET ${target} HTTP/1.1\r\n${HEAD}${more}\r\n`;
+  /** How long the proxy keeps `s`, up to a second. */
+  const kept = async (s: net.Socket) => {
+    const from = performance.now();
+    s.resume();
+    if (!s.destroyed) await Promise.race([new Promise((r) => s.once("close", r)), pause(1000)]);
+    return performance.now() - from;
+  };
+  try {
+    const answered = async () => {
+      const { under, inner } = await secured();
+      const first = new Promise((r) => inner.once("data", r));
+      inner.write(GET("/a"));
+      await first;
+      return under;
+    };
+    const stopped: Record<string, () => Promise<net.Socket>> = {
+      "after the CONNECT": () => tunnel("x.test:443"),
+      "half way through the handshake": async () => {
+        const s = await tunnel("x.test:443");
+        s.write(new Uint8Array([22, 3, 1, 2, 0, 1, 0]));
+        return s;
+      },
+      "after the handshake": async () => (await secured()).under,
+      "after an answer": answered,
+      "half way through a plain head": () => dial("GET http://x.test/a HTTP/1.1\r\nhost:"),
+      "after a plain answer": async () => {
+        const s = await dial(GET("http://x.test/a"));
+        await new Promise((r) => s.once("data", r));
+        return s;
+      },
+    };
+    await Promise.all(
+      Object.entries(stopped).map(async ([where, stop]) => {
+        const ms = await kept(await stop());
+        assert(ms < 900, `stopped ${where}: still open`);
+      }),
+    );
+    const { under, inner } = await secured();
+    inner.write(GET("/slow"));
+    const upgrade = "connection: upgrade\r\nupgrade: websocket\r\n";
+    const standing: Record<string, net.Socket> = {
+      "a request its origin is slow to answer": under,
+      "a blind tunnel": await tunnel(origin),
+      "an upgrade": await dial(GET(`http://${origin}/ws`, upgrade)),
+    };
+    await Promise.all(
+      Object.entries(standing).map(async ([what, s]) => {
+        await Promise.race([kept(s), pause(700)]);
+        assert(!s.destroyed && !s.readableEnded, `${what} was closed on its client`);
+      }),
+    );
+  } finally {
+    for (const s of sockets) s.destroy();
+    await proxy.shutdown();
+    blind.close();
     await Deno.remove(dir, { recursive: true });
   }
 });

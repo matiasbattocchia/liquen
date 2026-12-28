@@ -96,6 +96,10 @@ export const TRANSIENT = `(json_extract(status, '$.error_code') IS NULL
       AND (json_extract(status, '$.error_code') = 429
            OR json_extract(status, '$.error_code') >= 500)))`;
 
+/** A move's stamp, which orders the update stream: the moment the row is written, once the
+ *  write lock is held. The caller's `now` may be older, its beat long or the lock awaited. */
+const MOVED = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+
 export function createSweeper(db: DatabaseSync): Sweeper {
   const rung = RETRY_BACKOFF_MS
     .map((_, i) => `WHEN ${i} THEN ?${i + 2}`)
@@ -106,7 +110,7 @@ export function createSweeper(db: DatabaseSync): Sweeper {
          'state', 'queued',
          'queued_at', ?1,
          'attempts', coalesce(json_extract(status, '$.attempts'), 0) + 1)),
-       updated_at = ?1
+       updated_at = ${MOVED}
      WHERE ${OURS}
        AND json_extract(status, '$.state') = 'failed'
        AND json_extract(status, '$.withdrawn_at') IS NULL
@@ -159,7 +163,7 @@ export function createSweeper(db: DatabaseSync): Sweeper {
          'state', 'withdrawn',
          'withdrawn_at', ?2,
          'withdrawn_by', json_object('id', ?3, 'session_id', ?4))),
-       updated_at = ?2
+       updated_at = ${MOVED}
      WHERE id = ?1 AND ${OURS}
        AND json_extract(status, '$.state') IN ('queued', 'failed')
      RETURNING id`,
@@ -168,7 +172,7 @@ export function createSweeper(db: DatabaseSync): Sweeper {
     `UPDATE events SET
        status = json_patch(status, json_object(
          'state', 'failed', 'failed_at', ?1, 'error', '${ABANDONED}', 'error_code', 404)),
-       updated_at = ?1
+       updated_at = ${MOVED}
      WHERE ${OURS} AND service = ?2 AND connection_address = ?3
        AND json_extract(status, '$.state') IN ('queued', 'failed')
        AND json_extract(status, '$.withdrawn_at') IS NULL

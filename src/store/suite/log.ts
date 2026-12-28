@@ -1258,4 +1258,24 @@ export function logSuite(s: Substrate): void {
       assertEquals((await log.requests())[3], row(4)); // no agent reads back absent
     });
   });
+
+  Deno.test("a request or a call the store cannot write down fails its promise and is never thrown at the caller", async () => {
+    const store = await s.fresh();
+    try {
+      const log = await store.open();
+      await log.close();
+      const created_at = "2026-07-16T00:00:01Z";
+      const request = { method: "GET", host: "api.example.com", path: "/", status: 200 };
+      const writes = [
+        () => log.egress({ created_at, ...request, swapped: false }),
+        () => log.meter({ created_at, model: "m", input_tokens: 1, output_tokens: 1 }),
+      ];
+      for (const write of writes) {
+        const said = write(); // as the proxy and the meter do: nobody awaits it
+        await assertRejects(() => said);
+      }
+    } finally {
+      await store.drop();
+    }
+  });
 }

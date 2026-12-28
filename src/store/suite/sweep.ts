@@ -162,6 +162,36 @@ export function sweepSuite(s: Substrate): void {
     });
   });
 
+  Deno.test("a move takes its place in the update stream by when it is written: a pass that speaks for an earlier moment is heard all the same", async () => {
+    await withLog(async (log) => {
+      const now = Date.now();
+      const again = await failed(log, 503, T0 - now + 5 * MIN);
+      const back = await sent(log, "back");
+      const other = await sent(log, "other");
+      const heard: string[] = [];
+      const off = log.subscribe((e) => heard.push(`${e.id} ${e.envelope.status}`), {
+        updates: true,
+      });
+      /** What the subscriber heard since the last time, two polls on. */
+      const since = async () => {
+        await new Promise((r) => setTimeout(r, 700));
+        return heard.splice(0).toSorted();
+      };
+      // another row's move comes first, so the stream's cursor stands on it
+      await since();
+      await log.setDelivery(other, { external_id: "slack:T1:C1:o", status: { state: "sent" } });
+      assertEquals(await since(), [`${other} sent`]);
+      const before = iso(now - MIN);
+      assertEquals(await log.sweep(before), 1);
+      assertEquals(await log.withdraw(back, before, ANA), true);
+      assertEquals(await since(), [`${again} queued`, `${back} withdrawn`].toSorted());
+      await log.deleteConnections([{ service: "slack", address: "T1" }]);
+      assertEquals(await log.abandon("slack", "T1", before), 1);
+      assertEquals(await since(), [`${again} failed`]);
+      off();
+    });
+  });
+
   Deno.test("presence is never re-offered: ephemera fails once, quietly", async () => {
     await withLog(async (log) => {
       const e = (await log.publish({ ...outbound("[thinking...]"), extra: { delta: true } }))!;

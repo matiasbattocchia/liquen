@@ -9012,13 +9012,19 @@ that row was passed for good. Three rows did:
 - a line whose room opens to the agent just after it lands, when a line of another room was
   delivered in between: the agent read it at its next wake, or the clock's;
 - of two rows two processes mint in one millisecond, the lower id, when it lands second;
-- a move (`updates`) stamped before one already delivered and written after it, its writer
-  having waited for the write lock. A send offered again that way waited for a restart.
+- a move (`updates`) stamped before one already delivered and written after it: its writer had
+  waited for the write lock, or the clock's beat it belongs to had taken long. A send offered
+  again that way waited for a restart.
 
 One rule holds for every subscriber and both streams now (`placeIn`), on both stores: a tail
 remembers what it gave in the last five seconds, and each poll looks at those five seconds
-again for what it did not. Each row is given once. A write's own ring looks only past the last
-look, so an import costs each row once.
+again for what it did not. The five seconds are counted from when that look began, so a loop
+that stood still or a listener slow over one row takes nothing from them. Each row is given
+once. A write's own ring looks only past the last look, so an import costs each row once.
+
+And a row is stamped when it is written, once the write lock is held, whoever writes it: a
+publish, a delivery, the sweep, a withdrawal, what an account no longer takes. So the stream's
+order is the order of the writes, however long one waited.
 
 Ten tails of one process while it writes 10,000 rows at once take 19% of a core in the two
 seconds after, 7% in the next five and about 1% at rest, where they took 1% throughout: the
@@ -9026,11 +9032,28 @@ price of a burst is remembering it. The import itself took 3.7 s, against 3.2.
 
 Open:
 
-- A turn that reads its window between the line's landing and its room's opening counts the line
-  as read, since a wake's news is what lies past the last row that turn held. The line is in
-  the next window and wakes nobody by itself. A line of the world waits five seconds for its
-  burst before a turn runs, so this takes a turn that starts at once: the principal's, an
-  alarm's, a tool's.
+- **A line hidden from a turn is counted as read by it.** A turn reads its window between the
+  line's landing and its room's opening, and holds a later line of another room. A wake's news
+  is what lies past the last row that turn held, so the hidden line is none: it is drawn in
+  the next window, among lines already answered, and wakes nobody by itself. It takes no
+  special turn. The principal's, an alarm's or a tool's starts at once; and the wait for a
+  burst runs from the burst's first line, so an ordinary line near its end has less than the
+  five seconds. Any later step of a turn does it too. With no line after the hidden one, the
+  line is news and is answered.
+
+  How it closes, as a change of its own: the step's first row records, beside `consumed`, the
+  rows it held from the five seconds before it, the tail's own rule applied to a turn; a line
+  from those seconds that is not among them reached the agent after that turn. The renderer
+  draws such a line after the turn, as it does one that lands while a turn runs
+  (`afterTurns`): in its own place it would stand under the turn's thinking, whose signature
+  covers a request without it, and read as answered. The news (`newsOf`) and the checkpoint
+  (`deferredInput`) go by the same rule, in one function. The list is bounded, since a history
+  that lands in those seconds is thousands of rows: only what could be news is on it.
+- A script's call through its door takes its id as it starts. One that runs for over five
+  seconds, with another row landing meanwhile, is never given to a console as a call, only its
+  result is.
+- A writer whose clock is behind the reader's by more than the five seconds is passed over, on
+  a store two machines share.
 - What lands in the five seconds before a subscription starts, and comes into reach after, is
   not given to it. Each agent looks at its whole window as it comes up.
 
@@ -9039,12 +9062,21 @@ Open:
 - **A request outlived its client.** Decrypted or plain, a request the proxy had passed on
   stayed open until its origin answered, for as long as the origin took, though the client
   that asked was gone. Its leaving ends it now. A client that left half way through an answer
-  already did.
-- **A client could say nothing for ever.** One that connected and sent no byte, or half a
-  CONNECT, was read until it left. After a minute it is answered `408` and closed.
-- **A request nobody answered was in no audit**, though its token had gone out: the line was
-  written with the answer. It is written as `499` when the client left and `502` when the
-  origin failed.
+  already did. So a script that posts and leaves without waiting may never have its request
+  made: one that wants it made reads the answer.
+- **A client could stay for ever and ask nothing.** A connection with no request under way for
+  a minute is closed: one that sent no byte, half a CONNECT, a CONNECT and no more, half a
+  handshake or half a head, and one whose last answer is out. One that never said what it
+  wanted is told so, `408`. A request its origin takes long over, a tunnel bridged blind and
+  an upgrade are under way for as long as they are open.
+- **A request nobody answered was in no audit**, though its token may have gone out: the line
+  was written with the answer. It is written as `499` when the client left, which may have been
+  before its origin was dialed, and `502` when the origin failed.
+- **A request the site had served could read as failed.** With the SQLite file locked for over
+  five seconds, writing its audit line threw at the proxy, which answered `502`, and a client
+  that takes that at its word asks twice. What the audit cannot write is said in the log now,
+  and the answer goes through. The meter of the model's calls, written the same way, is the
+  same. The wait for the lock is still main's.
 
 A tunnel bridged blind already ended whole when either side did, whatever its comment said:
 closing one direction of a connection closes both in the runtime. So a client that stops
@@ -9054,9 +9086,6 @@ says so (RFC 9110 §9.3.6), and is shorter for it.
 By hand, before and after, an origin that takes the request and never answers: its connection
 stood open for the 15 seconds watched, and ends within 10 ms, in a tunnel and in plain HTTP,
 whether the client closes or resets.
-
-Open: a plain request's head half sent waits in the HTTP server, which has no clock on a
-server that listens to nothing. It ends with its client.
 
 ### What a bridge of contract 2.1 says, and liquen passed over (2026-12-27) — FIXED
 
