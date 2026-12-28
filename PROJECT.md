@@ -9139,6 +9139,15 @@ Open: a pairing cannot be called off by the contract. A person who answers one a
 sign-in lapsed, within the eleven minutes a bridge keeps it, leaves a session nobody lands. It
 hears the account and hands over nothing until the account is signed in, which takes it up.
 
+### An owner is told of a sign-out, once (2026-12-27) — FIXED
+
+The row moved to `signed_out` before its owner was told, on every service. When the telling
+failed, the next look found the row where it should be and said nothing, so nobody heard. And a
+bridge's page with a sign-out and the sign-in after it, handed over twice, told it twice. The
+line is written first now, and carries an id made of the sign-out: the bridge's own id of the
+word, or the connection that ended (`connected_at`). Whatever finds it again writes the same
+line.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

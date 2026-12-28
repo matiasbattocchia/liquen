@@ -7,7 +7,7 @@
  * rewritten by every process that restarts into it would move the "since" with each
  * restart. The comparison is against the row as stored, not a process's memory, for the
  * same reason. Only a live row is written: a state landing on a removed connection would
- * revive it (the upsert clears `deleted_at`). An owned row's move to `signed_out` also
+ * revive it (the upsert clears `deleted_at`). An owned row's move to `signed_out` first
  * tells its owner, with one line in the owner's mind (`signedOutLine`); a shared row's
  * sign-out is the anchor's down line, which every agent reads.
  *
@@ -63,24 +63,31 @@ export async function setState(
     Object.entries(extra).every(([k, v]) => (live.extra?.[k] ?? null) === v);
   if (same) return false;
   const at = opts.now ?? new Date().toISOString();
+  if (moved && state === "signed_out" && live.agentId) {
+    const which = `${live.extra?.connected_at ?? ""}`;
+    await store.publish(signedOutLine({ ...live, agentId: live.agentId }, at, which));
+  }
   await store.upsertConnections([{
     service: row.service,
     address: row.address,
     extra: { ...extra, state, ...(moved ? { [`${state}_at`]: at } : {}), error },
   }]);
-  if (moved && state === "signed_out" && live.agentId) {
-    await store.publish(signedOutLine({ ...live, agentId: live.agentId }, at));
-  }
   return moved;
 }
 
 /** The line an owned account's sign-out writes into its owner's mind (§5), stamped when the
  *  row moved: an alarm, since the harness is the one saying it, and `extra.signed_out`
  *  names the account, which makes it wait as the world's lines do (xi's attention). Its
- *  text names the account the way `connect` takes it, service and address. */
+ *  text names the account the way `connect` takes it, service and address.
+ *
+ *  It is published before the row moves, so a sign-out whose telling fails is found again and
+ *  told, and `which` tells one sign-out of the account from another: the platform's own word
+ *  of it, or the connection that ended. The line's id is made of it, so a sign-out found
+ *  twice is one line. */
 export function signedOutLine(
   row: Pick<ConnectionRow, "service" | "address"> & { agentId: string },
   at: string,
+  which: string,
 ): Draft<AlarmEvent> {
   return {
     ts: at,
@@ -89,6 +96,7 @@ export function signedOutLine(
       service: "local",
       connection_address: LOCAL_CONNECTION,
       conversation: { address: sessionAddress(row.agentId, MIND) },
+      external_id: `signed_out:${row.service}:${row.address}:${which}`,
     },
     extra: { signed_out: { service: row.service, address: row.address } },
     parts: [{ type: "text", kind: "alarm", text: `${row.service} ${row.address} is signed out` }],

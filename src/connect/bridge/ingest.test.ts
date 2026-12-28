@@ -1448,6 +1448,48 @@ Deno.test("a word: an owned number's logout tells its owner once; a shared one's
   assertEquals(org.published, []);
 });
 
+Deno.test("a word: a sign-out is told once, though its telling fails first or its page is handed over again", async () => {
+  for (const service of ["whatsapp", "telegram"] as const) {
+    const dir = await Deno.makeTempDir();
+    const log = await openLog(dir);
+    try {
+      const { organization_address: address } = batch();
+      await log.putAgents([{ agentId: "ana", mind: "mind@ana" }]);
+      await log.upsertConnections([{
+        service,
+        address,
+        agentId: "ana",
+        extra: { state: "connected", connected_at: "2026-12-01T00:00:00.000Z" },
+      }]);
+      const state = async () => (await log.connection(service, address))?.extra?.state;
+      const told = async () => (await log.read({ types: ["alarm"] })).length;
+      let away = true;
+      const { take } = harness({
+        store: log,
+        publish: ((e: Draft) =>
+          away ? Promise.reject(new Error("away")) : log.publish(e)) as Appender["publish"],
+      }, service);
+      const word = (event: string, id: string) => ({ event, id, organization_id: "acme", address });
+      // the owner could not be told: the row has not moved, and the page comes again
+      const out = page(word("logged_out", "w1"));
+      await assertRejects(() => take(out), Error, "away");
+      assertEquals([await state(), await told()], ["connected", 0]);
+      away = false;
+      await take(out);
+      assertEquals([await state(), await told()], ["signed_out", 1]);
+      // a page with a sign-out and the sign-in after it, whose taking was not heard of
+      const both = page(word("logged_out", "w2"), word("connected", "w3"));
+      await take(page(word("connected", "w0")));
+      await take(both);
+      await take(both);
+      assertEquals([await state(), await told()], ["connected", 2]);
+    } finally {
+      await log.close();
+      await Deno.remove(dir, { recursive: true });
+    }
+  }
+});
+
 Deno.test("a word: one the row already says keeps its stamp; an unknown one is taken and left", async () => {
   const row = {
     service: "whatsapp",

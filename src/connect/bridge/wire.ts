@@ -289,6 +289,8 @@ export interface BridgeBatch {
 
 /** A lifecycle word: something that happened to the session. */
 export interface BridgeWord {
+  /** Its own, the same however often it is handed over. */
+  id?: string;
   /** `connected` on every (re)connect of a paired account, `disconnected` when its line
    *  drops (the bridge redials by itself; the pair brackets the outage), `logged_out` when
    *  the platform ends it. A word the ingest does not know is taken and left. */

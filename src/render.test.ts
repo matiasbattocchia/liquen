@@ -2736,6 +2736,7 @@ Deno.test("a sign-out says the account and since when, and names connect only to
   const line = signedOutLine(
     { service: "google", address: "ana@example.com", agentId: "a1" },
     t(2),
+    t(0),
   );
   const events = [mindMsg("e01", t(0), "hola", false), { ...line, id: "e02" } as Event];
   const said = (offered?: ReadonlySet<string>) =>

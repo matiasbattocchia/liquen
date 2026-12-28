@@ -135,6 +135,7 @@ Deno.test("nu: a sign-out names connect when the request offers that tool", asyn
     ...signedOutLine(
       { service: "google", address: "ana@x.io", agentId: "a1" },
       "2026-11-14T14:02Z",
+      "2026-11-01T09:00Z",
     ),
     id: "e1",
   } as Event;

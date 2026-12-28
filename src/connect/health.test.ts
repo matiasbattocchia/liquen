@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertRejects } from "@std/assert";
 import { beat, inboundProbe, linked, rowsOf, setState } from "./health.ts";
 import { type Log, openLog } from "../store/log.ts";
 import { members } from "../testing.ts";
@@ -76,6 +76,28 @@ Deno.test("setState: an owned row's move to signed_out tells its owner once, in 
     const T2 = "2026-11-14T18:00:00.000Z";
     await setState(log, row, "signed_out", { now: T2 });
     assertEquals((await toldAna(log)).map((l) => l.ts), [T1, T2]);
+  });
+});
+
+Deno.test("setState: a sign-out whose telling fails has not moved the row, and one told before the row could move is told as the same line", async () => {
+  await withLog(async (log) => {
+    const row = { service: "google", address: "ana@x.io" };
+    await log.upsertConnections([{ ...row, agentId: "ana", extra: linked("T0") }]);
+    const away = () => Promise.reject(new Error("the log is away"));
+    const connections = () => log.connections();
+    const upsertConnections = log.upsertConnections.bind(log);
+    const publish = log.publish.bind(log);
+    const mute = { connections, upsertConnections, publish: away as Log["publish"] };
+    await assertRejects(() => setState(mute, row, "signed_out"), Error, "the log is away");
+    assertEquals((await extraOf(log, row.address)).state, "connected");
+    const stuck = { connections, upsertConnections: away, publish };
+    await assertRejects(() => setState(stuck, row, "signed_out"), Error, "the log is away");
+    assertEquals([(await extraOf(log, row.address)).state, (await toldAna(log)).length], [
+      "connected",
+      1,
+    ]);
+    assertEquals(await setState(log, row, "signed_out"), true);
+    assertEquals((await toldAna(log)).length, 1);
   });
 });
 

@@ -2138,7 +2138,9 @@ invalidates nothing) and **authority** (the non-spoofable operator channel — u
   marks it back. An owned row's move to `signed_out` also writes one line into its owner's
   mind, `<system kind="signed_out" since="…">google ana@example.com is signed out</system>`,
   which names `connect` only to an agent offered it and waits out sleep hours as the world's
-  lines do; a shared row's sign-out is the down line alone. Over all of them stands `connector_down`, which no row stores: a running
+  lines do. It is written before the row moves, under an id made of that sign-out, so one
+  that could not be told is found again, and one found twice is one line; a shared row's
+  sign-out is the down line alone. Over all of them stands `connector_down`, which no row stores: a running
   connector stamps `extra.heard_at` on its rows every 30s, and a row unstamped for two
   minutes reads as its connector stopped, since the last stamp — the supervisor never
   opens the log and a dead process says nothing, so the silence is the signal. A row its

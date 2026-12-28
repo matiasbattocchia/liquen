@@ -1088,6 +1088,7 @@ Deno.test("signed out: the owner's line waits as the world's do, and the morning
       signedOutLine(
         { service: "google", address: "ana@x.io", agentId: "a1" },
         at(minAgo, base),
+        "T0",
       ) as Partial<Event>,
     );
   // a reminder in the mind room wakes at once, night or day…

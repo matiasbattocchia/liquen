@@ -379,7 +379,7 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
    *  for an account with no live row is taken and left. On a row, each records state,
    *  stamped `<state>_at` when the row moves to it — what the anchor reads to say a surface
    *  is down, and since when (§5). The gate stays open (history stays readable). An owned
-   *  account that moves to `signed_out` tells its owner, as `setState` does. A row with no
+   *  account that moves to `signed_out` tells its owner first, as `setState` does. A row with no
    *  name is given it when the session connects: at the sign-in it could not say yet. */
   const word = async (session: string, w: BridgeWord): Promise<void> => {
     const { address } = w;
@@ -400,6 +400,10 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
     const moved = prior.extra?.state !== state;
     const at = now();
     const unnamed = state === "connected" && !prior.extra?.name;
+    if (moved && state === "signed_out" && prior.agentId) {
+      const which = w.id ?? `${prior.extra?.connected_at ?? ""}`;
+      await deps.publish(signedOutLine({ service, address, agentId: prior.agentId }, at, which));
+    }
     await deps.store.upsertConnections([{
       service,
       address,
@@ -412,9 +416,6 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
         ...w.extra,
       },
     }]);
-    if (moved && state === "signed_out" && prior.agentId) {
-      await deps.publish(signedOutLine({ service, address, agentId: prior.agentId }, at));
-    }
   };
 
   const take = async ({ session, items }: BridgePage): Promise<void> => {
