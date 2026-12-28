@@ -16,6 +16,7 @@ import { entry } from "../../entry.ts";
 import { readConfig } from "../../org.ts";
 import type { Credentials } from "../../store/credentials.ts";
 import { runnable } from "../bridge/child.ts";
+import { bridgeConfig } from "../bridge/config.ts";
 import { doorOf, follow, land, openPairing, type Pairing, tenantOf } from "../bridge/pairing.ts";
 import { declared, requireIngest } from "../declare.ts";
 import { terminalUser } from "../door.ts";
@@ -112,10 +113,12 @@ if (import.meta.main) {
       const phone = flags.get("phone") || undefined;
       if (flags.has("phone") && !phone) throw new Error("--phone needs the number");
 
-      const door = await doorOf(KIND, SPEC, { root, creds, log, edge: config.edge });
-      await runnable(KIND, door.cfg.bridgeUrl, creds);
+      const cfg = await bridgeConfig(root, SPEC);
+      await runnable(KIND, cfg.bridgeUrl, creds);
       // declared, and up: the process runs liquen's own bridge, and is where a bridge posts to
-      await requireIngest(root, SPEC, { organizationId: tenantOf(root, door.cfg) });
+      await requireIngest(root, SPEC, { organizationId: tenantOf(root, cfg) });
+      // only then its door: the bearer liquen's own bridge takes is made at its first start
+      const door = await doorOf(KIND, SPEC, { root, creds, log, edge: config.edge });
 
       const qrcode = (await import("qrcode-terminal")).default;
       console.error(
