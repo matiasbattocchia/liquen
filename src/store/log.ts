@@ -105,6 +105,7 @@ import {
   offerOf,
   type Row,
   rowOf,
+  scrub,
   settles,
   storedAs,
   utcOf,
@@ -508,14 +509,16 @@ export function streamsOf(
 export function placeIn(stream: Stream, start: string) {
   let head = start; // where the last look ended
   let settled = start; // up to here nothing is looked at again
-  let due = start; // where the last look back may settle: `SETTLE_MS` before it began
+  let due = start; // up to where this look may settle
   const given = new Set<string>();
   return {
-    /** What a look binds. */
+    /** What a look binds. A look back may settle up to `SETTLE_MS` before it began, and a
+     *  ring's look nothing, since it did not look there. */
     look(back: boolean): { cursor: string; given: string } {
-      if (!back) return { cursor: head, given: "[]" };
-      due = stream.at(Date.now() - SETTLE_MS);
-      return { cursor: settled, given: JSON.stringify([...given]) };
+      due = back ? stream.at(Date.now() - SETTLE_MS) : settled;
+      return back
+        ? { cursor: settled, given: JSON.stringify([...given]) }
+        : { cursor: head, given: "[]" };
     },
     give(r: Row): void {
       const key = stream.key(r);
@@ -547,8 +550,8 @@ export function handing(listener: Listener, opts: SubscribeOptions): (r: Row) =>
     }
   };
 }
-/** How many BUSY write-lock waits a commit sits out beyond the engine's own (`busy_timeout`),
- *  and the pause between them. See `commit`. */
+/** How many BUSY write-lock waits a write sits out beyond the engine's own (`busy_timeout`),
+ *  and the pause between them. See `writing`. */
 const BUSY_RETRIES = 1;
 const BUSY_RETRY_MS = 250;
 const isBusy = (err: unknown): boolean =>
@@ -933,6 +936,35 @@ export async function openLog(
     return storedAs(event, stored.id, offer);
   };
 
+  /** What `body` writes, in one transaction, all of it or none. It is one SYNCHRONOUS block:
+   *  nothing yields between BEGIN and COMMIT, so two writes of this process never interleave
+   *  inside it. Only the wait for the write lock can be sat out: `busy_timeout` waits out an
+   *  ordinary contender inside the engine, and a writer holding the lock longer than that
+   *  (another process mid-import) surfaces as BUSY from BEGIN itself, before anything was
+   *  written. A turn's finished work must not be dropped for it, nor the word that a send went
+   *  out, without which it goes out again. So one more wait, with the event loop free in
+   *  between so the lease heartbeat keeps the turn alive. Bounded, because the loop blocks for
+   *  the whole wait each time: two waits stay inside the lease TTL, a third would not. */
+  const writing = async <T>(body: () => T): Promise<T> => {
+    for (let attempt = 0;; attempt++) {
+      try {
+        db.exec("BEGIN IMMEDIATE");
+        break;
+      } catch (err) {
+        if (attempt >= BUSY_RETRIES || !isBusy(err)) throw err;
+        await new Promise((r) => setTimeout(r, BUSY_RETRY_MS));
+      }
+    }
+    try {
+      const out = body();
+      db.exec("COMMIT");
+      return out;
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  };
+
   /** Both writers, in one transaction: the batch (all or none) and, optionally, the lease
    *  release that ends a turn. Singles in ⇒ single (or null) out; a batch in ⇒ a batch
    *  out with unstored merge-only drafts omitted. */
@@ -941,7 +973,7 @@ export async function openLog(
     lease?: Lease,
     opts: PublishOptions = {},
   ): Promise<Event | Event[] | null> => {
-    const drafts = Array.isArray(one) ? one : [one];
+    const drafts = (Array.isArray(one) ? one : [one]).map(scrub);
     for (const d of drafts) {
       const { service, connection_address: address, conversation } = d.envelope;
       if (service === "local") continue;
@@ -954,25 +986,8 @@ export async function openLog(
         throw offSelf(service, address, conversation.address);
       }
     }
-    // The transaction is one SYNCHRONOUS block — nothing yields between BEGIN and COMMIT,
-    // so two publishes in this process can never interleave inside it. Only the wait for
-    // the write lock can be sat out: `busy_timeout` waits out an ordinary contender inside
-    // the engine, and a writer holding the lock longer than that (another process
-    // mid-import) surfaces as BUSY from BEGIN itself, before anything was written. A
-    // turn's finished work must not be dropped for it — one more wait, with the event
-    // loop free in between so the lease heartbeat keeps the turn alive. Bounded, because
-    // the loop blocks for the whole wait each time: two waits stay inside the lease TTL,
-    // a third would not.
-    for (let attempt = 0;; attempt++) {
-      try {
-        db.exec("BEGIN IMMEDIATE");
-        break;
-      } catch (err) {
-        if (attempt >= BUSY_RETRIES || !isBusy(err)) throw err;
-        await new Promise((r) => setTimeout(r, BUSY_RETRY_MS));
-      }
-    }
-    try {
+    const cuts: string[] = [];
+    const stored = await writing(() => {
       // the rows' stamp, taken under the lock: they are written in the order they are stamped
       const now = new Date().toISOString();
       // a turn ending under a lease proves it still holds it, INSIDE the write transaction
@@ -997,16 +1012,12 @@ export async function openLog(
           if (denied) throw new Error(`policy: ${denied} is not yours to read`);
         }
       }
-      const cuts: string[] = [];
-      const stored = drafts.map((e) => write(e, now, cuts)).filter((e): e is Event => e !== null);
+      const rows = drafts.map((e) => write(e, now, cuts)).filter((e): e is Event => e !== null);
       if (lease !== undefined) unlock.run(lease.name, lease.born);
-      db.exec("COMMIT");
-      for (const name of cuts) locker.cancel(name);
-      return Array.isArray(one) ? stored : stored[0] ?? null;
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
-    }
+      return rows;
+    });
+    for (const name of cuts) locker.cancel(name);
+    return Array.isArray(one) ? stored : stored[0] ?? null;
   };
 
   const spend = db.prepare(
@@ -1186,9 +1197,9 @@ export async function openLog(
       return tail(db, tails, listener, opts);
     },
 
-    setDelivery(id: EventId, patch: DeliveryPatch): Promise<void> {
-      db.exec("BEGIN IMMEDIATE");
-      try {
+    setDelivery(id: EventId, given: DeliveryPatch): Promise<void> {
+      const patch = scrub(given);
+      return writing(() => {
         const now = new Date().toISOString(); // under the lock, as a publish's
         if (patch.external_id) {
           // the echo race: the platform's webhook can deliver our own artifact BEFORE this
@@ -1214,12 +1225,7 @@ export async function openLog(
           patch.conversation?.kind ?? null,
           patch.conversation?.name ?? null,
         );
-        db.exec("COMMIT");
-      } catch (err) {
-        db.exec("ROLLBACK");
-        throw err;
-      }
-      return Promise.resolve();
+      });
     },
 
     stampKind(service, conversation, kind): Promise<void> {

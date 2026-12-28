@@ -35,6 +35,7 @@ import {
   SELF_ONLY,
 } from "../connections.ts";
 import { routedSession } from "../../session.ts";
+import { scrub } from "../events.ts";
 import { type Gates, owedOf, type RulingRow } from "../gates.ts";
 import { ABANDONED, RETRY_BACKOFF_MS, STALLED_AFTER_MS, type Sweeper } from "../sweep.ts";
 import {
@@ -322,7 +323,7 @@ export function pgConnections(db: Db): Connections {
             r.address,
             r.agentId ?? null,
             r.credentialKey ?? null,
-            r.extra ? JSON.stringify(r.extra) : null,
+            r.extra ? JSON.stringify(scrub(r.extra)) : null,
             now,
           ],
         );

@@ -466,30 +466,41 @@ Deno.test("events are indexed by timestamp — a time-bounded read does not scan
   });
 });
 
-Deno.test("publish outlasts a writer holding the lock past the busy timeout (slow)", async () => {
+Deno.test("a write outlasts a writer holding the lock past the busy timeout, a publish and a send's stamp alike (slow)", async () => {
   await withLog(async (log, dir) => {
-    // another PROCESS holds the write lock for longer than busy_timeout
-    const holder = new Deno.Command(Deno.execPath(), {
-      args: [
-        "eval",
-        `import { DatabaseSync } from "node:sqlite";
-       const db = new DatabaseSync("${dir}/log.db");
-       db.exec("BEGIN IMMEDIATE");
-       console.log("held");
-       await new Promise((r) => setTimeout(r, 5_600));
-       db.exec("COMMIT");
-       db.close();`,
-      ],
-      stdout: "piped",
-      stderr: "inherit",
-    }).spawn();
-    const reader = holder.stdout.getReader();
-    await reader.read(); // "held"
-    reader.releaseLock();
-    await holder.stdout.cancel();
-    const e = (await log.publish(msg("01", "c1", "hola")))!;
-    assertEquals(e.type, "message");
-    await holder.status;
+    await log.publish(msg("01", "c1", "hola"));
+    const writes: Record<string, () => Promise<unknown>> = {
+      publish: () => log.publish(msg("02", "c1", "chau")),
+      setDelivery: () => log.setDelivery("01", { status: { state: "dispatched" } }),
+    };
+    for (const write of Object.values(writes)) {
+      // another PROCESS holds the write lock for longer than busy_timeout
+      const holder = new Deno.Command(Deno.execPath(), {
+        args: [
+          "eval",
+          `import { DatabaseSync } from "node:sqlite";
+         const db = new DatabaseSync("${dir}/log.db");
+         db.exec("BEGIN IMMEDIATE");
+         console.log("held");
+         await new Promise((r) => setTimeout(r, 5_600));
+         db.exec("COMMIT");
+         db.close();`,
+        ],
+        stdout: "piped",
+        stderr: "inherit",
+      }).spawn();
+      const reader = holder.stdout.getReader();
+      await reader.read(); // "held"
+      reader.releaseLock();
+      await holder.stdout.cancel();
+      await write();
+      await holder.status;
+    }
+    const rows = await log.read() as MessageEvent[];
+    assertEquals(rows.map((e) => [e.id, e.status?.state]), [["01", "dispatched"], [
+      "02",
+      undefined,
+    ]]);
   });
 });
 
@@ -594,6 +605,14 @@ Deno.test("a tail settles what a look back had five seconds to find: not what a 
     at = 30;
     look(true, 30);
     assertEquals(look(true, 30), row(6.1).id);
+    // a look back that began and never ended, the store out of reach, settles nothing for the
+    // ring that comes after it
+    at = 40;
+    look(true, 40, row(39));
+    at = 50;
+    place.look(true);
+    look(false, 50, row(50));
+    assertEquals(look(true, 50), idAt(T0 + 35_000));
   } finally {
     Date.now = clock;
   }

@@ -44,6 +44,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { routedSession } from "../session.ts";
+import { scrub } from "./events.ts";
 
 export interface ConnectionRow {
   service: string;
@@ -525,7 +526,7 @@ export function createConnections(db: DatabaseSync): Connections {
           r.address,
           r.agentId ?? null,
           r.credentialKey ?? null,
-          r.extra ? JSON.stringify(r.extra) : null,
+          r.extra ? JSON.stringify(scrub(r.extra)) : null,
           now,
           now,
         );

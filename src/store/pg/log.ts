@@ -14,9 +14,6 @@
  *                 cursor is seeded by a query, so every write this process makes waits for
  *                 the seeds in flight: a publish issued after `subscribe()` returns lands
  *                 after the seed, and is delivered.
- *
- * A NUL in a draft or a delivery patch lands as U+FFFD (`scrub`): the engine's `text` and
- * `jsonb` hold none, and a message is not refused for one byte the wire let through.
  */
 
 import type {
@@ -48,6 +45,7 @@ import {
   offerOf,
   type Row,
   rowOf,
+  scrub,
   settles,
   storedAs,
   utcOf,
@@ -56,7 +54,7 @@ import { newId } from "../id.ts";
 import { keptIn } from "../storage.ts";
 import { exempt, offSelf, SELF_ONLY } from "../connections.ts";
 import type { Draft, Envelope, Event, EventId } from "../../types.ts";
-import { compile, connect, count, type Db, rows, scrub, type Sql } from "./sql.ts";
+import { compile, connect, count, type Db, rows, type Sql } from "./sql.ts";
 import { prepare } from "./schema.ts";
 import {
   pgConnections,

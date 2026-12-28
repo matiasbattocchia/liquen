@@ -3538,12 +3538,13 @@ and delivery*, `ts` orders *the world*.
   SQLite. What the shared SQL calls and Postgres lacks is defined in the schema: `routed`
   and `instr` for the law, `digits` and `same_handle` for the roster views, `fold` for
   names (its mark class is `\p{M}` enumerated by the runtime, so it strips what the code
-  strips), `json_patch` for merges. A NUL in a draft lands as U+FFFD, since neither
-  `text` nor `jsonb` holds one. Rows come back as SQLite hands them (JSON as text), so
-  both adapters share the row mappers (`src/store/events.ts` and each port's own), and
-  the locker is one implementation over each engine's lease rows (`LeaseRows`). Both
-  adapters run the same suites (`src/store/suite/`). The schema carries its version on
-  both engines, in the manifest (`schema`): opening a store behind the code's `VERSION`
+  strips), `json_patch` for merges. A NUL in a draft, and an emoji cut in two, land as
+  U+FFFD on both engines (`scrub`), since neither `text` nor `jsonb` holds them. Rows come
+  back as SQLite hands them (JSON as text), so both adapters share the row mappers
+  (`src/store/events.ts` and each port's own), and the locker is one implementation over
+  each engine's lease rows (`LeaseRows`). Both adapters run the same suites
+  (`src/store/suite/`). The schema carries its version on both engines, in the manifest
+  (`schema`): opening a store behind the code's `VERSION`
   raises it in place under the setup lock, and a store ahead of it is refused as a newer
   liquen's.
 - **`store/agents.ts`:** the roster and the org's configuration — `agents`, each agent's

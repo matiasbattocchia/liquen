@@ -25,7 +25,8 @@ import {
   frontmatterOf,
   stripFrontmatter,
 } from "../docs.ts";
-import { connect, count, rows, scrub, type Sql } from "./sql.ts";
+import { scrub } from "../events.ts";
+import { connect, count, rows, type Sql } from "./sql.ts";
 import { AGENT_ROLE, prepare } from "./schema.ts";
 
 const SCOPE_ORDER: DocScope[] = ["system", "shared", "agent"];

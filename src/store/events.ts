@@ -46,6 +46,19 @@ export function utcOf(ts: string): string {
   return Number.isNaN(d.getTime()) ? ts : d.toISOString();
 }
 
+/** `v` as a store holds it: no NUL in its strings and no half of a character, each replaced
+ *  by U+FFFD where it stood, however deep. Postgres holds neither in a `text` or a `jsonb`,
+ *  and a message is not refused for one character the wire let through, or that a cut left in
+ *  two: every engine is handed the same. */
+export function scrub<T>(v: T): T {
+  if (typeof v === "string") return v.replaceAll("\0", "�").toWellFormed() as T;
+  if (Array.isArray(v)) return v.map(scrub) as T;
+  if (v !== null && typeof v === "object") {
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [scrub(k), scrub(x)])) as T;
+  }
+  return v;
+}
+
 /** Flatten a draft into columns. `id` is null unless the caller named one — `write` mints
  *  it otherwise. `envelope.status` is the shorthand for `status.state`: both land in the
  *  same lifecycle column, the explicit object carrying the stamps (§3). */

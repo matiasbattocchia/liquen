@@ -52,6 +52,33 @@ export function logSuite(s: Substrate): void {
     });
   });
 
+  Deno.test("a NUL, and an emoji cut in two, land as U+FFFD, however deep in a draft, a delivery patch or an account's row", async () => {
+    await withLog(async (log) => {
+      const half = "🌱".slice(0, 1);
+      const e = await log.publish({
+        ...msg("01", "c1", `a\0b ${half}`),
+        envelope: {
+          service: "local",
+          connection_address: "org",
+          conversation: { address: "c1", name: `room\0one ${half}` },
+        },
+        extra: { entities: [{ words: `${half} there`, [`k${half}`]: "whole 🌱" }] },
+      });
+      await log.setDelivery(e!.id, { status: { state: "failed", error: `x\0y ${half}` } });
+      const [found] = await log.read();
+      assertEquals(found.parts, [{ type: "text", kind: "text", text: "a�b �" }]);
+      assertEquals(e!.parts, found.parts); // what the publisher is answered is what is stored
+      assertEquals(found.envelope.conversation.name, "room�one �");
+      assertEquals(found.extra, { entities: [{ words: "� there", "k�": "whole 🌱" }] });
+      assertEquals(found.status?.error, "x�y �");
+      await log.upsertConnections([
+        { service: "slack", address: "T1", extra: { name: `Ana\0 ${half}`, state: "connected" } },
+      ]);
+      const row = await log.connection("slack", "T1");
+      assertEquals(row?.extra, { name: "Ana� �", state: "connected" });
+    });
+  });
+
   Deno.test("published events persist across reopen (recovery = replay)", async () => {
     const store = await s.fresh();
     try {

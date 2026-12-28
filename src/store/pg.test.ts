@@ -293,31 +293,6 @@ if (url === undefined) {
     }
   });
 
-  Deno.test("a NUL in a draft lands as U+FFFD, in the text and in the parts alike", async () => {
-    const store = await pg.fresh();
-    const log = await store.open();
-    try {
-      const e = await log.publish({
-        ts: "2026-09-25T00:00:00Z",
-        type: "message",
-        envelope: {
-          service: "local",
-          connection_address: "org",
-          conversation: { address: "c1", name: "room\0one" },
-        },
-        parts: [{ type: "text", kind: "text", text: "a\0b" }],
-      });
-      await log.setDelivery(e!.id, { status: { state: "failed", error: "x\0y" } });
-      const [found] = await log.read();
-      assertEquals(found.parts, [{ type: "text", kind: "text", text: "a�b" }]);
-      assertEquals(found.envelope.conversation.name, "room�one");
-      assertEquals(found.status?.error, "x�y");
-    } finally {
-      await log.close();
-      await store.drop();
-    }
-  });
-
   /* ── the docs table ─────────────────────────────────────────────────── */
 
   docsSuite(postgresDocs(url));
