@@ -53,9 +53,10 @@
  *   the claim NEVER lands — the dispatcher died between posting and backfilling, or the API
  *     returned no id to stamp (a Slack file share). Then the echo stays a first-class
  *     inbound forever. But an inbound always carries the platform's id, so a CC of the same
- *     words still holding NONE can only be that post: fan-in stamps it (`unclaimed`), which
- *     absorbs the echo exactly as the dispatcher would have, and copies nothing. The words
- *     are read without their formatting, which a platform hands back in marks of its own.
+ *     words, posted and still holding NONE, can only be that post: fan-in stamps it
+ *     (`unclaimed`), which absorbs the echo exactly as the dispatcher would have, and copies
+ *     nothing. The words are a file's caption as much as a line's text, and a line with none
+ *     is nobody's echo: a voice note of the principal's is copied whatever waits there.
  *
  * Both read the store, never the mirror's memory: a restart between a post and its echo
  * changes nothing.
@@ -262,7 +263,7 @@ async function fanIn(
   // stamp absorbs this row into the CC — and copy nothing. Without it the echo reads as the
   // principal speaking, and fan-out sends that reading to the OTHER surfaces, which echo in
   // turn: two aliases feed each other and the mind fills with its own words (§4).
-  const twin = await unclaimed(deps, e);
+  const twin = await unclaimed(deps, e, binding.raw === true);
   if (twin) {
     if (e.envelope.external_id) {
       await deps.setDelivery?.(twin.id, { external_id: e.envelope.external_id });
@@ -448,14 +449,20 @@ async function posting(deps: MirrorDeps, e: MessageEvent, postingMs: number): Pr
   return rows.length > 0;
 }
 
-/** Our own post, returning unrecognized: a CC on this surface saying the same (`saidBy`) with
- *  no `external_id`. A healthy dispatcher stamps its row in milliseconds, so an unstamped
- *  one means the claim never landed — the state is otherwise unobservable, which is what
- *  makes the match safe. A CC that waited goes out long after it was written, so how far back
- *  it lies is counted from the post. Newest first: the last thing we said is what just came
- *  back. */
-async function unclaimed(deps: MirrorDeps, e: MessageEvent): Promise<Event | undefined> {
-  const said = saidBy(e);
+/** Our own post, returning unrecognized: a CC on this surface saying the same (`saidBy`),
+ *  taken to the wire (`posting_at`) and with no `external_id`. A healthy dispatcher stamps its
+ *  row in milliseconds, so an unstamped one means the claim never landed — the state is
+ *  otherwise unobservable, which is what makes the match safe. How far back it lies is counted
+ *  from the post, since a CC that waited goes out long after it was written. Newest first: the
+ *  last thing we said is what just came back. A CC goes out as a message for each file of it,
+ *  and the ones after the first say nothing of whose they are. */
+async function unclaimed(
+  deps: MirrorDeps,
+  e: MessageEvent,
+  raw: boolean,
+): Promise<Event | undefined> {
+  const said = saidBy(e, raw);
+  if (said === "") return undefined;
   const since = (ms: number) => new Date(Date.parse(e.ts) - ms).toISOString();
   const posted = since(CLAIM_MS);
   const rows = await deps.read({
@@ -464,17 +471,19 @@ async function unclaimed(deps: MirrorDeps, e: MessageEvent): Promise<Event | und
     after: since(LADDER_MS + CLAIM_MS),
     filter: (x) =>
       x.agent !== undefined && x.envelope.external_id === undefined &&
-      (x.status?.posting_at ?? x.ts) > posted && saidBy(x as MessageEvent) === said,
+      (x.status?.posting_at ?? "") > posted && saidBy(x as MessageEvent, raw) === said,
   });
   return rows.at(-1);
 }
 
-/** What a line says, its formatting aside. A platform writes the words it is given in its own
- *  marks, and hands them back in what its marks read as, so a line that went and came is known
- *  by its letters, digits and emoji; one that has none, by its text. */
-function saidBy(e: MessageEvent): string {
-  const text = textOf(e);
-  return text.replace(/[^\p{L}\p{N}\p{Extended_Pictographic}]+/gu, "") || text;
+/** What a line says, in whichever of its parts: its text, the captions of its files. A
+ *  platform writes the words it is given in its own marks, and hands them back in what its
+ *  marks read as, so a line that went and came is known by its letters, digits and emoji; one
+ *  that has none, by its text. A `raw` surface's copies open with no tag that tells them from
+ *  a person's words, so there the words are compared as they are. */
+function saidBy(e: MessageEvent, raw: boolean): string {
+  const text = (e.parts ?? []).map((p) => p.text ?? "").filter((t) => t !== "").join("\n").trim();
+  return raw ? text : text.replace(/[^\p{L}\p{N}\p{Extended_Pictographic}]+/gu, "") || text;
 }
 
 /* ── fan-out: the mind → every alias surface but the origin ───────────── */

@@ -9,9 +9,12 @@ import type {
   CallFailure,
   Draft,
   Event,
+  FilePart,
   MessageEvent,
+  Part,
   PermissionResponseEvent,
   PresenceLevel,
+  TextPart,
   ToolUseEvent,
 } from "../types.ts";
 import type { Connections } from "../store/connections.ts";
@@ -843,14 +846,15 @@ Deno.test("mirror fan-in: the post in flight is the store's word — one another
 });
 
 Deno.test("mirror fan-in: an echo whose claim never lands is absorbed by the CC it came from", async () => {
-  await withMirror(async ({ publish, inConv, waitFor }) => {
+  await withMirror(async ({ publish, inConv, setDelivery, waitFor }) => {
     // the agent speaks → a CC to the self-DM, which a dispatcher posts and then dies on:
-    // no `setDelivery`, so the row never gets the id its own post came back with
+    // the row never gets the id its own post came back with
     await publish(
       mindMsg("done!", { agent: { id: "ana", session_id: "mind" }, payload: { turn_id: "t9" } }),
     );
     await waitFor(async () => (await inConv("D1")).length === 1);
     const [cc] = await inConv("D1");
+    await setDelivery(...taking(cc.id));
     assertEquals(cc.envelope.external_id, undefined);
 
     // the platform hands the post back: same words, a real id, nothing to merge into
@@ -901,6 +905,77 @@ Deno.test("mirror fan-in: a post whose answer was lost is known in the marks eac
       assertEquals((await inConv("D1")).map((e) => e.envelope.external_id), [
         `slack:T1:D1:${service}`,
         "slack:T1:D1:900.1",
+      ]);
+    });
+  }
+});
+
+const photo = (caption?: string): FilePart => ({
+  type: "file",
+  kind: "image",
+  file: { mime_type: "image/jpeg", uri: "https://example.org/a.jpg" },
+  ...(caption ? { text: caption } : {}),
+});
+const saying = (text: string): TextPart => ({ type: "text", kind: "text", text });
+
+/** A crossing on ana's self-DM, taken to the wire unless it `waits` there. */
+async function crossed(
+  { publish, setDelivery }: {
+    publish: (e: Draft<Event>) => Promise<Event>;
+    setDelivery: (id: string, patch: DeliveryPatch) => Promise<void>;
+  },
+  parts: Part[],
+  waits = false,
+): Promise<void> {
+  const cc = await publish({
+    ...aliasInbound(""),
+    agent: { id: "ana", session_id: "mind" },
+    envelope: { service: "slack", connection_address: "T1:U1", conversation: { address: "D1" } },
+    parts,
+    extra: { via: { event: "e1", service: "local", conversation: "mind@ana" } },
+  });
+  if (!waits) await setDelivery(...taking(cc.id));
+}
+
+Deno.test("mirror fan-in: a post that carried a file is known by its words, which are the file's caption", async () => {
+  const went: Part[][] = [
+    [saying("`[agent]` look at this"), photo()],
+    [saying("`[via whatsapp]`"), photo("look at this")],
+  ];
+  const back = ["`[agent]` look at this", "`[via whatsapp]`\nlook at this"];
+  for (const [i, parts] of went.entries()) {
+    await withMirror(async (t) => {
+      await crossed(t, parts);
+      await t.publish({
+        ...aliasInbound("", { external_id: "slack:T1:D1:910.1" }),
+        parts: [photo(back[i])],
+      });
+      await t.waitFor(async () => (await t.inConv("D1"))[0].envelope.external_id !== undefined);
+      await new Promise((r) => setTimeout(r, 200));
+      assertEquals([(await t.inConv("D1")).length, (await t.inConv("mind@ana")).length], [1, 0]);
+    });
+  }
+});
+
+Deno.test("mirror fan-in: a line with no words is nobody's echo, and neither is one said while a CC of its words waits to go", async () => {
+  const cases: [went: Part[], waits: boolean, said: Part[]][] = [
+    // her photo, while one of the agent's with no words has no answer, or is not posted yet
+    [[photo()], false, [photo()]],
+    [[photo()], true, [photo()]],
+    [[saying("`[agent]` done!")], true, [saying("`[agent]` done!")]],
+  ];
+  for (const [went, waits, said] of cases) {
+    await withMirror(async (t) => {
+      await crossed(t, went, waits);
+      await t.publish({
+        ...aliasInbound("", { external_id: "slack:T1:D1:920.1" }),
+        parts: said,
+      });
+      await t.waitFor(async () => (await t.inConv("mind@ana")).length === 1);
+      assertEquals((await t.inConv("mind@ana"))[0].parts, said);
+      assertEquals((await t.inConv("D1")).map((e) => e.envelope.external_id), [
+        undefined,
+        "slack:T1:D1:920.1",
       ]);
     });
   }
@@ -1537,6 +1612,7 @@ async function withRoom(
     publish: (e: Draft<Event>) => Promise<Event>;
     inConv: (conversation: string) => Promise<MessageEvent[]>;
     errorsIn: (conversation: string) => Promise<Event[]>;
+    setDelivery: (id: string, patch: DeliveryPatch) => Promise<void>;
     waitFor: (cond: () => Promise<boolean>) => Promise<void>;
   }) => Promise<void>,
   principals: string[] | "*" = ["pablo"], // who steers sonar
@@ -1585,6 +1661,7 @@ async function withRoom(
       inConv: async (conversation) =>
         (await log.read({ conversation, types: ["message"] })) as MessageEvent[],
       errorsIn: (conversation) => log.read({ conversation, types: ["error"] }),
+      setDelivery: (id, patch) => log.setDelivery(id, patch),
       waitFor,
     });
   } finally {
@@ -1773,5 +1850,30 @@ Deno.test("mirror fan-out: a raw surface gets what the event is — its parts, i
     // the tagged surface reads the same crossings as lines
     await waitFor(async () => (await inConv("D1")).length === 2);
     assertEquals(textOf((await inConv("D1"))[0]), "`[agent tool]` **bash**(sonar batch)");
+  });
+});
+
+Deno.test("mirror fan-in: on a raw surface, whose copies wear no tag, a post whose answer was lost is known by its exact words", async () => {
+  await withRoom(async ({ publish, inConv, setDelivery, waitFor }) => {
+    await publish(mindMsg("Done!", {
+      payload: { turn_id: "t8" },
+      agent: { id: "sonar", session_id: "mind" },
+      envelope: {
+        service: "local",
+        connection_address: "default",
+        conversation: { address: "mind@sonar" },
+      },
+    }));
+    await waitFor(async () => (await inConv("sonar")).length === 1);
+    await setDelivery(...taking((await inConv("sonar"))[0].id));
+    const ana = { address: "u-ana", name: "Ana" };
+    await publish(roomLine("done?", ana));
+    await waitFor(async () => (await inConv("mind@sonar")).length === 2);
+    assertEquals(textOf((await inConv("mind@sonar"))[1]), "done?");
+    const echo = await publish(roomLine("Done!", ana));
+    await waitFor(async () => (await inConv("sonar"))[0].envelope.external_id !== undefined);
+    await new Promise((r) => setTimeout(r, 200));
+    assertEquals((await inConv("sonar"))[0].envelope.external_id, echo.envelope.external_id);
+    assertEquals((await inConv("mind@sonar")).length, 2);
   });
 });

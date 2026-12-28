@@ -1272,11 +1272,13 @@ cli/ui: native local conversations, through the door (§9) — the socket proves
     post the store shows in flight, and fan-in waits for those alone — none, and a person's
     line copies at once; some, and it lets them land and re-reads, so an early echo the
     backfill absorbs copies nothing (the 小-window, one layer up); and since an inbound
-    always carries the platform's id, a CC of the same words still holding NONE is that post returning
-    unrecognized — the mirror stamps it, absorbing the echo the way the dispatcher would
-    have, when a claim never lands (a crash between post and backfill, an answer that was
-    lost, an API that returned no id). The words are compared without their formatting, which
-    a platform hands back in marks of its own.
+    always carries the platform's id, a CC of the same words, posted and still holding NONE, is
+    that post returning unrecognized — the mirror stamps it, absorbing the echo the way the
+    dispatcher would have, when a claim never lands (a crash between post and backfill, an
+    answer that was lost, an API that returned no id). The words are the text's and the
+    captions', compared without their formatting, which a platform hands back in marks of its
+    own; a raw surface's copies wear no tag, so there they are compared as they are. A line
+    with no words is nobody's echo.
   The alias conversation itself is **invisible to every agent** (policy, §6): the
   copies are its face in the window — nothing to hide from the world render, and `send`
   can't reach it. Every agent, not only its own: the classifier stamps a principal's line

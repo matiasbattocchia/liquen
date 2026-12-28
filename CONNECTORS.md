@@ -249,7 +249,8 @@ have said on `extra.via`: `type` (the event's: `message`, `tool_use`, `delta`, â
 `turn_id` (the step that produced it â€” distinct ones count the steps of a turn), `sender`
 (who said it), `surface` (the service a principal's line came through) and `action`. The
 mirror still decides what crosses; the dispatcher maps those parts onto its wire and adds
-nothing, so the row in the log is what was sent.
+nothing, so the row in the log is what was sent. A copy wears no tag there that tells it from
+a person's words, so one that comes back with its answer lost is known by its exact words.
 
 ### Mind surfaces: `extra.mirrors`
 
