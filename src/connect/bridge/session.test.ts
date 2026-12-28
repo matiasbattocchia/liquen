@@ -5,14 +5,19 @@ import { CAN, fakeBridge, refusal } from "./testing.ts";
 
 const AT = "/sessions/549@acme";
 
-Deno.test("statusOf: 404 is a session the bridge does not hold, a refusal is a bridge not there", async () => {
+/** What a proxy with no route to the bridge answers in its place. */
+const BETWEEN = () => new Response("no such page", { status: 404 });
+
+Deno.test("statusOf: a session is one the bridge does not hold on its word alone", async () => {
   const held = fakeBridge({ [`GET ${AT}`]: { connected: true } });
   assertEquals((await statusOf(held.bridge, "549@acme"))?.connected, true);
   assertEquals(held.calls[0].headers.get("authorization"), "Bearer tok");
   const none = fakeBridge({ [`GET ${AT}`]: refusal(404, "unknown_session") });
   assertEquals(await statusOf(none.bridge, "549@acme"), null);
-  const shut = fakeBridge({ [`GET ${AT}`]: refusal(401, "unauthorized") });
-  await assertRejects(() => statusOf(shut.bridge, "549@acme"), DispatchError);
+  for (const other of [refusal(401, "unauthorized"), BETWEEN]) {
+    const shut = fakeBridge({ [`GET ${AT}`]: other });
+    await assertRejects(() => statusOf(shut.bridge, "549@acme"), DispatchError);
+  }
 });
 
 Deno.test("hear: every chat of the account, or its chat with itself alone, as the session's rule", async () => {
@@ -33,8 +38,10 @@ Deno.test("endSession: the bridge is told, and a session it does not hold is out
   const { bridge, calls } = fakeBridge({ [`DELETE ${AT}`]: refusal(404, "unknown_session") });
   await endSession(bridge, "549@acme");
   assertEquals(calls.length, 1);
-  const away = fakeBridge({ [`DELETE ${AT}`]: refusal(503, "not_connected") });
-  await assertRejects(() => endSession(away.bridge, "549@acme"), DispatchError);
+  for (const other of [refusal(503, "not_connected"), BETWEEN]) {
+    const away = fakeBridge({ [`DELETE ${AT}`]: other });
+    await assertRejects(() => endSession(away.bridge, "549@acme"), DispatchError);
+  }
 });
 
 Deno.test("reachOf: an account's session is what its pairing answered, and one with none is signed out", async () => {

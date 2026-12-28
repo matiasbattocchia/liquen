@@ -354,16 +354,18 @@ Deno.test("land: a shared account is nobody's: a credentialed row, no membership
   }
 });
 
-Deno.test("the history owed is only ever extended: a sign-in that finds some of it owed still keeps its start", async () => {
-  const day = (n: number) => new Date(Date.parse(NOW) - n * 86_400_000).toISOString();
+Deno.test("a sign-in that finds history still owed keeps its start, within historyDays, and one of an account removed since is owed nothing", async () => {
+  const at = Date.now();
+  const day = (n: number) => new Date(at - n * 86_400_000).toISOString();
+  const NOW = day(0);
   const heard = day(1);
-  const mark = { since: day(70), opened: day(10), until: day(9) };
+  const mark = { since: day(20), opened: day(10), until: day(9) };
   for (const kind of BRIDGES) {
     const { address, phone } = ACCOUNT[kind.service];
     const brings = kind === WHATSAPP;
     const can = { "GET /capabilities": { ...CAN, ...(brings ? { history: AT_PAIRING } : {}) } };
-    const signIn = async (extra: Record<string, unknown>, mode?: Mode) => {
-      const row = { service: kind.service, address, agentId: "ana", extra };
+    const signIn = async (extra: Record<string, unknown>, mode?: Mode, deletedAt?: string) => {
+      const row = { service: kind.service, address, agentId: "ana", extra, deletedAt };
       const w = world(kind, can, { heard, phone, rows: [row] });
       await openPairing(w.door, { agent: "ana", ...(mode ? { mode } : {}) });
       const [asked] = asks(w.calls, "POST /sessions");
@@ -384,6 +386,15 @@ Deno.test("the history owed is only ever extended: a sign-in that finds some of 
     assertEquals(asked, brings ? mark.since : undefined);
     // and one that imports none leaves it owed as it was
     assertEquals((await signIn({ history: mark }, "self")).history, undefined);
+    // however long it was owed, a sign-in asks no further back than the window
+    const old = await signIn({ history: { ...mark, since: day(425) } });
+    assertEquals((old.history as { since: string }).since, day(60));
+    if (brings) assertEquals(Date.parse(String(old.asked)) - Date.parse(day(60)) < 60_000, true);
+    // what was owed of an account that was removed is owed no more
+    const again = await signIn({ history: mark }, undefined, day(2));
+    assertEquals((again.history as { since: string }).since, heard);
+    assertEquals(again.asked, brings ? heard : undefined);
+    assertEquals((await signIn({ history: mark }, "self", day(2))).history, null);
   }
 });
 

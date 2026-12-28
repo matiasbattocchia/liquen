@@ -5,9 +5,11 @@
  * `media/<id>` and holds the bytes until the item is acknowledged. A live batch's are fetched
  * before its lines are published, so a line never names a file that is not there. One that
  * will not come becomes what a bridge sends in its place, a `media_placeholder` that says
- * what the file was: at once when the bridge refuses it or hands over none, and once it has
- * failed for `FILE_WAIT_MS` otherwise, since the lines behind it wait. A history's files are
- * named the same way and left on the platform.
+ * what the file was: at once when the bridge refuses it or hands over none, and once the
+ * bridge has failed to hand it over for `ONE_MS`, since the lines behind it wait. What is of
+ * the session (`again.ts`), and a store of ours that does not take the bytes, say nothing of
+ * the file: the item is not taken, however long that lasts. A history's files are named the
+ * same way and left on the platform.
  *
  * So a line's file is one the store keeps, or a link the platform gave (`http(s)`), which
  * stays as it came. Any other address a bridge writes is no file of ours, and what it names
@@ -19,15 +21,13 @@
 
 import { isExternal, saveMedia } from "../../store/media.ts";
 import type { Storage } from "../../store/storage.ts";
-import { refused } from "./again.ts";
+import { ofSession, ONE_MS, refused } from "./again.ts";
 import { ask, bridgeError, sessionPath, Unsupported } from "./call.ts";
 import type { Bridge } from "./child.ts";
 import type { BridgeBatch, BridgeContent, BridgeFile } from "./wire.ts";
 
 /** How long a file may take, from the platform to the bridge to here. */
 const FETCH_MS = 10 * 60_000;
-/** How long a file that keeps failing holds the lines behind it. */
-export const FILE_WAIT_MS = 20 * 60_000;
 /** How many files are remembered. */
 const KEPT = 1_000;
 
@@ -57,28 +57,51 @@ export interface FilesDeps {
  *  still to come. */
 export type Files = (session: string, batch: BridgeBatch) => Promise<BridgeBatch>;
 
+/** One file's asking: since when the bridge has failed to hand it over, each time it was
+ *  asked, and the file once it is settled. */
+interface Asked {
+  failing?: number;
+  kept?: Promise<BridgeFile | null>;
+}
+
 export function createFiles(deps: FilesDeps): Files {
   const now = deps.now ?? Date.now;
-  const asked = new Map<string, { since: number; kept?: Promise<BridgeFile | null> }>();
+  const asked = new Map<string, Asked>();
 
-  /** The file as the store keeps it; null when the bridge refuses it. */
-  const fetched = async (session: string, file: Theirs): Promise<BridgeFile | null> => {
+  /** The file as the store keeps it; null when it is not to be had. */
+  const fetched = async (
+    session: string,
+    file: Theirs,
+    one: Asked,
+  ): Promise<BridgeFile | null> => {
     const id = file.uri.slice(file.uri.lastIndexOf("/") + 1);
     const path = `${sessionPath(session)}/media/${encodeURIComponent(id)}`;
-    let res: Response;
+    const name = file.name ?? file.mime_type;
+    const { failing = now() } = one;
+    one.failing = undefined;
+    const bridge = await deps.bridge();
+    let bytes: Uint8Array<ArrayBuffer>;
     try {
       const opts = { needs: "media", timeoutMs: FETCH_MS };
-      res = await ask(await deps.bridge(), "GET", path, undefined, opts);
+      const res = await ask(bridge, "GET", path, undefined, opts);
       if (!res.ok) throw await bridgeError(res);
+      bytes = new Uint8Array(await res.arrayBuffer());
     } catch (err) {
-      if (!refused(err)) throw err;
-      if (!(err instanceof Unsupported)) {
-        const why = err instanceof Error ? err.message : err;
-        deps.onError(new Error(`${file.name ?? file.mime_type} is not to be had: ${why}`));
+      if (ofSession(err)) throw err;
+      if (err instanceof Unsupported) return null;
+      const why = err instanceof Error ? err.message : err;
+      if (refused(err)) {
+        deps.onError(new Error(`${name} is not to be had: ${why}`));
+        return null;
       }
-      return null;
+      if (now() - failing >= ONE_MS) {
+        deps.onError(new Error(`${name} never came: ${why}`));
+        return null;
+      }
+      one.failing = failing;
+      throw err;
     }
-    return await saveMedia(deps.storage, new Uint8Array(await res.arrayBuffer()), {
+    return await saveMedia(deps.storage, bytes, {
       mime_type: file.mime_type,
       ...(file.name ? { name: file.name } : {}),
     });
@@ -86,15 +109,11 @@ export function createFiles(deps: FilesDeps): Files {
 
   const landed = (session: string, file: Theirs): Promise<BridgeFile | null> => {
     const key = `${session} ${file.uri}`;
-    const one = asked.get(key) ?? { since: now() };
+    const one = asked.get(key) ?? {};
     asked.set(key, one);
     // the oldest goes first: a Map keeps insertion order
     if (asked.size > KEPT) asked.delete(asked.keys().next().value!);
-    return one.kept ??= fetched(session, file).catch((err) => {
-      if (now() - one.since >= FILE_WAIT_MS) {
-        deps.onError(new Error(`${file.name ?? file.mime_type} never came: ${err}`));
-        return null;
-      }
+    return one.kept ??= fetched(session, file, one).catch((err) => {
       one.kept = undefined;
       throw err;
     });

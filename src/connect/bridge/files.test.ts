@@ -1,7 +1,8 @@
 import { assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
 import type { Storage } from "../../store/storage.ts";
 import { fileStorage } from "../../store/storage.ts";
-import { createFiles, FILE_WAIT_MS } from "./files.ts";
+import { ONE_MS } from "./again.ts";
+import { createFiles } from "./files.ts";
 import { CAN, each, fakeBridge, refusal, type Route } from "./testing.ts";
 import type { BridgeBatch, BridgeFile } from "./wire.ts";
 
@@ -36,7 +37,7 @@ async function withFiles(
     dropped: unknown[];
     later: (ms: number) => void;
   }) => Promise<void>,
-  can = CAN,
+  can: Route = CAN,
 ) {
   const dir = await Deno.makeTempDir();
   try {
@@ -92,18 +93,79 @@ Deno.test("files: one that does not come yet holds its batch, each try asking ag
   const away = refusal(503, "not_connected", "the line is down");
   await withFiles(() => away.clone(), async ({ land, asked, dropped, later }) => {
     await assertRejects(() => land(photo()), Error, "the line is down");
-    later(FILE_WAIT_MS - 1);
+    later(ONE_MS - 1);
     await assertRejects(() => land(photo()), Error, "the line is down");
     assertEquals([asked(), dropped.length], [2, 0]);
     later(1);
     assertEquals(contentOf(await land(photo())).kind, "media_placeholder");
     assertStringIncludes(String(dropped[0]), "a.jpg never came");
   });
-  // a rate limit is no refusal
-  const flood = refusal(429, "rate_limited", "wait", { retry_after: 30 });
-  await withFiles(each(flood, bytes), async ({ land }) => {
-    await assertRejects(() => land(photo()), Error, "wait");
+});
+
+Deno.test("files: what is of the session, or liquen's own, says nothing of the file, however long it lasts", async () => {
+  /** The file asked for over a day in which it fails with `words`, and once it is `mended`. */
+  const waited = async (
+    { land, dropped, later }: {
+      land: (batch: BridgeBatch) => Promise<BridgeBatch>;
+      dropped: unknown[];
+      later: (ms: number) => void;
+    },
+    mended: () => void,
+    words: string,
+  ) => {
+    for (let ms = 0; ms < 24 * 60 * 60_000; ms += ONE_MS) {
+      await assertRejects(() => land(photo()), Error, words);
+      later(ONE_MS);
+    }
+    mended();
+    assertEquals([contentOf(await land(photo())).type, dropped], ["file", []]);
+  };
+  const said = [
+    refusal(401, "unauthorized", "no such token"),
+    refusal(404, "unknown_session", "it is signed out"),
+    refusal(429, "rate_limited", "slow down", { retry_after: 30 }),
+  ];
+  for (const refused of said) {
+    let ill = true;
+    const { message } = await refused.clone().json();
+    await withFiles(
+      () => ill ? refused.clone() : bytes(),
+      (at) => waited(at, () => ill = false, message),
+    );
+  }
+  await withFiles(bytes, async (at) => {
+    const { put } = at.storage;
+    at.storage.put = () => Promise.reject(new Error("no space left on device"));
+    await waited(at, () => at.storage.put = put, "no space left on device");
+  });
+});
+
+Deno.test("files: a moment in which nothing says what the bridge serves is a file still to come", async () => {
+  const none = () => new Response("no such page", { status: 404 });
+  await withFiles(bytes, async ({ land, asked, dropped }) => {
+    await assertRejects(() => land(photo()));
+    assertEquals([asked(), dropped], [0, []]);
     assertEquals(contentOf(await land(photo())).type, "file");
+  }, each(none, CAN));
+});
+
+Deno.test("files: how long the bridge has failed is counted from its first failure since it last answered", async () => {
+  const away = refusal(503, "not_connected", "the line is down");
+  let up = false;
+  await withFiles(() => up ? bytes() : away.clone(), async ({ land, storage, dropped, later }) => {
+    await assertRejects(() => land(photo()), Error, "the line is down");
+    later(ONE_MS / 2);
+    // it answers, and the store does not take the bytes
+    up = true;
+    const { put } = storage;
+    storage.put = () => Promise.reject(new Error("no space left on device"));
+    await assertRejects(() => land(photo()), Error, "no space left");
+    later(ONE_MS / 2);
+    up = false;
+    await assertRejects(() => land(photo()), Error, "the line is down");
+    storage.put = put;
+    up = true;
+    assertEquals([contentOf(await land(photo())).type, dropped], ["file", []]);
   });
 });
 

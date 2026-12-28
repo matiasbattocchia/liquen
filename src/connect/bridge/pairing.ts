@@ -111,8 +111,8 @@ async function guessed({ kind, log }: Door, { agent, phone }: Asked): Promise<st
 }
 
 /** Where the history a sign-in at `at` imports begins (`connect/history.ts`): where the
- *  listening stopped on `account`, no further back than `historyDays`, or where what an
- *  earlier sign-in left owed begins, if that is before; undefined for none. */
+ *  listening stopped on `account`, which is where what an earlier sign-in left owed begins if
+ *  that is before, and no further back than `historyDays`; undefined for none. */
 async function historyFrom(
   { kind: { service }, cfg, log }: Door,
   account: string | undefined,
@@ -121,8 +121,8 @@ async function historyFrom(
   if (cfg.historyDays === 0) return undefined;
   const heard = account ? await heardUntil(log, service, account, at) : undefined;
   const owed = account ? owedOf(await log.connection(service, account)) : undefined;
-  const since = historySince(at, cfg.historyDays, heard);
-  return owed && owed.since < since ? owed.since : since;
+  const stopped = heard && owed && owed.since < heard ? owed.since : heard;
+  return historySince(at, cfg.historyDays, stopped);
 }
 
 /** The history a pairing asks for, where it brings the account's by itself: what the log is
@@ -243,6 +243,7 @@ async function written(
     ? undefined
     : await historyFrom(door, address, opened);
   await hear(bridge, session, mode === "self");
+  const removed = (await log.connection(service, address))?.deletedAt !== undefined;
   const now = new Date().toISOString();
   await connectAs(log, {
     service,
@@ -255,8 +256,9 @@ async function written(
       organization_id: tenantOf(root, cfg),
       delivery: cfg.delivery,
       ...(agent ? { mirrors: { self: address } } : {}),
-      // one that imports none leaves what an earlier one is owed (`history.ts`)
-      ...(since ? { history: { since, opened, until: now } } : {}),
+      // one that imports none leaves what an earlier one is owed (`history.ts`); an account
+      // removed since comes in as a new one, owed nothing
+      ...(since ? { history: { since, opened, until: now } } : removed ? { history: null } : {}),
     },
   }, mode);
   if (agent) {

@@ -1,12 +1,15 @@
 import { assertEquals } from "@std/assert";
 import { socketOf } from "../../edge.ts";
+import { GRANT_NOTES } from "../../store/connections.ts";
 import { openCredentials } from "../../store/credentials.ts";
 import { type Log, openLog } from "../../store/log.ts";
 import { fileStorage } from "../../store/storage.ts";
+import type { Draft } from "../../types.ts";
 import { BRIDGES } from "../bridges.ts";
 import type { BridgeKind } from "./kind.ts";
+import { grantSender } from "./pairing.ts";
 import { seam } from "./run.ts";
-import { type Call, CAN, fakeBridge, type Route } from "./testing.ts";
+import { type Call, CAN, fakeBridge, refusal, type Route } from "./testing.ts";
 import type { BridgeBatch } from "./wire.ts";
 
 const ACCOUNT = "700100";
@@ -145,5 +148,55 @@ Deno.test("a bridge that does both is asked for the history owed and for who a s
     assertEquals(new Set(asked), new Set(["", "/chats", "/people/777000111"]));
     const [line] = said.filter((l) => l.includes("who a stranger is"));
     assertEquals([!!line, said.some((l) => l.includes("777000111"))], [true, false]);
+  }
+});
+
+Deno.test("a bridge that for a moment does not say what it serves ends no history being read", async () => {
+  for (const kind of BRIDGES) {
+    let says = true;
+    const reading = Promise.withResolvers<void>();
+    const page = Promise.withResolvers<void>();
+    const { calls } = await running(
+      kind,
+      {
+        "GET /capabilities": () => says ? CAN : refusal(503, "not_connected"),
+        [`GET /sessions/${SESSION}/chats`]: {
+          chats: [{ address: "777000111", kind: "direct" }],
+        },
+        [`GET /sessions/${SESSION}/chats/777000111/messages`]: async () => {
+          reading.resolve();
+          await page.promise;
+          return { batch: { organization_address: ACCOUNT, messages: [] } };
+        },
+      },
+      { history },
+      async ({ log }) => {
+        await reading.promise;
+        says = false;
+        // a sign-in's note, on which the readers are brought in line with the rows
+        await log.publish({
+          ts: new Date().toISOString(),
+          type: "message",
+          envelope: {
+            service: kind.service,
+            connection_address: ACCOUNT,
+            conversation: { address: GRANT_NOTES },
+            sender: { address: grantSender(kind.service) },
+          },
+          parts: [{ type: "text", kind: "text", text: "connected" }],
+        } as Draft);
+        await new Promise((r) => setTimeout(r, 100));
+        page.resolve();
+        const read = async () => {
+          const row = await log.connection(kind.service, ACCOUNT);
+          return (row?.extra?.history as { read?: string }).read;
+        };
+        for (let i = 0; i < 100 && await read() === undefined; i++) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        assertEquals(await read(), history.until);
+      },
+    );
+    assertEquals(calls.filter((c) => c.path.endsWith("/chats")).length, 1);
   }
 });

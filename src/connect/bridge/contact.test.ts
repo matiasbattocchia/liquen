@@ -59,6 +59,7 @@ Deno.test("contact: a number the platform files under another address is saved t
 
 Deno.test("contact: the bridge's refusal is the call's failure, class and all", async () => {
   const { reach } = fakeBridge({
+    [`GET ${AT}/people/120363@g.us`]: refusal(404, "unknown_peer"),
     [`POST ${AT}/dispatch`]: refusal(422, "refused", "120363@g.us is not a person"),
   });
   const err = await assertRejects(
@@ -99,6 +100,17 @@ Deno.test("contact: a session the bridge does not hold is an account signed out,
     () => bridgeContact(reach).profile!({ connection: OWN, address: "5492615550103" }),
     SignedOut,
   );
+});
+
+Deno.test("contact: a page that is not there between here and the bridge is no word on whether anybody is", async () => {
+  const { reach } = fakeBridge({
+    [`GET ${AT}/people/@vivi_costa`]: () => new Response("no such page", { status: 404 }),
+  });
+  const err = await assertRejects(
+    () => bridgeContact(reach).profile!({ connection: OWN, address: "@vivi_costa" }),
+    DispatchError,
+  );
+  assertEquals(err.code, 502);
 });
 
 Deno.test("contact: a bridge that tells of nobody is not asked who they are: the book takes the address as written, and a profile cannot be had", async () => {

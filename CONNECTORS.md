@@ -364,11 +364,12 @@ history on the server and brings none with the pairing (`history.at_pairing`), s
 connection's process reads it after, chat by chat (§3).
 
 What a bridged sign-in imports is owed on the account's row until it is in (`extra.history`,
-`bridge/history.ts`), and what is owed is only ever extended: a sign-in that finds some of it
-owed still begins where that began, however recent the last line heard. The reading of
-Telegram's says when it is done. Of what a WhatsApp pairing brings nobody says when all of it
-is in, so it stays owed, and each pairing asks for it from the same start; what the log holds
-already merges by its id.
+`bridge/history.ts`). A sign-in that finds some of it owed takes the listening to have stopped
+where that began, however recent the last line heard, so `historyDays` bounds it like any
+other. The reading of Telegram's says when it is done. Of what a WhatsApp pairing brings nobody
+says when all of it is in, so it stays owed, and each pairing asks for it again; what the log
+holds already merges by its id. An account that was removed is owed nothing: signed in again,
+it comes in as a new one.
 
 An import is history: it wakes nobody and brings no files. What was said while the account was
 signing in, from when the pairing was opened until its row stood, is news, whichever way it
@@ -558,7 +559,13 @@ owed where the bridge neither brings it with the pairing nor pages it, nobody's 
 where it tells of nobody, a file it does not hand over is a placeholder, and an account is
 heard whole where it keeps no rule, the log's gate leaving out the rest. None of that is said
 in the run log, since nothing failed. A bridge of either service may serve less than the
-other, or than an earlier release of its own.
+other, or than an earlier release of its own. One that gives no word of it now is away, and
+what depends on it waits.
+
+**A refusal says why** (`code`, on every one of a bridge's). One with none is no bridge's word,
+a proxy's page for one, and is a failure to try again: an account is signed out, or a person
+is nobody, only when the bridge says so (`bridgeError`, `call.ts`). Of a refusal, a 401 or a
+429 is about the session, whatever was asked, and any other is about what was asked for.
 
 | File | What it is |
 |---|---|
@@ -614,8 +621,10 @@ account did on another device, back to where an earlier receipt reached.
 
 **Files** are fetched from the bridge by the name it gives them (`media/<id>`) and kept
 before their line lands, a message's or the one an edit put in its place, whose line then
-carries the file the message has now. One the bridge refuses, or one that has failed for
-twenty minutes, becomes a `media_placeholder` that says what it was. A history's files are
+carries the file the message has now. One the bridge refuses, or has failed to hand over for
+twenty minutes on end, becomes a `media_placeholder` that says what it was. A refusal of the
+session, a rate limit and a store of liquen's own that fails say nothing of the file: the page
+waits for as long as they last. A history's files are
 named and left on the platform. So a line's file is one the store keeps or a link
 (`http(s)`), and any other address a bridge writes is read as no file at all.
 
@@ -1156,7 +1165,9 @@ the server and brings none with the pairing. The sign-in writes on the row what 
 process reads it chat by chat behind the live lines, waiting out a rate limit for as long
 as it lasts, as `backfill`. The mark says it is read once every chat is in; a read cut short,
 by a restart or by a session that ends, begins again, and what it had brought merges by its
-id. A chat Telegram refuses is said and passed over, and nothing else is.
+id. One chat never holds the rest: refused, it is said and passed over, and so is one that goes
+on failing for twenty minutes while the session stands connected. What is refused of the
+session leaves the history owed.
 
 **Addresses.** The connection is the account's user id. A conversation is its marked id,
 as Telegram's own clients spell it: a user's id, `-<id>` for a basic group, `-100<id>`

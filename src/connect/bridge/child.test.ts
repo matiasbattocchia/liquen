@@ -81,18 +81,21 @@ Deno.test("bridgeReach: what a bridge can do is asked once for a while, and agai
   let asked = 0;
   const server = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen: () => {} }, () => {
     asked++;
-    return asked === 1
-      ? Response.json({ code: "unavailable" }, { status: 503 })
-      : Response.json({ contract: "2.1", people: {} });
+    // ill, and then a proxy that has no route to it for a moment
+    if (asked === 1) return Response.json({ code: "unavailable" }, { status: 503 });
+    if (asked === 2) return new Response("no such page", { status: 404 });
+    return Response.json({ contract: "2.1", people: {} });
   });
   try {
     const reach = bridgeReach(TELEGRAM, "/org/data", vault(), () => "t");
     const url = `http://127.0.0.1:${server.addr.port}`;
-    await assertRejects(async () => await (await reach(url)).can());
+    for (let i = 0; i < 2; i++) {
+      await assertRejects(async () => await (await reach(url)).can());
+    }
     for (let i = 0; i < 3; i++) {
       assertEquals(await (await reach(url)).can(), { contract: "2.1", people: {} });
     }
-    assertEquals(asked, 2);
+    assertEquals(asked, 3);
   } finally {
     await server.shutdown();
   }

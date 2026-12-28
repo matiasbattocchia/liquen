@@ -1172,8 +1172,9 @@ more: from where the listening stopped, the newest line the wire brought before 
 further back than the connection's `historyDays`. A WhatsApp pairing asks the phone for
 that range, since the phone hears the ask at pairing and never after; Telegram keeps its
 history on the server, so the connection's process reads it once the account is in. What is
-not in yet stays owed on the row, and a later sign-in begins no later than it does. What was
-said while the account was signing in is news, not history, whichever way it comes.
+not in yet stays owed on the row, and a later sign-in begins no later than it does, within
+the same bound; an account that was removed is owed nothing. What was said while the account
+was signing in is news, not history, whichever way it comes.
 
 **Who steers.** Derived from the same rows when the entry says nothing: an agent that owns
 an account — a revoked one included — is a person's, and steers itself; an agent that

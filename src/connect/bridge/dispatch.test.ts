@@ -5,7 +5,7 @@ import type { Draft, Event, EventId, MessageEvent } from "../../types.ts";
 import { BRIDGES } from "../bridges.ts";
 import { DispatchError, SignedOut, Unconfirmed } from "../errors.ts";
 import { Unreached } from "../http.ts";
-import { ChatRefused, FloodWait, Unsupported } from "./call.ts";
+import { FloodWait, Unsupported } from "./call.ts";
 import { RETRY_BACKOFF_MS } from "../../store/sweep.ts";
 import {
   type BridgeDispatchDeps,
@@ -488,7 +488,7 @@ Deno.test("sendThrough: what may have gone out is unconfirmed; what did not keep
   const flood = await failing(refusal(429, "rate_limited", "wait", { retry_after: 30 }));
   assert(flood instanceof FloodWait && flood.seconds === 30);
   // it will not: a refusal, what it cannot do, an account signed out
-  assertEquals(class_(await failing(refusal(422, "refused"))), [ChatRefused, 422]);
+  assertEquals(class_(await failing(refusal(422, "refused"))), [DispatchError, 422]);
   assertEquals(class_(await failing(refusal(501, "unsupported"))), [Unsupported, 422]);
   assertEquals(class_(await failing(refusal(404, "unknown_session")))[0], SignedOut);
   // a bridge that sends nothing is not asked to

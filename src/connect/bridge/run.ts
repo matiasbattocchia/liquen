@@ -45,7 +45,7 @@ import { type Bridge, bridgeReach, ingestToken, runBridge } from "./child.ts";
 import { personAt } from "./contact.ts";
 import { createBridgeDispatch, sendThrough } from "./dispatch.ts";
 import { createFiles } from "./files.ts";
-import { dueOf, readable, readHistory } from "./history.ts";
+import { dueOf, readHistory } from "./history.ts";
 import { createBridgeIngest } from "./ingest.ts";
 import type { BridgeKind } from "./kind.ts";
 import { grantSender } from "./pairing.ts";
@@ -83,13 +83,14 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
   });
 
   const reach = reachOf(service, bridge, log);
-  /** What the org's bridge can do; one that is away can do nothing now. */
-  const able = async (): Promise<Capabilities> => await (await bridge()).can().catch(() => ({}));
 
   /** What each account's strangers wrote about themselves. */
   const bios = new Map<string, Bios>();
   const about = async (person: string, waitMs: number, account: string) => {
-    if (!(await knobs()).bios || !serves(await able(), "people")) return undefined;
+    if (!(await knobs()).bios) return undefined;
+    // a bridge that is away tells of nobody now, and the line does not wait for it
+    const can = await (await bridge()).can().catch((): Capabilities => ({}));
+    if (!serves(can, "people")) return undefined;
     let reads = bios.get(account);
     if (!reads) {
       reads = createBios({
@@ -147,8 +148,10 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
         const what = `the stream of ${session}`;
         wanted.set(what, (signal) => pullSession(session, deps(what), signal));
       }
+      // the rows alone say who is read, so a bridge that is away ends no reader: each asks it
+      // what it serves, and waits for its word
       const due = dueOf(row);
-      if (due && readable(await able())) {
+      if (due) {
         const what = `the history of ${session} from ${due.since} to ${due.until}`;
         wanted.set(what, (signal) => readHistory(row, session, due, deps(what), signal));
       }

@@ -6,7 +6,6 @@ import {
   answerOf,
   ask,
   bridgeError,
-  ChatRefused,
   FloodWait,
   OldBridge,
   serves,
@@ -48,15 +47,7 @@ Deno.test("a refusal is an error of the class the retry reads, in the bridge's w
     422,
     "an empty text",
   ]);
-  // what is one chat's, and says nothing of the session
-  assertEquals(await of(refusal(422, "refused", "you were removed")), [
-    ChatRefused,
-    422,
-    "you were removed",
-  ]);
-  for (const code of ["unknown_chat", "unknown_peer"]) {
-    assertEquals((await of(refusal(404, code))).slice(0, 2), [ChatRefused, 404]);
-  }
+  assertEquals((await of(refusal(404, "unknown_chat"))).slice(0, 2), [DispatchError, 404]);
   assertEquals(await of(refusal(409, "in_flight", "still running")), [
     DispatchError,
     503,
@@ -83,6 +74,17 @@ Deno.test("a refusal is an error of the class the retry reads, in the bridge's w
     "<h1>Bad gateway</h1>",
   ]);
   assertEquals((await of(new Response(null, { status: 500 })))[2], "HTTP 500");
+});
+
+Deno.test("a refusal with no code was said by something between, and is no refusal of the bridge's", async () => {
+  const classOf = async (res: Response) => (await bridgeError(res)).code;
+  for (const status of [400, 403, 404, 413]) {
+    assertEquals(await classOf(new Response("no such page", { status })), 502);
+    assertEquals(await classOf(refusal(status, "bad_request")), status);
+  }
+  // our own token, and a rate limit, are what their status says whoever says it
+  assertEquals(await classOf(new Response(null, { status: 401 })), 401);
+  assertEquals(await classOf(new Response(null, { status: 429 })), 429);
 });
 
 Deno.test("a rate limit names its seconds, in the body or beside it", async () => {
@@ -112,6 +114,11 @@ Deno.test("a bridge before liquen's contract, or with no word of one, is an old 
       "liquen speaks 2.1: it needs a newer release of open-bsp-whatsmeow",
     );
   }
+  // where no start asks, no such route is a bridge that did not say, and never one that
+  // serves nothing
+  const { bridge, calls } = fakeBridge(none);
+  const unsaid = await assertRejects(() => ask(bridge, "GET", "/x", undefined, { needs: "media" }));
+  assertEquals([unsaid instanceof Unsupported, calls], [false, []]);
   // one that is ill is not an old one
   const ill = fakeBridge({ "GET /capabilities": refusal(500, "internal") });
   const err = await assertRejects(() => speaking(ill.bridge, kind), DispatchError);

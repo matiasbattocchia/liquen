@@ -40,16 +40,15 @@ async (address) => {
   return { bridge: await bridge(), session };
 };
 
-/** `GET /sessions/{session}`: null when the bridge holds no such session; throws when it
- *  does not answer. */
+/** `GET /sessions/{session}`: null when the bridge says it holds no such session; throws when
+ *  it does not answer. */
 export async function statusOf(bridge: Bridge, session: string): Promise<SessionStatus | null> {
-  const res = await ask(bridge, "GET", sessionPath(session));
-  if (res.status === 404) {
-    await res.body?.cancel();
-    return null;
+  try {
+    return await answerOf<SessionStatus>(bridge, "GET", sessionPath(session));
+  } catch (err) {
+    if (err instanceof SignedOut) return null;
+    throw err;
   }
-  if (!res.ok) throw await bridgeError(res);
-  return await res.json() as SessionStatus;
 }
 
 /** The account as the platform calls it, as its row keeps it. Nothing when the bridge cannot
@@ -86,10 +85,11 @@ export async function hear(bridge: Bridge, session: string, self: boolean): Prom
   await answerOf(bridge, "PUT", `${sessionPath(session)}/filter`, ruleOf(self));
 }
 
-/** Log a session out of its platform and have the bridge forget it. One it does not hold
- *  is out already. */
+/** Log a session out of its platform and have the bridge forget it. One it says it does not
+ *  hold is out already. */
 export async function endSession(bridge: Bridge, session: string): Promise<void> {
   const res = await ask(bridge, "DELETE", sessionPath(session));
-  if (res.status !== 404 && !res.ok) throw await bridgeError(res);
-  await res.body?.cancel();
+  if (res.ok) return await res.body?.cancel();
+  const err = await bridgeError(res);
+  if (!(err instanceof SignedOut)) throw err;
 }

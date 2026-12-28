@@ -1,8 +1,8 @@
-import { assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
+import { assert, assertEquals, assertRejects } from "@std/assert";
 import type { ConnectionRow } from "../../store/connections.ts";
 import { DispatchError, SignedOut } from "../errors.ts";
 import { dueOf, owedOf, readHistory } from "./history.ts";
-import { type Call, each, fakeBridge, refusal, type Route } from "./testing.ts";
+import { type Call, CAN, each, fakeBridge, refusal, type Route } from "./testing.ts";
 import type { BridgeBatch } from "./wire.ts";
 
 const SESSION = "700100@acme";
@@ -86,7 +86,6 @@ Deno.test("history: what is refused of the session, and not of a chat, ends the 
   };
   const ends = [
     [refusal(404, "unknown_session", "it was logged out"), SignedOut],
-    [new Response("no such page", { status: 404 }), DispatchError],
     [refusal(401, "unauthorized"), DispatchError],
   ] as const;
   for (const [end, kind] of ends) {
@@ -108,26 +107,89 @@ Deno.test("history: an account that is signed out, or kept to its chat with itse
     assertEquals(dueOf(row), undefined);
     assertEquals(owedOf(row), owedOf(ROW));
   }
+  // one that was removed is owed none
+  assertEquals(owedOf({ ...ROW, deletedAt: "2026-12-21T00:00:00Z" }), undefined);
 });
 
-Deno.test("history: a channel only followed is left, one the account runs is read, and a chat that is refused is passed over", async () => {
-  const { taken, failed, rows } = await read({
+Deno.test("history: a channel only followed is left, and one the account runs is read", async () => {
+  const { calls, taken } = await read({
     [`GET ${HERE}/chats`]: {
-      chats: [
-        { address: "-1", kind: "channel" },
-        { address: "-2", kind: "channel", admin: true },
-        { address: "-3", kind: "group" },
-        { address: "-4", kind: "group" },
-      ],
+      chats: [{ address: "-1", kind: "channel" }, { address: "-2", kind: "channel", admin: true }],
     },
     [`GET ${HERE}/chats/-2/messages`]: { batch: lines(["ours", "05"]) },
-    [`GET ${HERE}/chats/-3/messages`]: refusal(422, "refused", "you were removed"),
-    [`GET ${HERE}/chats/-4/messages`]: { batch: lines(["after", "05"]) },
   });
-  assertEquals(taken, [["ours"], ["after"]]);
-  assertEquals(failed.length, 1);
-  assertStringIncludes(failed[0], "passed over: you were removed"); // and the chat not named
-  assertEquals(rows.length, 1);
+  assertEquals(taken, [["ours"]]);
+  assertEquals(calls.length, 2);
+});
+
+/** The routes of an account whose second chat of three answers so. */
+const second = (route: Route): Record<string, Route> => ({
+  [`GET ${HERE}`]: { connected: true },
+  [`GET ${HERE}/chats`]: {
+    chats: ["-1", "-2", "-3"].map((address) => ({ address, kind: "group" })),
+  },
+  [`GET ${HERE}/chats/-1/messages`]: { batch: lines(["before", "05"]) },
+  [`GET ${HERE}/chats/-2/messages`]: route,
+  [`GET ${HERE}/chats/-3/messages`]: { batch: lines(["after", "05"]) },
+});
+
+Deno.test("history: whatever is refused of one chat is said and the chat passed over at once, in whichever words", async () => {
+  const said = [
+    [403, "forbidden"],
+    [404, "unknown_chat"],
+    [400, "bad_request"],
+    [422, "refused"],
+    [501, "unsupported"],
+  ] as const;
+  for (const [status, code] of said) {
+    const { calls, taken, failed, rows } = await read(second(refusal(status, code, "not there")));
+    assertEquals(taken, [["before"], ["after"]]);
+    assertEquals(failed, ["Error: a chat's history is passed over: not there"]); // and not which
+    assertEquals([calls.length, rows.length], [4, 1]);
+  }
+});
+
+Deno.test("history: a chat that goes on failing while the session stands is waited for so long, and then passed over", async () => {
+  // the platform's own error for the chat, which a bridge answers as its line down
+  for (const code of ["internal", "not_connected"]) {
+    const { calls, taken, failed, rows } = await read(
+      second(() => refusal(code === "internal" ? 500 : 503, code, "try later")),
+    );
+    assertEquals(taken, [["before"], ["after"]]);
+    assertEquals(rows.length, 1);
+    assertEquals(failed.at(-1), "Error: a chat's history is passed over: try later");
+    const asked = calls.filter((c) => c.path.endsWith("/-2/messages")).length;
+    assert(asked > 40 && asked < 50, `asked ${asked} times`); // twenty minutes, by halves of one
+  }
+});
+
+Deno.test("history: a bridge that is away for as long as it likes loses no chat, whoever answers for it", async () => {
+  const away = [
+    () => refusal(503, "not_connected"),
+    // a proxy with no route to it, for the chat's page and for the session's standing
+    () => new Response("no such page", { status: 404 }),
+  ];
+  for (const down of away) {
+    let asked = 0;
+    const back = () => ++asked > 200;
+    const { taken, rows } = await read({
+      ...second(() => back() ? { batch: lines(["there", "05"]) } : down()),
+      [`GET ${HERE}`]: () => down().status === 404 ? down() : { connected: false },
+    });
+    assertEquals(taken, [["before"], ["there"], ["after"]]);
+    assertEquals(rows.length, 1);
+  }
+});
+
+Deno.test("history: a bridge that does not say what it serves is asked until it does, and one that pages none is asked for none", async () => {
+  const none = () => new Response("no such page", { status: 404 });
+  const { taken, rows } = await read({
+    ...second({ batch: lines(["there", "05"]) }),
+    "GET /capabilities": each(refusal(503, "not_connected"), none, CAN),
+  });
+  assertEquals([taken.length, rows.length], [3, 1]);
+  const plain = await read({ "GET /capabilities": { ...CAN, history: { read: null } } });
+  assertEquals([plain.calls, plain.failed, plain.rows], [[], [], []]); // and it stays owed
 });
 
 Deno.test("history: a rate limit and a bridge that is away are waited out, no chat lost to them", async () => {
