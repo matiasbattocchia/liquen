@@ -34,7 +34,7 @@
  * stays uncovered either way, and a turn taken over it would cost more and say less.
  */
 
-import type { Draft, ErrorEvent, Event, Session, SummaryEvent } from "./types.ts";
+import type { CallFailure, Draft, ErrorEvent, Event, Session, SummaryEvent } from "./types.ts";
 import {
   applySummary,
   type Archive,
@@ -416,9 +416,10 @@ function unread(covered: Event[]): string {
 /** Run the checkpoint step and mint the summary event. Null ⇒ under threshold: there was
  *  nothing to write. An error draft ⇒ there was, and it could not be written — the call
  *  never completed, or the model answered without a usable checkpoint (cut at the ceiling,
- *  or empty). All three end the turn on the error, unstamped, and the next input retries:
- *  a partial record would stand for the whole window, and a checkpoint that keeps failing
- *  would otherwise cost a call on every wake and show nowhere. A call that got no record,
+ *  or empty). All three end the turn on the error, unstamped: a partial record would stand
+ *  for the whole window, and a checkpoint that keeps failing would otherwise cost a call on
+ *  every wake and show nowhere. A call the weather stopped carries `failed`, as a think's
+ *  does, and waits as one does (xi.ts `againAt`). A call that got no record,
  *  or that the API refused, climbs a rung (`tries`): the window, then the window lean at
  *  low effort, whose prefix is no longer the cached one, then the record `unread` writes
  *  with no call at all, so a span no request carries still moves the floor. */
@@ -458,7 +459,7 @@ export async function buildSummary(
   const tried = tries(input.events);
   if (tried >= TRIES) return record(unread(span.covered));
 
-  const failed = (why: string, attempt = false): Draft<ErrorEvent> => ({
+  const failed = (why: string, attempt = false, call?: CallFailure): Draft<ErrorEvent> => ({
     ts: new Date().toISOString(),
     type: "error",
     envelope: {
@@ -469,7 +470,11 @@ export async function buildSummary(
     parts: [{
       type: "data",
       kind: "error",
-      data: { error: `checkpoint failed: ${why}`, ...(attempt ? { attempt: true } : {}) },
+      data: {
+        error: `checkpoint failed: ${why}`,
+        ...(call ? { failed: call } : {}),
+        ...(attempt ? { attempt: true } : {}),
+      },
     }],
     // what the checkpoint's request read through: the window it could not record
     ...(input.events.length ? { extra: { consumed: input.events.at(-1)!.id } } : {}),
@@ -504,11 +509,14 @@ export async function buildSummary(
     turnId: input.turnId,
     signal: input.signal,
   });
-  // weather was retried in nu and goes again at the next look. A refusal is the request's
-  // own, its size or what it carries (a document the provider cannot read), and the same
-  // request is refused at every look: a try, like the call that answered without a record
+  // weather was retried in nu, and the same request goes again after its wait. A refusal is
+  // the request's own, its size or what it carries (a document the provider cannot read), and
+  // the same request is refused at every look: a try, like the call that answered without a
+  // record
   if (!res.ok) {
-    return failed(res.error, TOO_LONG.test(res.error) || !retryable(res.status, res.error));
+    const { error, status, tries } = res;
+    const refused = TOO_LONG.test(error) || !retryable(status, error);
+    return failed(error, refused, status === undefined ? { tries } : { status, tries });
   }
   if (res.stop === "max_tokens") return failed("cut off at the output ceiling", true);
   if (res.stop === "model_context_window_exceeded") {

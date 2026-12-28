@@ -92,7 +92,7 @@ export function scripted(
 /** A `StepCall` over a transport — what nu hands down to whoever needs a model call, with
  *  no ladder around it: one attempt, so a test's script is exactly what the caller sees. */
 export function stepping(transport: ModelTransport, emit?: Emit): StepCall {
-  return (step) => mu(step, transport, emit);
+  return async (step) => ({ ...await mu(step, transport, emit), tries: 1 });
 }
 
 /* ── ssh signatures, checked from outside sshsig.ts ─────────────────────────────────────── */

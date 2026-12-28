@@ -166,6 +166,7 @@ import {
 } from "./render.ts"; // shared predicates: silenced never wakes;
 // ownVoice (§3) tells the model's output from EVERYTHING else — including its own
 // principal's rows, which carry agent.id (and via the harness, session_id) but no turn_id
+import { retryable } from "./mu.ts";
 import { checkpoint, type ModelTransport, nu, type TurnConfig } from "./nu.ts";
 import { compactionSpan, overflowed, runaway, tooLong } from "./compact.ts";
 import { foldsUnread, tidying, unloadNotice, unloadSpan } from "./unload.ts";
@@ -273,7 +274,12 @@ export function decide(
   // the one that failed for its size (the API's ceiling, the only hard one) is exactly the
   // window that has to shrink before the next think can run.
   const idle = (patient: boolean): Decision => gap(events, session, wake, patient);
-  if (justFailed(events)) return idle(false); // idle-after-error
+  // idle-after-error; a call the weather stopped is made again once its wait is over, by what
+  // the rest of the window owes: the think's again, or the checkpoint's
+  if (justFailed(events)) {
+    if (!weather(events.at(-1)!)) return idle(false);
+    if (now < againAt(events, session)) return "ignore";
+  }
   if (cutStands(events, session)) return idle(false); // the principal cut it: idle until news
   // a turn that ran away (compact.ts `runaway`) is checkpointed at its last step's end, when
   // the window holds a cut, and the record's insert is the look that thinks on
@@ -708,9 +714,9 @@ function cutOff(events: Event[]): boolean {
 /** A harness `error` is the LAST thing in the window ⇒ nothing owed, on purpose (§2).
  *  The work is still unanswered, so every other derivation would say "think" — and since
  *  publishing that error is itself the next trigger, re-deriving would hot-loop a failing
- *  think with no backoff. A logged error means we already gave up: transient failures were
- *  retried inside nu before one was ever written, so this is a PERMANENT failure until
- *  something new arrives. `relevant` says the same from the event side.
+ *  think with no backoff. A logged error means nu's own retries are spent: it stands until
+ *  something new arrives, or, for a call the weather stopped, until its wait is over
+ *  (`againAt`). `relevant` says the same from the event side.
  *
  *  Except while we're CONTINUING: nu's `max_tokens` advisory is itself an error event (the
  *  turn WAS truncated), so "an error is terminal" has to mean "…unless the turn is being
@@ -719,6 +725,32 @@ function cutOff(events: Event[]): boolean {
  *  in either order. */
 function justFailed(events: Event[]): boolean {
   return events.at(-1)?.type === "error" && !cutOff(events);
+}
+
+/** The error of a model call the weather stopped (mu.ts `retryable`), a think's or a
+ *  checkpoint's: nothing is wrong with the request, so the same one goes through later. */
+function weather(e: Event): boolean {
+  if (e.type !== "error") return false;
+  const { failed, error } = e.parts[0].data;
+  return failed !== undefined && retryable(failed.status, error);
+}
+
+/** The longest a call the weather stopped waits to be made again. */
+const AGAIN_MS = 15 * 60_000;
+
+/** When a call the weather stopped is made again, with nobody writing: after as long as the
+ *  calls have been failing, so each try waits about twice what the last one did, `AGAIN_MS`
+ *  at most. The clock's look (main's tick) is what finds the wait over. One rule for a think
+ *  and a checkpoint, read off the window: a restart waits the same, and the model's next
+ *  answer ends it. */
+function againAt(events: Event[], session: Session): number {
+  const last = Date.parse(events.at(-1)!.ts);
+  let since = last;
+  for (const e of events.toReversed()) {
+    if (e.type === "summary" || ownVoice(e, session)) break;
+    if (weather(e)) since = Date.parse(e.ts);
+  }
+  return last + Math.min(last - since, AGAIN_MS);
 }
 
 /**
@@ -754,10 +786,10 @@ export function relevant(config: AgentConfig, event: Event): boolean {
     // input owed
     case "summary":
       return true;
-    // `error` is a PERMANENT failure until something new arrives — retrying transient ones
-    // already happened inside nu, so a logged error means we stopped. `decide` says the same
-    // from the window side (a trailing error ⇒ ignore, or compact when the window is over
-    // budget: the tick brings that look); waking here would hot-loop. Except the session's
+    // an `error` wakes nothing: nu's own retries are spent, so it stands until something new
+    // arrives, or until the clock's look finds a call the weather stopped due again
+    // (`againAt`). `decide` says the same from the window side (a trailing error ⇒ ignore, or
+    // compact when the window is over budget); waking here would hot-loop. Except the session's
     // own refusal for size and its checkpoint's failed try: the look either wakes compacts
     // at once, so the agent recovers while idle and the next input finds the window already
     // shrunk, and the tries end the climb (`buildSummary`): the third makes no call.

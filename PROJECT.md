@@ -9544,6 +9544,35 @@ Open:
   a download takes longer. It goes on meanwhile, and the sign-in works once it is done.
 - A download that is cut starts from the first byte again.
 
+### What the weather stopped is made again, later and later (2026-12-28) — FIXED
+
+An account reached its spending cap at noon. An agent whose window was over budget owed a
+checkpoint, which the provider refused with a 429, and it was made again about every two
+minutes all afternoon. Each failure crossed to the agent's chats as a new line, near two
+hundred of them in one channel.
+
+A think that failed stood until something new arrived. A checkpoint that failed did not: the
+gap after a dead turn asks for one while the window is over budget, and the clock looks every
+minute. A checkpoint's failure also crossed every time, since only a think's error said that a
+call had failed (`failed`), which is what the mirror tells once by.
+
+One rule for both now. A call the weather stopped is made again after as long as the calls
+have been failing, fifteen minutes at most: at one minute, two, four, eight, then four an hour.
+Any other failure stands as it did. The rule reads the window (`againAt`), so a restart waits
+the same. A checkpoint's error carries `failed`, so the same failure crosses once.
+
+It gives a think something it had not. A line written during an outage, to an agent nobody
+wakes on a schedule, waited for the next line, even past the checkpoint that landed when the
+outage ended, since the last row was still a failure. Now it is answered within a quarter of
+an hour of the end. The chat's words follow: "I'll keep trying on my own" where they said
+"I'll pick up again with the next message".
+
+Open:
+
+- A named session has no clock, so what failed there waits for its next message.
+- What arrives is asked at once, so a busy chat still makes a call a line during an outage, as
+  the note of 2026-11-10 left open.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

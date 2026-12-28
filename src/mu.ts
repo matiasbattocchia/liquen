@@ -71,8 +71,9 @@ export type StopReason = Anthropic.StopReason | "model_context_window_exceeded";
 
 /** A step, already carrying whatever the layer above wraps around one: the retry ladder,
  *  the stream it goes to, what the spend is for. Handed DOWN so a caller that needs a model
- *  call (the checkpoint) makes it exactly as the turn does, without owning any of that. */
-export type StepCall = (input: StepInput) => Promise<StepResult>;
+ *  call (the checkpoint) makes it exactly as the turn does, without owning any of that.
+ *  `tries` is how many attempts the ladder took. */
+export type StepCall = (input: StepInput) => Promise<StepResult & { tries: number }>;
 
 /**
  * The impure edge: run the request, stream deltas via `emit`, return the final message.

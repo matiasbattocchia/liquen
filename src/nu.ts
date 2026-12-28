@@ -306,7 +306,7 @@ function renderInput(
  *  overflow ended a turn, finds its input still owed and thinks over the record. An empty
  *  result is a window that turned out to need nothing (the span is decided from the same
  *  window xi decided on, so that is a race with nobody). A checkpoint that cannot be
- *  written comes back as an error event: unstamped, the next look retries it. Its words
+ *  written comes back as an error event, unstamped, and is made again as `decide` says. Its words
  *  stream as their own kind — a checkpoint is neither the model reasoning nor the model
  *  answering, and a surface can only fold away what it can name. */
 export async function checkpoint(

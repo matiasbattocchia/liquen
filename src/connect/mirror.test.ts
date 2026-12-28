@@ -1047,9 +1047,9 @@ Deno.test("mirror fan-out: a failed model call says what kept it, in the org's t
       await waitFor(async () => (await inConv("D1")).length === 3);
       assertEquals((await inConv("D1")).map(textOf), [
         "`[sistema]` No pude conectarme con el modelo: lo intenté 3 veces. " +
-        "Retomo con el próximo mensaje. (Connection error.)",
+        "Sigo intentando por mi cuenta. (Connection error.)",
         "`[sistema]` El modelo está saturado (529): lo intenté 3 veces. " +
-        "Retomo con el próximo mensaje. (Overloaded)",
+        "Sigo intentando por mi cuenta. (Overloaded)",
         "`[sistema]` El modelo rechazó el pedido (400): prompt is too long",
       ]);
     },
@@ -1064,7 +1064,7 @@ Deno.test("mirror fan-out: a failure crosses once until the model answers, in th
     connection_address: "default",
     conversation: { address: "mind@ana" },
   };
-  const failure = (request: string): Draft<Event> =>
+  const failed = (error: string, status: number, tries: number): Draft<Event> =>
     ({
       ts: new Date().toISOString(),
       type: "error",
@@ -1072,14 +1072,17 @@ Deno.test("mirror fan-out: a failure crosses once until the model answers, in th
       parts: [{
         type: "data",
         kind: "error",
-        data: {
-          error: `400 {"type":"error","error":{"type":"invalid_request_error",` +
-            `"message":"Your credit balance is too low."},"request_id":"${request}"}`,
-          origin: "model",
-          failed: { status: 400, tries: 1 },
-        },
+        data: { error, origin: "model", failed: { status, tries } },
       }],
     }) as Draft<Event>;
+  const failure = (request: string, of = "") =>
+    failed(
+      `${of}400 {"type":"error","error":{"type":"invalid_request_error",` +
+        `"message":"Your credit balance is too low."},"request_id":"${request}"}`,
+      400,
+      1,
+    );
+  const plain = (of: string) => failed(`${of}429 Over the spending cap.`, 429, 3);
   const began: Draft<Event> = {
     ts: new Date().toISOString(),
     type: "delta",
@@ -1090,14 +1093,19 @@ Deno.test("mirror fan-out: a failure crosses once until the model answers, in th
   await withMirror(async ({ publish, inConv, waitFor }) => {
     await publish(failure("req_1"));
     await publish(failure("req_2"));
-    await publish(failure("req_3"));
+    await publish(failure("req_3", "checkpoint failed: ")); // a checkpoint's is the same news
     await publish(began);
     await publish(failure("req_4"));
-    await waitFor(async () => (await inConv("D1")).length === 3);
+    await publish(plain("checkpoint failed: ")); // …and so where the error is words alone
+    await publish(plain(""));
+    await waitFor(async () => (await inConv("D1")).length === 4);
+    await new Promise((r) => setTimeout(r, 200));
     assertEquals((await inConv("D1")).map(textOf), [
       "`[system]` The model refused the request (400): Your credit balance is too low.",
       "`[agent thinking...]`",
       "`[system]` The model refused the request (400): Your credit balance is too low.",
+      "`[system]` The model is overloaded (429): tried 3 times. I'll keep trying on my own. " +
+      "(429 Over the spending cap.)",
     ]);
   });
 });

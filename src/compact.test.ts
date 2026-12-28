@@ -243,6 +243,9 @@ Deno.test("buildSummary: a call that never completes is an error, not a silent r
   }, stepping(() => Promise.reject(new Error("overloaded"))));
   assert(out !== null && out.type === "error");
   assertStringIncludes(out.parts[0].data.error as string, "checkpoint failed: overloaded");
+  // the call's own failure, as a think's error carries it: what says it waits (xi.ts `againAt`)
+  assertEquals(out.parts[0].data.failed, { tries: 1 });
+  assertEquals(out.parts[0].data.attempt, undefined);
   assert(out.agent === undefined); // harness-authored (§3)
 });
 

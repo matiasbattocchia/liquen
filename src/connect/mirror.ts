@@ -812,19 +812,20 @@ function failureText({ status, tries }: CallFailure, error: string, w: Words): s
     : w.failed.refused(status, said);
 }
 
-/** The provider's own sentence out of an API error. The SDK writes one as its status and
- *  the response body (`400 {"type":"error","error":{"message":…},"request_id":…}`): the
- *  status is the line's already, and the request id is the log's. Anything else is
- *  already words. */
+/** The provider's own sentence out of an API error, a checkpoint's as a think's: which of
+ *  the two calls failed is the log's. The SDK writes one as its status and the response body
+ *  (`400 {"type":"error","error":{"message":…},"request_id":…}`): the status is the line's
+ *  already, and the request id is the log's. Anything else is already words. */
 function providerWords(error: string): string {
-  const body = /^\d{3} (\{[\s\S]*\})$/.exec(error)?.[1];
-  if (body === undefined) return error;
+  const said = error.replace(/^checkpoint failed: /, "");
+  const body = /^\d{3} (\{[\s\S]*\})$/.exec(said)?.[1];
+  if (body === undefined) return said;
   try {
     const parsed = JSON.parse(body);
     const message = parsed?.error?.message ?? parsed?.message;
-    return typeof message === "string" && message ? message : error;
+    return typeof message === "string" && message ? message : said;
   } catch {
-    return error;
+    return said;
   }
 }
 

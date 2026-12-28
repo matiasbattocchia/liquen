@@ -150,7 +150,8 @@ decide(window) →
   pending uses (ours, no result)                                   → act (answer them ALL)
   an answered ask whose call has not run yet                       → act (the late errand)
   last turn's `payload.stop_reason` was pause_turn / max_tokens (≤3) → think (CONTINUE it)
-  trailing harness `error` (the last event in the window)          → ignore (idle-after-error)
+  trailing harness `error` (the last event in the window)          → ignore (idle-after-error);
+    a call the weather stopped, once its wait is over              → as if it had not failed
   unclosed chain (all uses resolved, no turn output after)         → think (the closing turn)
   unanswered news (non-self msgs beyond the last closing's CONSUMED horizon), down the LADDER:
     news where someone is WRITING (`status.typing`), younger than  → held (the rest of the
@@ -341,7 +342,7 @@ arrives through the agent's scoped subscription, already readable (§6).
 | `control` | **no** — it never *starts* work; it ENDS it. The interrupt is the turn lease's: the publish that lands a `control` row in a session's room marks that room's lease (`locks.cancel`), and the store fires the holder's signal — at once in the process that landed it, within a heartbeat in any other |
 | `summary` | **yes** — a checkpoint is a turn of its own (§5): its insert is the next look, which idles or answers what a dead turn left owed |
 | `permission_request` · `thinking` · `delta` · *(unknown)* | **no** (spectators) |
-| `error` | **no** — and this one is policy, not economy: a logged error is a PERMANENT failure until something new arrives (transient ones were already retried inside nu before one was written). `decide` says the same from the window side, via the trailing-error rule. Waking here would hot-loop a failing think with no backoff |
+| `error` | **no** — and this one is policy, not economy: a logged error stands until something new arrives, or, for a call the weather stopped, until its wait is over and the clock's look makes it again (nu's own retries were spent before one was written). `decide` says the same from the window side, via the trailing-error rule. Waking here would hot-loop a failing think with no backoff |
 
 The derivations are **position-aware**, so a late invocation that arrives after the work was
 already done resolves to nothing — quiescence is a poke that finds nothing owed.
@@ -412,8 +413,13 @@ readable filter / RLS, §6) *is* the wake filter. It decides relevance itself: a
 - **Two error channels, never conflated**: **tool failure** → `tool_result{is_error}`
   → normal routing (barrier → think), the agent's self-correction path (~99% of "errors").
   **mu execution failure** (API/overload/parse) → nu retries (slow outer layer; the SDK
-  client already retries fast); permanent → `error` → ignore + render system (so the
-  model knows) + stream (operator); idle, next message retriggers.
+  client already retries fast); past them → `error` → ignore + render system (so the
+  model knows) + stream (operator); idle, next message retriggers. A call the **weather**
+  stopped (a rate limit, a server's error, no connection: `retryable`) is also made again
+  with nobody writing, a think or a checkpoint alike: the clock's look finds its wait over.
+  The wait is as long as the calls have been failing, fifteen minutes at most, so an outage
+  of hours costs four tries an hour and the line it stopped is answered when it ends. It is
+  read off the window (`againAt`): nothing is kept beside the log.
 
 ### Scheduling = the log + one lock
 
@@ -492,7 +498,8 @@ before acquiring would run a duplicate turn.
   sees them and re-decides. A cleanly released lock over pending uses means
   nothing crashed: just run them. At boot, main simply invokes every agent once — whatever
   the log owes, unprompted. (A failed think leaves a trailing `error`, and `decide` reads that
-  as nothing owed; the next message or alarm retries — idle-after-error is intended.)
+  as nothing owed; the next message or alarm retries, or the clock once a call the weather
+  stopped has waited — idle-after-error is intended.)
 - **Parallel principals**: reads may overlap (shared inboxes — the log's founding case),
   **writes partition by authorship**, so N consumers never contend. Concurrent invocations of
   the *same* agent are fine too — they bounce off the turn lock, which is the only
@@ -2287,9 +2294,9 @@ layer**:
   previous one and a line saying what the span holds and from when, which the tag's
   `before` closes for `search`. So the floor moves within three looks whatever the window,
   and the agent is idle again. A call that never completed (weather, past nu's retries)
-  cost nothing and is no try: the tick retries it. The output cap is half the span a record
-  replaces, `(compactAt − keepRecent) / 2`, under the agent's own `maxTokens`, so a record
-  that lands leaves the window well under `compactAt`.
+  cost nothing and is no try: it is made again as a think is, after its wait (§2). The output
+  cap is half the span a record replaces, `(compactAt − keepRecent) / 2`, under the agent's
+  own `maxTokens`, so a record that lands leaves the window well under `compactAt`.
 - **Unload: the facts go to docs before the gist goes to the record.** A checkpoint keeps
   the gist; what a span taught as fact (who someone is, what they prefer, what was
   promised) belongs in a doc, as `70-memory` says, and the turn that writes it is the

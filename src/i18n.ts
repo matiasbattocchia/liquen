@@ -103,13 +103,11 @@ const TONGUES = {
     // The provider's words close the line as they came
     failed: {
       unreached: (tries: number, said: string) =>
-        `I couldn't reach the model: ${
-          times(tries)
-        }. I'll pick up again with the next message. (${said})`,
+        `I couldn't reach the model: ${times(tries)}. I'll keep trying on my own. (${said})`,
       busy: (status: number, tries: number, said: string) =>
         `The model is overloaded (${status}): ${
           times(tries)
-        }. I'll pick up again with the next message. (${said})`,
+        }. I'll keep trying on my own. (${said})`,
       refused: (status: number, said: string) =>
         `The model refused the request (${status}): ${said}`,
     },
@@ -189,11 +187,11 @@ const TONGUES = {
       unreached: (tries: number, said: string) =>
         `No pude conectarme con el modelo: ${
           veces(tries)
-        }. Retomo con el próximo mensaje. (${said})`,
+        }. Sigo intentando por mi cuenta. (${said})`,
       busy: (status: number, tries: number, said: string) =>
         `El modelo está saturado (${status}): ${
           veces(tries)
-        }. Retomo con el próximo mensaje. (${said})`,
+        }. Sigo intentando por mi cuenta. (${said})`,
       refused: (status: number, said: string) => `El modelo rechazó el pedido (${status}): ${said}`,
     },
   },

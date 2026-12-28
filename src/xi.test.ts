@@ -641,6 +641,63 @@ Deno.test("decide: a trailing harness error ⇒ nothing owed (idle-after-error, 
   assertEquals(decide([peerMsg(), err, peerMsg()], SESSION, WAKE), "think");
 });
 
+/** The clock's looks over a model the weather keeps failing: a look a minute for `minutes`,
+ *  each call it asks for ending in the error nu or `buildSummary` writes. The window at the
+ *  end, and the minute of each call. */
+function outage(events: Event[], wake: Wake, minutes: number) {
+  const calls: number[] = [];
+  const window = [...events];
+  for (let m = 0; m < minutes; m++) {
+    const verdict = decide(window, SESSION, wake, m * 60_000);
+    if (verdict !== "think" && verdict !== "compact") continue;
+    calls.push(m);
+    window.push(ev("error", {
+      ts: new Date(m * 60_000 + 40_000).toISOString(),
+      parts: [{
+        type: "data",
+        kind: "error",
+        data: {
+          error: `${verdict === "compact" ? "checkpoint failed: " : ""}429 over the spending cap`,
+          failed: { status: 429, tries: 3 },
+        },
+      }],
+    } as Partial<Event>));
+  }
+  return { window, calls };
+}
+
+Deno.test("decide: what the weather stopped is made again later and later, a checkpoint as a think", () => {
+  const line = peerMsg();
+  const think = outage([line], WAKE, 8 * 60);
+  const checkpoint = outage([selfMsg(), selfMsg()], OVER, 8 * 60);
+  // the same waits for both: a minute, then twice the last, then a quarter of an hour
+  assertEquals(think.calls.slice(0, 8), [0, 1, 3, 7, 15, 31, 47, 63]);
+  assertEquals(checkpoint.calls, think.calls);
+  assertEquals(think.calls.length, 34); // about four an hour, and not one a look
+  // the model is back: the look that finds the wait over does the work, and nobody wrote
+  const later = 8 * 60 * 60_000 + 15 * 60_000;
+  assertEquals(decide(think.window, SESSION, WAKE, later), "think");
+  assertEquals(decide(checkpoint.window, SESSION, OVER, later), "compact");
+  // a line that lands while it waits is asked at once, and so is a failure of its own
+  // counted from the outage's start: a busy chat does not begin the climb again
+  const now = 8 * 60 * 60_000;
+  assertEquals(decide([...think.window, peerMsg()], SESSION, WAKE, now), "think");
+  const again = [...think.window, peerMsg(), think.window.at(-1)!];
+  assertEquals(decide(again, SESSION, WAKE, Date.parse(again.at(-1)!.ts) + 60_000), "ignore");
+  // the model's answer ends the climb: the next failure waits a minute, as the first did
+  const answered = [...think.window, selfMsg(), peerMsg(), think.window.at(-1)!];
+  assertEquals(decide(answered, SESSION, WAKE, Date.parse(answered.at(-1)!.ts)), "think");
+});
+
+Deno.test("decide: a checkpoint the weather stopped after a cut owes the checkpoint, never the work", () => {
+  const cut = ev("control", { parts: [{ type: "text", kind: "text", text: "/cancel" }] } as Partial<
+    Event
+  >);
+  const { window, calls } = outage([peerMsg(), selfMsg(), peerMsg(), cut], OVER, 5);
+  assertEquals(calls, [0, 1, 3]);
+  assertEquals(window.slice(4).every((e) => /checkpoint/.test(JSON.stringify(e.parts))), true);
+});
+
 Deno.test("decide: the errand is the store's word — a ruling the window never saw still wakes act", () => {
   // the window holds nothing owed; the store hands in a ruling on a use older than it
   const u = use("u0");
