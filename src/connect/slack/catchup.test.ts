@@ -36,7 +36,8 @@ function fakeLog(rows: Event[]) {
     Promise.resolve(
       rows.filter((r) =>
         (!q?.connection || r.envelope.connection_address === q.connection) &&
-        (!q?.conversation || r.envelope.conversation.address === q.conversation)
+        (!q?.conversation || r.envelope.conversation.address === q.conversation) &&
+        (!q?.filter || q.filter(r))
       ),
     );
   const publish = ((one: Draft | Draft[]) => {
@@ -105,6 +106,12 @@ Deno.test("slack catch-up: the gap is read back per room from the log's newest r
     row("T1:UB", "C1", "2026-09-28T12:30:00.000Z"),
     row("T1:UB", "C1", "2026-09-28T12:00:00.000Z"),
     row("T1:UB", "C5", "2026-09-28T13:00:00.000Z"),
+    // our own posts, sent as the org started: they say nothing of what was heard
+    { ...row("T1:UB", "C1", "2026-09-28T14:00:00.000Z"), extra: { via: { event: "e" } } } as Event,
+    {
+      ...row("T1:UB", "C2", "2026-09-28T14:00:00.000Z"),
+      agent: { id: "ana", session_id: "mind" },
+    } as Event,
   ]);
   const { store, upserts, deletes } = fakeStore([
     { service: "slack", connection: "T1", conversation: "C9", agentId: "ana", sessionId: "s" },

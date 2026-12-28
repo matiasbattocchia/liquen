@@ -9595,6 +9595,18 @@ Open:
 - The transcriber listens from the moment it is up, so a voice note taken in before that gets
   no words.
 
+### A look back starts at what was heard, not at what was said (2026-12-28) — FIXED
+
+Slack and Teams keep no queue, so at a start their history is read from the newest line the
+log holds of each room. A post of the org's own was such a line. An org that posted in a room
+before the look back read it (a line crossing from another surface, a reminder come due) moved
+the mark past what people had written there while it was down, and those lines were never read.
+
+The mark is now the newest line the wire brought (`brought`, history.ts), the rule a sign-in's
+history already had: not a send, not a copy of the mirror's, not imported history. The three
+share it. A room where only the org has spoken lately is read from further back, and what the
+log holds of it merges.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

@@ -2183,6 +2183,22 @@ Deno.test("teams catch-up: the gap since the grant's newest Teams row — chats 
         },
         parts: [{ type: "text", kind: "text", text: "old" }],
       } as Event,
+      // our own posts, sent as the org started: no edge of the gap either
+      ...[{ extra: { via: { event: "e" } } }, { agent: { id: "ana", session_id: "mind" } }].map(
+        (own, i) => ({
+          id: `o${i}`,
+          ts: "2026-09-28T12:40:00.000Z",
+          type: "message",
+          envelope: {
+            service: "microsoft",
+            connection_address: upn,
+            conversation: { address: CHAT, kind: "direct" },
+            external_id: `teams:${CHAT}:o${i}`,
+          },
+          parts: [{ type: "text", kind: "text", text: "ours" }],
+          ...own,
+        } as Event),
+      ),
       {
         id: "r1",
         ts: "2026-09-28T11:00:00.000Z",

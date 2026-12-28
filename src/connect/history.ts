@@ -3,17 +3,25 @@
  *
  * A sign-in imports what the log is missing of the account and no more: from where the
  * listening stopped, never further back than the connection's `historyDays`. Where it
- * stopped is the log's own record, the newest line the wire brought before the sign-in.
- * Rows that land whether or not the wire is up say nothing of it: imported history, a copy
- * the mirror wrote, an agent's send, a door's note. Neither does the account's own mind
- * surfaces: an account kept to its chat with itself goes on hearing that chat while the
- * rest of it goes unheard, so the chat tells nothing of where the rest stopped.
+ * stopped is the log's own record, the newest line the wire brought (`brought`) before the
+ * sign-in, a door's note aside. The account's own mind surfaces say nothing of it either: an
+ * account kept to its chat with itself goes on hearing that chat while the rest of it goes
+ * unheard, so the chat tells nothing of where the rest stopped.
  */
 
 import { type Connections, GRANT_NOTES } from "../store/connections.ts";
 import type { Reader } from "../store/log.ts";
+import type { Event } from "../types.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
+
+/** Whether the wire brought a row, which is what says it was listened to: one that lands
+ *  with the wire down as well does not. That is imported history, a copy the mirror wrote
+ *  and an agent's send. Slack's and Teams' look back read the gap's edge by it too: a start
+ *  may post in a room before it has read what the room said. */
+export function brought(e: Event): boolean {
+  return e.extra?.backfill !== true && e.extra?.via === undefined && !e.agent?.session_id;
+}
 
 /** When the wire last brought a line of the account, before `before`; undefined when the
  *  log holds none. */
@@ -33,11 +41,9 @@ export async function heardUntil(
     connection,
     before,
     types: ["message"],
-    copies: false,
     filter: (e) => {
       const where = e.envelope.conversation.address;
-      return where !== GRANT_NOTES && !surfaces.has(where) && e.extra?.backfill !== true &&
-        !e.agent?.session_id;
+      return where !== GRANT_NOTES && !surfaces.has(where) && brought(e);
     },
     limit: 1,
   });

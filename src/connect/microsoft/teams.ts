@@ -46,7 +46,7 @@
  * Graph holds a notice it could not deliver for a few hours and a subscription for three
  * days, and past either the gap is only in the messages themselves. So the ingest READS
  * THE GAP BACK at boot (`createTeamsCatchUp`), with or without a public door: for every
- * grant, from the newest Teams row the log holds for it — the chats whose last message is
+ * grant, from the newest Teams row the wire brought it — the chats whose last message is
  * newer, by `lastModifiedDateTime`; the channels of every team, roots and replies, walked
  * newest chain first until one is older — through the same mapping, as one live batch per
  * grant. A message the log already holds is told again only for what changed on it: its
@@ -96,6 +96,7 @@ import type {
 } from "../../types.ts";
 import { roomPart } from "../../room.ts";
 import { findRoot, orgFlag } from "../../config.ts";
+import { brought } from "../history.ts";
 import { timedFetch } from "../http.ts";
 import { entry } from "../../entry.ts";
 
@@ -1267,7 +1268,8 @@ export function createTeamsCatchUp(
     }
   }
 
-  /** The newest stamp among the grant's last Teams rows — of one place, or of any. */
+  /** The newest stamp among the last Teams rows the wire brought the grant — of one place,
+   *  or of any. */
   const newest = async (upn: string, address?: string): Promise<string | undefined> => {
     const rows = await deps.read({
       service: SERVICE,
@@ -1275,7 +1277,7 @@ export function createTeamsCatchUp(
       ...(address ? { conversation: address } : {}),
       types: ["message"],
       limit: NEWEST_REACH,
-      filter: (e) => isTeamsAddress(e.envelope.conversation.address),
+      filter: (e) => isTeamsAddress(e.envelope.conversation.address) && brought(e),
     });
     let best: string | undefined;
     for (const r of rows) if (best === undefined || r.ts > best) best = r.ts;

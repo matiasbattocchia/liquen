@@ -5,10 +5,11 @@
  * take is gone, and an HTTP delivery is retried a few times over a few minutes and then
  * dropped. So a laptop closed for a night, a socket that fell and came back, a restart —
  * each leaves a gap the events never fill. The gap is read back from the history APIs
- * instead, and the log is the cursor: the newest row the log holds for the workspace is
+ * instead, and the log is the cursor: the newest row the log heard from the workspace is
  * where the listening stopped, the newest in a room is where THAT room stopped, and
- * `conversations.history` + `conversations.replies` from there is what was missed. A
- * workspace with no row at all has no gap — nothing was ever heard — and is left alone.
+ * `conversations.history` + `conversations.replies` from there is what was missed. A post
+ * of our own marks nothing: a start may post before the gap is read back. A workspace with
+ * no row at all has no gap — nothing was ever heard — and is left alone.
  *
  * The rows are LIVE, the same as the WhatsApp bridge's offline queue: one batch per
  * workspace, stamped with each message's own time, so the attention rules and the boot
@@ -29,6 +30,7 @@
 import type { Appender, Reader } from "../../store/log.ts";
 import type { Connections } from "../../store/connections.ts";
 import type { Draft, MessageEvent } from "../../types.ts";
+import { brought } from "../history.ts";
 import { timedFetch } from "../http.ts";
 import {
   anchorOf,
@@ -150,7 +152,8 @@ export function createSlackCatchUp(
     return out;
   };
 
-  /** The newest stamp among the last rows a query matches, or undefined for none. */
+  /** The newest stamp among the last rows the wire brought that a query matches, or
+   *  undefined for none. */
   const newest = async (where: { connection?: string; conversation?: string }): Promise<
     string | undefined
   > => {
@@ -158,6 +161,7 @@ export function createSlackCatchUp(
       service: "slack",
       ...where,
       types: ["message"],
+      filter: brought,
       limit: NEWEST_REACH,
     });
     let best: string | undefined;
