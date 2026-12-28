@@ -1146,6 +1146,10 @@ export interface RoomsPort {
       kind: "direct" | "group" | "channel";
     },
   ) => Promise<{ address: string; kind?: "direct" | "group" | "channel"; name?: string }>;
+  /** The address of the direct room with one person, by any address of theirs the wire
+   *  takes: asked, and never opened, since it is what a send is judged by. Undefined where
+   *  there is none. A wire with no such leg files a person's room under the address given. */
+  direct?: (req: RoomsActor & { member: string }) => Promise<string | undefined>;
   /** Who is in a room, with the names the wire gives them. */
   members?: (
     req: RoomsActor & {
@@ -2388,8 +2392,9 @@ async function answerer(
     // reaches the principal there, so this call has no destination to approve — asking
     // would put a card in front of them whose only outcomes are a message they were already
     // getting and a refusal. Cheap to raise, and the model reads the hint and says the thing
-    // instead.
-    const nowhere = await selfSend(use, self, ports) ??
+    // instead. Where the call lands is asked once, and everything here judges that
+    const target = await targetOf(use, self, ports);
+    const nowhere = await selfSend(use, target, self, ports) ??
       await unheld(input, self, ports) ??
       await undeliverable(name, input, self, ports) ??
       await unsaveable(name, input, self, ports);
@@ -2401,7 +2406,7 @@ async function answerer(
     // reading, so the send made again goes. A script's send is its author's words, written
     // before any window, and goes as it is
     const unread = scripted(use) === undefined
-      ? await unreadOf(use, events, self, config, ports)
+      ? await unreadOf(use, target, events, config, ports)
       : undefined;
     if (unread) {
       out.push(await resultOf(use, unread, { is_error: true }));
@@ -2411,7 +2416,6 @@ async function answerer(
     if (verdict) await standing(use, verdict);
     // the ruling (§9): where a send lands is part of the call, so the table can scope by
     // it. A verdict already given supersedes the table — the principal outranks policy.
-    const target = verdict ? undefined : await targetOf(use, self, ports);
     const ruling = verdict ? undefined : gate(name, input, target);
     if (ruling === "deny") {
       out.push(
@@ -3540,13 +3544,12 @@ async function unreachable(
  */
 async function unreadOf(
   use: ToolUseEvent,
+  target: Target | undefined,
   window: Event[],
-  self: { id: string; session_id: string },
   config: AgentConfig,
   ports: XiPorts,
 ): Promise<string | undefined> {
   if (use.parts[0].data.name !== "send") return undefined;
-  const target = await targetOf(use, self, ports);
   const address = target?.conversation;
   if (address === undefined) return undefined;
   const rows = await (ports.history ?? ports.log).read({
@@ -3607,9 +3610,10 @@ async function roomDocs(
 }
 
 /** Where a call LANDS (§9): a send's destination — the same anchoring read, name
- *  resolution and peer-name canonicalization `execute` does, so a scoped rule matches the
- *  conversation the log will record — and a contact write's account. Tools that dispatch
- *  nowhere have no target. */
+ *  resolution and peer-name canonicalization `execute` does, and for an address the log has
+ *  no line under, the room its wire files that person's lines in (`RoomsPort.direct`), so
+ *  whichever name of theirs was typed, a scoped rule matches the conversation the log will
+ *  record — and a contact write's account. Tools that dispatch nowhere have no target. */
 async function targetOf(
   use: ToolUseEvent,
   self: { id: string; session_id: string },
@@ -3676,7 +3680,15 @@ async function targetOf(
     : aim.local
     ? { service: "local", connection: LOCAL_CONNECTION }
     : {};
-  return { ...where, conversation: to };
+  // a wire that cannot be asked now is no verdict: the address stands as it was typed
+  const room = ride && !prior && !aim.local
+    ? await ports.rooms?.[ride.service]?.direct?.({
+      connection: ride.address,
+      agent: self.id,
+      member: to,
+    }).catch(() => undefined)
+    : undefined;
+  return { ...where, conversation: room ?? to };
 }
 
 /**
@@ -3695,6 +3707,7 @@ async function targetOf(
  */
 async function selfSend(
   use: ToolUseEvent,
+  target: Target | undefined,
   self: { id: string; session_id: string },
   ports: XiPorts,
 ): Promise<string | undefined> {
@@ -3710,7 +3723,7 @@ async function selfSend(
     ...(self.session_id === MIND ? [self.id, ...await ports.log.principalsOf(self.id)] : []),
   ];
   if (!home.includes(to)) {
-    const lands: Target = await targetOf(use, self, ports) ?? { conversation: spelled(to) };
+    const lands: Target = target ?? { conversation: spelled(to) };
     const { service, connection, conversation = "" } = lands;
     const mirrors = (await ports.log.aliases()).filter((r) => r.agentId === self.id);
     const mirrored = service && connection
@@ -4444,8 +4457,11 @@ async function sendPreviewOf(
     ? input as Record<string, unknown>
     : {};
   const to = a.to === undefined ? "" : String(a.to);
-  const who = resolve(to);
-  const address = who?.address ?? target?.conversation ?? to;
+  const lands = target?.conversation ?? to;
+  // the room it lands in goes by its name there, whichever name of the person's was typed
+  const who = resolve(to) ??
+    (await nameResolver(ports.log.read, [{ name: "send", input: { to: lands } }]))(lands);
+  const address = who?.address ?? lands;
   const recent = await ports.log.read({ conversation: address, types: ["message"], limit: 50 });
   const profile = recent.length === 0 ? await profileOf(address, target, self, ports) : undefined;
   // the line named, else what the chat shows last, whoever wrote it: a send that never

@@ -2699,6 +2699,13 @@ that name the room, whole, and the send after it goes the first time. A page of 
 shows the room without its last word, so it reads nothing. A script's send is exempt: it
 carries its author's words. A room with no line at all has nothing to read.
 
+**A send is judged by the room it lands in** (`targetOf`, xi.ts). A person goes by several
+addresses on some wires, and the log files their lines under one. So for an address it has no
+line under, the wire is asked which room that is (`RoomsPort.direct`), and everything before
+the send judges that one, on every service alike: whether it is the agent's own mind (§4),
+whether it was read, what the standing rules say, and what the card shows the principal. A
+wire that cannot be asked now leaves the address as it was typed.
+
 **One discovery rule, every scope** (2026-08-04): walk the scope directory recursively; a
 file is a doc **iff it is `.md` and opens with a `--- … ---` header** — *a doc declares
 itself*. `kind` rides in the header (default `memory`); folder structure is pure

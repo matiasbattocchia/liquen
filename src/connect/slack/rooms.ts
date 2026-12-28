@@ -45,7 +45,7 @@ interface Answer {
   needed?: string;
 }
 
-/** The seven legs over one token resolver. */
+/** The legs over one token resolver. */
 export function slackRooms(deps: SlackRoomsDeps): RoomsPort {
   const fetchApi = deps.fetch ?? timedFetch;
   const { tokenFor } = deps;
@@ -102,6 +102,14 @@ export function slackRooms(deps: SlackRoomsDeps): RoomsPort {
         kind,
         ...(made.channel.name !== undefined ? { name: made.channel.name } : {}),
       };
+    },
+    direct: async ({ connection, agent, member }) => {
+      const out = await api<Answer & { channel?: Partial<Channel> }>(
+        "conversations.open",
+        await tokenFor(connection, agent),
+        { users: member, prevent_creation: "true" },
+      );
+      return out.channel?.id;
     },
     members: async ({ connection, agent, conversation }) => {
       const token = await tokenFor(connection, agent);

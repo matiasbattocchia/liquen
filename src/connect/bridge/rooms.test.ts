@@ -34,6 +34,23 @@ Deno.test("rooms: open — one person unnamed is their own chat, at the address 
   assertEquals(nobody.code, 404);
 });
 
+Deno.test("rooms: direct — the chat of whoever an address is, asked and never opened; none where nobody answers", async () => {
+  const vivi = { address: "800", on_platform: true, name: "Vivi" };
+  for (const kind of BRIDGES) {
+    const { calls, reach } = fakeBridge({
+      [`GET ${AT}/people/@vivi_costa`]: vivi,
+      [`GET ${AT}/people/5492605550107`]: refusal(404, "unknown_peer"),
+      [`GET ${AT}/people/+5492605550107`]: vivi,
+      [`GET ${AT}/people/@nadie`]: refusal(404, "unknown_peer"),
+    });
+    const { direct } = bridgeRooms(kind, reach);
+    assertEquals(await direct!({ ...actor, member: "@vivi_costa" }), "800");
+    assertEquals(await direct!({ ...actor, member: "5492605550107" }), "800");
+    assertEquals(await direct!({ ...actor, member: "@nadie" }), undefined);
+    assertEquals(new Set(calls.map((c) => c.method)), new Set(["GET"]));
+  }
+});
+
 Deno.test("rooms: open — a bare list of two, and a `#channel`, are refused with the way in", async () => {
   const { calls, reach } = fakeBridge();
   for (const kind of BRIDGES) {

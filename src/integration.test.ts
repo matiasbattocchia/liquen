@@ -16,6 +16,7 @@ import {
   type ExecFacts,
   type ExecRecord,
   gateOf,
+  type RoomsPort,
   type Target,
   xi,
   type XiPorts,
@@ -2238,7 +2239,7 @@ Deno.test("contact: a `who` that names several people is refused before it is ev
 
 /** A row on a wire, as an ingest would store it. */
 const wireRow = (
-  service: "slack" | "whatsapp",
+  service: "slack" | "whatsapp" | "telegram",
   connection: string,
   conversation: { address: string; kind?: "direct" | "group" | "channel"; name?: string },
   sender: { address: string; name?: string },
@@ -2807,6 +2808,130 @@ Deno.test("send at a number: refused where the chat mirrors the mind, however it
       {},
       [{ agentId: "a1", mind: "mind@a1", phone: typed }],
       connections,
+    );
+  }
+});
+
+/** A wire's rooms, as its port tells of them: who the account knows by which addresses, and
+ *  the room their lines are filed in. An address it knows nobody by has none. */
+const filedIn = (rooms: Record<string, string>): Pick<RoomsPort, "direct"> => ({
+  direct: ({ member }) => Promise.resolve(rooms[member]),
+});
+
+Deno.test("send at a person: refused where the room the wire files their lines in mirrors the mind, whichever address of theirs was typed, on every wire alike", async () => {
+  const telegram = {
+    service: "telegram",
+    address: "700",
+    agentId: "a1",
+    extra: { mirrors: { self: "700" } },
+  };
+  const cases: [ConnectionRow[], Record<string, string>, Record<string, Json>[]][] = [
+    [
+      [{ service: "whatsapp", address: "5491155550113", agentId: "a1" }],
+      { "541155550113": "5491155550113" }, // the same phone, without the 9 its account goes by
+      [{ to: "5491155550113" }, { to: "+54 9 11 5555-0113" }, { to: "+54 11 5555-0113" }],
+    ],
+    [[telegram], { "@ana_owner": "700", "5491155550113": "700" }, [
+      { to: "700", connection: "700" },
+      { to: "@ana_owner" },
+      { to: "+54 9 11 5555-0113", connection: "700" },
+    ]],
+    [
+      [{ service: "slack", address: "T1" }, {
+        service: "slack",
+        address: "T1:U1",
+        agentId: "a1",
+        extra: { mirrors: { self: "D1" } },
+      }],
+      { U1: "D1" },
+      [{ to: "D1", connection: "T1:U1" }, { to: "U1", connection: "T1:U1" }],
+    ],
+  ];
+  for (const [connections, known, sends] of cases) {
+    const service = connections[0].service;
+    await scenario(
+      [
+        ok(
+          sends.map((input) => ({
+            kind: "tool_use",
+            name: "send",
+            input: { ...input, text: "hola" },
+          })),
+          "tool_use",
+        ),
+        ok([{ kind: "assistant", text: "hola" }], "end_turn"),
+      ],
+      async ({ publish, read }) => {
+        await publish(principalMsg("escribime"));
+        await waitFor(async () => (await read("tool_result")).length === sends.length);
+        for (const { parts } of await read("tool_result") as ToolResultEvent[]) {
+          assertStringIncludes(String(parts[0].data.output), "that address is your principal");
+        }
+        assertEquals(await read("permission_request"), []);
+      },
+      { gate: () => "ask" },
+      [],
+      { rooms: { [service]: filedIn(known) } },
+      [{ agentId: "a1", mind: "mind@a1", phone: "+5491155550113" }],
+      connections,
+    );
+  }
+});
+
+Deno.test("send at a person: read, judged and shown to the principal as the room it lands in; a wire that cannot be asked now leaves the address as typed", async () => {
+  const account = { service: "telegram", address: "700", agentId: "a1" };
+  const old = {
+    ...wireRow(
+      "telegram",
+      "700",
+      { address: "800", kind: "direct", name: "Vivi Costa" },
+      { address: "800", name: "Vivi Costa" },
+      "telegram:1",
+    ),
+    ts: new Date(Date.now() - 40 * 3_600_000).toISOString(),
+  };
+  const send = () =>
+    ok(
+      [{ kind: "tool_use", name: "send", input: { to: "@elbosque88", text: "dale" } }],
+      "tool_use",
+    );
+  const away = { direct: () => Promise.reject(new Error("the bridge is away")) };
+  const cases: [Pick<RoomsPort, "direct">, string][] = [
+    [filedIn({ "@elbosque88": "800" }), "800"],
+    [filedIn({}), "@elbosque88"],
+    [away, "@elbosque88"],
+  ];
+  for (const [port, room] of cases) {
+    const gated: (Target | undefined)[] = [];
+    await scenario(
+      [send(), ...(room === "800" ? [send()] : []), ok([{ kind: "assistant", text: "listo" }])],
+      async ({ publish, read }) => {
+        await publish(principalMsg("decile a Vivi que sí"));
+        await waitFor(async () => (await read("permission_request")).length === 1);
+        const [first] = await read("tool_result") as ToolResultEvent[];
+        // the room had lines past the window: they are read before anything is asked
+        const unread = "not sent: read @elbosque88 first";
+        assertEquals(String(first.parts[0].data.output).includes(unread), room === "800");
+        assertEquals(gated, [{ service: "telegram", connection: "700", conversation: room }]);
+        const [card] = await read("permission_request") as PermissionRequestEvent[];
+        assertEquals(
+          card.parts[0].data.send?.conversation,
+          room === "800"
+            ? { name: "Vivi Costa", address: "800", kind: "direct" }
+            : { address: "@elbosque88" },
+        );
+      },
+      {
+        since: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+        gate: (name, _input, target) => {
+          if (name === "send") gated.push(target);
+          return "ask";
+        },
+      },
+      [old],
+      { rooms: { telegram: port } },
+      [{ agentId: "a1", mind: "mind@a1" }],
+      [account],
     );
   }
 });

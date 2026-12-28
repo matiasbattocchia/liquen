@@ -435,6 +435,13 @@ the wire has such a room is the service's own rule to refuse; a list named by `s
 opens a group (`ops`) or a channel (`#ops`), and the port answers the address, kind and
 name the wire gave it, which is what the send lands under.
 
+One more leg opens nothing: `direct` answers the address of the room with one person, by any
+address of theirs the wire takes. A person goes by several on some wires, a phone and a public
+handle on Telegram, a user id on Slack, while the log holds one conversation. So a `send` to an
+address the log has no line under is judged by the room this leg answers (DESIGN §9): whether
+it is the agent's own mind, whether it was read, what the rules say of it, and what its card
+shows. A wire that files a person's lines under the address given keeps no such leg.
+
 ### Outbound media: the pull leg, signed and relative
 
 Most services take a file by **push** — Slack's `files.uploadV2`, Gmail's MIME body: liquen
@@ -688,7 +695,8 @@ nobody, `write` and `rooms.open` take the address as written, and `profile` fail
 nothing of whether anybody is there.
 
 **The rooms** (`XiPorts.rooms`) go through the bridge's `/chats` routes. One person unnamed
-is their own chat, resolved to the address their lines arrive under; a list named by
+is their own chat, resolved to the address their lines arrive under (`direct` answers it
+alone); a list named by
 `subject` is a group made with those people; a bare list of two or more is refused with the
 way to name it, and so is `#name`, since a bridge makes groups alone. `members`, `add`,
 `remove`, `rename` and `leave` are the platform's own, its refusals passed through, and a
@@ -771,8 +779,10 @@ commercially distributed non-Marketplace app created after 2025-05-29 reads
 **The rooms are the workspace's** (`src/connect/slack/rooms.ts`, the rooms port of §1):
 `open` is `conversations.open` for a direct room and `conversations.create` plus
 `conversations.invite` for a named one, private when the send named a group and public
-when it named a channel; `members` pages `conversations.members`, and `join`, `leave`,
-`add`, `remove` and `rename` are the method of the same name, a kick one person a call.
+when it named a channel; `direct` is `conversations.open` asked with `prevent_creation`,
+which answers the DM a user id has and opens none; `members` pages `conversations.members`,
+and `join`, `leave`, `add`, `remove` and `rename` are the method of the same name, a kick one
+person a call.
 What the room shows of a change is Slack's own message about it, a subtype of its own —
 `channel_join` (with its `inviter` when someone added them), `channel_leave`,
 `channel_name` (with `old_name`), the topic, the purpose, archive and unarchive, the

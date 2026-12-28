@@ -19,7 +19,7 @@
 import type { RoomsPort } from "../../xi.ts";
 import { DispatchError } from "../errors.ts";
 import { answerOf, pagesOf, sessionPath } from "./call.ts";
-import { reached } from "./contact.ts";
+import { personAt, reached } from "./contact.ts";
 import type { BridgeKind } from "./kind.ts";
 import type { Reach } from "./session.ts";
 
@@ -74,6 +74,7 @@ export function bridgeRooms(
       });
       return { address: made.address, kind, ...(made.name ? { name: made.name } : {}) };
     },
+    direct: async ({ connection, member }) => (await personAt(reach, connection, member))?.address,
     members: async ({ connection, conversation }) => {
       const seats: Seat[] = [];
       const pages = pagesOf((cursor) =>
