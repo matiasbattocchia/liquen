@@ -686,7 +686,8 @@ private group, the ingest reads what they wrote about themselves and stamps it o
 line they write in each conversation (`sender_about`, the line's `about`). The read is
 rationed on the account's own session: one at a time, three seconds apart, a week
 remembered, a rate limit obeyed. A direct chat's first line waits up to four seconds for it;
-a group's does not wait. `connections.<service>.bios: false` reads none.
+no other line waits, nor any in a group, and the text rides the first one that comes once it
+is known. `connections.<service>.bios: false` reads none.
 
 **The address book** (`XiPorts.contact`) is the account's: `lookup` finds its entries by
 name or number, `write` saves a person or takes them out, `profile` asks who an address

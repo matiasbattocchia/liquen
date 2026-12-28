@@ -1,5 +1,11 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
-import { type BridgeIngestDeps, createBridgeIngest, externalIdOf, kindOf } from "./ingest.ts";
+import {
+  ABOUT_WAIT_MS,
+  type BridgeIngestDeps,
+  createBridgeIngest,
+  externalIdOf,
+  kindOf,
+} from "./ingest.ts";
 import type {
   BridgeBatch,
   BridgeEdit,
@@ -2240,5 +2246,25 @@ Deno.test("a stranger's about rides their first line in a conversation, and nobo
       e.extra?.sender_about,
     ]),
     [["telegram:1", "Kinesióloga"], ["telegram:3", "Kinesióloga"]],
+  );
+});
+
+Deno.test("only the first line waits for a stranger's about: the next ones go as they come, and carry it once it is known", async () => {
+  const waits: number[] = [];
+  let known: string | undefined;
+  const { handler, published } = harness({
+    about: (_person, waitMs) => {
+      waits.push(waitMs);
+      return Promise.resolve(known);
+    },
+  }, "telegram");
+  for (const external_id of ["1", "2", "3", "4"]) {
+    if (external_id === "3") known = "Kinesióloga";
+    await handler(post(onTelegram({ messages: [fromNora({ external_id })] })));
+  }
+  assertEquals(waits, [ABOUT_WAIT_MS, 0, 0]);
+  assertEquals(
+    (published as MessageEvent[]).map((e) => e.extra?.sender_about),
+    [undefined, undefined, "Kinesióloga", undefined],
   );
 });

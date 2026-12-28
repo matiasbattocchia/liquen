@@ -190,6 +190,7 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
   const known: Known = { rooms: new Map(), people: new Map(), phones: new Map() };
   const accountNames = new Map<string, string>(); // connection address → name written to its row
   const told = new Set<string>(); // sender + conversation: the about text is on a line there
+  const waited = new Set<string>(); // sender + conversation: a line there has waited for it
 
   /** Whether an account was removed: no live row, and a session the bridge no longer holds. */
   const removed = async (session: string, account: string): Promise<boolean> => {
@@ -268,7 +269,10 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
     if (!/^\d+$/.test(s) || (kind !== "direct" && kind !== "group")) return;
     const key = `${s} ${address}`;
     if (told.has(key)) return;
-    const about = await deps.about(s, kind === "direct" ? ABOUT_WAIT_MS : 0, connection);
+    // the first line waits, and no other: a person nobody can read holds up nothing else
+    const waits = kind === "direct" && !waited.has(key);
+    waited.add(key);
+    const about = await deps.about(s, waits ? ABOUT_WAIT_MS : 0, connection);
     if (about === undefined) return;
     told.add(key);
     if (about) d.extra = { ...d.extra, [SENDER_ABOUT]: about };
