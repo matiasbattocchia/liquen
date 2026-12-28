@@ -46,7 +46,7 @@
  * Graph holds a notice it could not deliver for a few hours and a subscription for three
  * days, and past either the gap is only in the messages themselves. So the ingest READS
  * THE GAP BACK at boot (`createTeamsCatchUp`), with or without a public door: for every
- * grant, from the newest Teams row the wire brought it — the chats whose last message is
+ * grant, from where the listening stopped (`gapStart`) — the chats whose last message is
  * newer, by `lastModifiedDateTime`; the channels of every team, roots and replies, walked
  * newest chain first until one is older — through the same mapping, as one live batch per
  * grant. A message the log already holds is told again only for what changed on it: its
@@ -74,7 +74,14 @@ import { createMarks, marked } from "../marks.ts";
 import { claimMentions, type NameEntry } from "../../mentions.ts";
 import { bytesOf, isExternal, tailOf } from "../../store/media.ts";
 import type { Storage } from "../../store/storage.ts";
-import type { Appender, DeliveryPatch, Log, Reader, Subscriber } from "../../store/log.ts";
+import type {
+  Appender,
+  DeliveryPatch,
+  Log,
+  Reader,
+  ReadQuery,
+  Subscriber,
+} from "../../store/log.ts";
 import type { CredentialRow, Credentials } from "../../store/credentials.ts";
 import { type ConnectionRow, type Connections, mirrorsOf } from "../../store/connections.ts";
 import type { Registry } from "../../store/agents.ts";
@@ -96,7 +103,7 @@ import type {
 } from "../../types.ts";
 import { roomPart } from "../../room.ts";
 import { findRoot, orgFlag } from "../../config.ts";
-import { brought } from "../history.ts";
+import { gapStart, lastBrought } from "../history.ts";
 import { timedFetch } from "../http.ts";
 import { entry } from "../../entry.ts";
 
@@ -1222,9 +1229,6 @@ interface ChatListed {
   lastMessagePreview?: { createdDateTime?: string } | null;
 }
 
-/** How many rows back the newest stamp is looked for: rows land in append order and are
- *  stamped in wire order, and the two disagree only inside a burst. */
-const NEWEST_REACH = 50;
 /** How many pages of one place are walked back at most. */
 const PAGES_CAP = 40;
 /** One wait on a 429, as Graph asks; a second refusal is the grant's failure. */
@@ -1268,25 +1272,15 @@ export function createTeamsCatchUp(
     }
   }
 
-  /** The newest stamp among the last Teams rows the wire brought the grant — of one place,
-   *  or of any. */
-  const newest = async (upn: string, address?: string): Promise<string | undefined> => {
-    const rows = await deps.read({
-      service: SERVICE,
-      connection: upn,
-      ...(address ? { conversation: address } : {}),
-      types: ["message"],
-      limit: NEWEST_REACH,
-      filter: (e) => isTeamsAddress(e.envelope.conversation.address) && brought(e),
-    });
-    let best: string | undefined;
-    for (const r of rows) if (best === undefined || r.ts > best) best = r.ts;
-    return best;
-  };
-
   const sweepGrant = async (grant: CredentialRow, grants: CredentialRow[]): Promise<number> => {
     const upn = grant.key.slice(GRANT_PREFIX.length);
-    const since = await newest(upn);
+    // the grant's Teams rows: its mail is under the same address
+    const rows: ReadQuery = {
+      service: SERVICE,
+      connection: upn,
+      filter: (e) => isTeamsAddress(e.envelope.conversation.address),
+    };
+    const since = await gapStart(deps.read, [rows]);
     if (since === undefined) return 0; // nothing was ever heard on this grant: no gap
     const token = await tokenOf(deps.broker, grant.key, grant.agentId);
     const graph = graphFor(fetchApi, token);
@@ -1331,7 +1325,7 @@ export function createTeamsCatchUp(
         const last = chat.lastMessagePreview?.createdDateTime;
         if (!chat.id || !last) continue;
         if (at(last) <= at(since)) break;
-        const from = (await newest(upn, chat.id)) ?? since;
+        const from = await lastBrought(deps.read, { ...rows, conversation: chat.id }) ?? since;
         if (at(last) <= at(from)) continue;
         const place: Place = { kind: "chat", chat: chat.id };
         const messages = `${GRAPH}/chats/${enc(chat.id)}/messages?$top=50&$orderby=${
@@ -1354,7 +1348,8 @@ export function createTeamsCatchUp(
         for (const c of channels) {
           if (!c.id) continue;
           const place: Place = { kind: "channel", team: team.id, channel: c.id };
-          const from = (await newest(upn, addressOf(place))) ?? since;
+          const from = await lastBrought(deps.read, { ...rows, conversation: addressOf(place) }) ??
+            since;
           const roots = `${GRAPH}/teams/${enc(team.id)}/channels/${
             enc(c.id)
           }/messages?$top=50&$expand=replies`;

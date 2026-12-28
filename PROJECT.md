@@ -9613,6 +9613,11 @@ history already had: not a send, not a copy of the mirror's, not imported histor
 share it. A room where only the org has spoken lately is read from further back, and what the
 log holds of it merges.
 
+An account that brought no line yet, one where only the org has written, has no such mark, and
+the first line a person wrote there while the org was down was never read. The gap begins then
+at the org's own first line (`gapStart`): the first and not the last, since the last may be a
+post this very start made, after what the person wrote.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

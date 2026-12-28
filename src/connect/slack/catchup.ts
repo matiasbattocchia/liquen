@@ -8,8 +8,9 @@
  * instead, and the log is the cursor: the newest row the log heard from the workspace is
  * where the listening stopped, the newest in a room is where THAT room stopped, and
  * `conversations.history` + `conversations.replies` from there is what was missed. A post
- * of our own marks nothing: a start may post before the gap is read back. A workspace with
- * no row at all has no gap — nothing was ever heard — and is left alone.
+ * of our own marks nothing, since a start may post before the gap is read back, unless nobody
+ * was heard yet: the gap begins then at the first of them (`gapStart`). A workspace with no
+ * row at all has no gap — nothing was ever heard — and is left alone.
  *
  * The rows are LIVE, the same as the WhatsApp bridge's offline queue: one batch per
  * workspace, stamped with each message's own time, so the attention rules and the boot
@@ -30,7 +31,7 @@
 import type { Appender, Reader } from "../../store/log.ts";
 import type { Connections } from "../../store/connections.ts";
 import type { Draft, MessageEvent } from "../../types.ts";
-import { brought } from "../history.ts";
+import { gapStart, lastBrought } from "../history.ts";
 import { timedFetch } from "../http.ts";
 import {
   anchorOf,
@@ -88,9 +89,6 @@ interface Historic {
   [k: string]: unknown;
 }
 
-/** How many rows back the newest stamp is looked for: rows land in append order and are
- *  stamped in wire order, and the two disagree only inside a burst. */
-const NEWEST_REACH = 50;
 /** One wait on a 429, as the wire asks; a second refusal is the sweep's failure. */
 const RETRY_AFTER_CAP_MS = 60_000;
 
@@ -152,23 +150,6 @@ export function createSlackCatchUp(
     return out;
   };
 
-  /** The newest stamp among the last rows the wire brought that a query matches, or
-   *  undefined for none. */
-  const newest = async (where: { connection?: string; conversation?: string }): Promise<
-    string | undefined
-  > => {
-    const rows = await deps.read({
-      service: "slack",
-      ...where,
-      types: ["message"],
-      filter: brought,
-      limit: NEWEST_REACH,
-    });
-    let best: string | undefined;
-    for (const r of rows) if (best === undefined || r.ts > best) best = r.ts;
-    return best;
-  };
-
   /** A user token's room list IS that member's membership as the wire holds it: the rooms
    *  listed are joined, the enrollments held that are not listed were left. */
   const reconcile = async (team: string, leg: SlackLeg, listed: Set<string>): Promise<void> => {
@@ -189,13 +170,12 @@ export function createSlackCatchUp(
   };
 
   const sweepTeam = async (team: string, legs: SlackLeg[]): Promise<number> => {
-    // where the listening stopped: the newest row at any of the workspace's anchors
+    // where the listening stopped, over the workspace's anchors
     const anchors = [team, ...legs.filter((l) => l.bot).map((l) => `${team}:${l.user}`)];
-    let since: string | undefined;
-    for (const a of anchors) {
-      const t = await newest({ connection: a });
-      if (t !== undefined && (since === undefined || t > since)) since = t;
-    }
+    const since = await gapStart(
+      deps.read,
+      anchors.map((connection) => ({ service: "slack", connection })),
+    );
     if (since === undefined) return 0; // nothing was ever heard here: no gap to fill
 
     // every room a token is in, with the tokens that are — the delivery's `authorizations`
@@ -228,7 +208,8 @@ export function createSlackCatchUp(
     let stopped: unknown;
     reading: for (const [channel, room] of rooms) {
       const anchor = anchorOf(team, room.auths, room.type === "im");
-      const from = (await newest({ conversation: channel })) ?? since;
+      const from = await lastBrought(deps.read, { service: "slack", conversation: channel }) ??
+        since;
       const oldest = (Date.parse(from) / 1000).toFixed(3);
       const one = (m: Historic) =>
         mapMessage(

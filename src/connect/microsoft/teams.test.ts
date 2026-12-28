@@ -2359,6 +2359,65 @@ Deno.test("teams catch-up: the gap since the grant's newest Teams row — chats 
   });
 });
 
+Deno.test("teams catch-up: where only the agent has written, a person's first line, written during a stop, is read back", async () => {
+  await withVault(async (creds) => {
+    const upn = "ana@contoso.com";
+    // sent before the stop, and as the org started again: the line came between the two
+    const held = ["2026-09-28T11:00:00.000Z", "2026-09-28T14:00:00.000Z"].map((ts, i) => ({
+      id: `o${i}`,
+      ts,
+      type: "message",
+      agent: { id: "ana", session_id: "mind" },
+      envelope: {
+        service: "microsoft",
+        connection_address: upn,
+        conversation: { address: CHAT, kind: "direct" },
+        external_id: `teams:${CHAT}:o${i}`,
+      },
+      parts: [{ type: "text", kind: "text", text: "ours" }],
+    } as Event));
+    const { publish, rows } = captor();
+    const catchUp = createTeamsCatchUp({
+      publish,
+      read: (q) =>
+        Promise.resolve(
+          held.filter((r) =>
+            (!q?.externalId || r.envelope.external_id === q.externalId) &&
+            (!q?.filter || q.filter(r))
+          ),
+        ),
+      creds,
+      broker: createGrantBroker({ creds }),
+      save,
+      fetchApi: graph({
+        "/me/chats": {
+          value: [{ id: CHAT, lastMessagePreview: { createdDateTime: "2026-09-28T14:00:00Z" } }],
+        },
+        [`/chats/${CHAT}/messages`]: (c: Call) => {
+          assertStringIncludes(c.url.search, "%20gt%202026-09-28T11%3A00%3A00.000Z");
+          return {
+            value: [{
+              id: "5",
+              messageType: "message",
+              createdDateTime: "2026-09-28T13:00:00Z",
+              lastModifiedDateTime: "2026-09-28T13:00:00Z",
+              from: { user: { id: "u-robin", displayName: "Robin" } },
+              body: { contentType: "text", content: "hello?" },
+            }],
+          };
+        },
+        [`/chats/${CHAT}`]: { chatType: "oneOnOne", members: [] },
+        "/me/joinedTeams": { value: [] },
+      }, []),
+      onError: (_k, err) => {
+        throw err;
+      },
+    });
+    await catchUp.run();
+    assertEquals(rows.map((r) => r.envelope.external_id), [`teams:${CHAT}:5`]);
+  });
+});
+
 Deno.test("teams catch-up: a grant with no Teams row was never heard — nothing is asked", async () => {
   await withVault(async (creds) => {
     const calls: Call[] = [];

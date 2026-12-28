@@ -260,6 +260,36 @@ Deno.test("slack catch-up: a refused call is the workspace's failure, said and n
   assertEquals(errors, ["T1: users.conversations: missing_scope"]);
 });
 
+Deno.test("slack catch-up: where only the agent has written, a person's first line, written during a stop, is read back", async () => {
+  // sent before the stop, and as the org started again: the line came between the two
+  const own = { agent: { id: "ana", session_id: "mind" } };
+  const log = fakeLog([
+    { ...row("T1:UB", "C1", "2026-09-28T11:00:00.000Z"), ...own } as Event,
+    { ...row("T1:UB", "C1", "2026-09-28T14:00:00.000Z"), ...own } as Event,
+  ]);
+  const catchUp = createSlackCatchUp({
+    publish: log.publish,
+    read: log.read,
+    names,
+    legs,
+    api: webApi({
+      "users.conversations@xoxb-1": { channels: [{ id: "C1" }] },
+      "users.conversations@xoxp-1": { channels: [] },
+      "conversations.history": (c: Call) => {
+        assertEquals(Number(c.params.oldest) * 1000, Date.parse("2026-09-28T11:00:00.000Z"));
+        return { messages: [{ ts: "1790600400.000100", user: "U7", text: "hello?" }] };
+      },
+    }),
+    onError: (_t, err) => {
+      throw err;
+    },
+  });
+  await catchUp.run();
+  assertEquals(log.batches.flat().map((d) => d.envelope.external_id), [
+    "slack:T1:C1:1790600400.000100",
+  ]);
+});
+
 Deno.test("slack catch-up: a room one token cannot read is read with another; a room none can read is skipped, said, and the rest published", async () => {
   const log = fakeLog([row("T1", "connect", "2026-09-28T11:00:00.000Z")]);
   const calls: Call[] = [];

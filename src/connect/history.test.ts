@@ -2,7 +2,7 @@ import { assertEquals } from "@std/assert";
 import type { AliasRow } from "../store/connections.ts";
 import type { Event, MessageEvent } from "../types.ts";
 import type { ReadQuery } from "../store/log.ts";
-import { heardUntil, historySince } from "./history.ts";
+import { gapStart, heardUntil, historySince } from "./history.ts";
 
 const AT = "2026-11-20T12:00:00.000Z";
 
@@ -26,7 +26,9 @@ function logOf(rows: MessageEvent[], surfaces: AliasRow[] = []) {
         (q.before === undefined || Date.parse(e.ts) < Date.parse(q.before)) &&
         (q.copies !== false || !e.extra?.via) && (!q.filter || q.filter(e as Event))
       );
-      return Promise.resolve(kept.slice(-(q.limit ?? kept.length)) as Event[]);
+      return Promise.resolve(
+        (q.first ? kept.slice(0, q.first) : kept.slice(-(q.limit ?? kept.length))) as Event[],
+      );
     },
   };
 }
@@ -73,4 +75,28 @@ Deno.test("heardUntil: the newest line the wire brought, not one that lands whet
   assertEquals(await heardUntil(log, "whatsapp", "549", AT), "2026-11-17T10:00:00Z");
   assertEquals(log.asked[0].limit, 1);
   assertEquals(await heardUntil(logOf([]), "whatsapp", "549", AT), undefined);
+});
+
+Deno.test("gapStart: the newest line the wire brought, or the first of our own where it brought none", async () => {
+  const at = (connection: string, e: MessageEvent) => ({
+    ...e,
+    envelope: { ...e.envelope, connection_address: connection },
+  });
+  const send = (id: string, ts: string) =>
+    row(id, ts, "C1", { agent: { id: "ana", session_id: "mind" } });
+  const parts = ["T1", "T1:UB"].map((connection) => ({ service: "whatsapp", connection }));
+  const start = (...rows: MessageEvent[]) => gapStart(logOf(rows).read, parts);
+  const own = [
+    at("T1", row("0", "2026-11-01T10:00:00Z", "C1", { extra: { backfill: true } })),
+    at("T1:UB", send("1", "2026-11-17T10:00:00Z")),
+    at("T1", row("2", "2026-11-18T10:00:00Z", "C2", { extra: { via: { event: "x" } } })),
+    at("T1:UB", send("3", "2026-11-20T12:00:00Z")), // sent as the org started
+  ];
+  assertEquals(await start(...own), "2026-11-17T10:00:00Z");
+  assertEquals(
+    await start(...own, at("T1", row("4", "2026-11-18T09:00:00Z", "C2"))),
+    "2026-11-18T09:00:00Z",
+  );
+  assertEquals(await start(own[0]), undefined); // history alone: nobody ever listened
+  assertEquals(await start(), undefined);
 });
