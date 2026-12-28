@@ -293,6 +293,9 @@ export async function start(
     await enlist(row.agentId);
   }
   const running = () => [...rows.values()].filter((row) => row.runs !== false);
+  // where the last run left off: the newest row in a room of the org's own, read before this
+  // run writes one. A line a surface took in after it was never mirrored (§4)
+  const left = (await log.read({ service: "local", limit: 1 })).at(-1)?.id;
   if (config.connections) await log.upsertConnections(config.connections);
   // the org's docs: its scaffolds laid where missing, the release's words brought (§9).
   // What only a person can settle is left as the org has it, and named at every boot
@@ -1189,9 +1192,10 @@ export async function start(
   // the mirror rides the RAW log (§4): it copies between a mind and its alias surfaces, and
   // an agent's own alias conversation is invisible to that agent's scoped port (§6) — the
   // join has to happen where visibility isn't filtered. Inert until a surface is bound, so
-  // it costs nothing in an org that has none.
+  // it costs nothing in an org that has none. It takes up where the last run left off, as a
+  // mind's first look does.
   unsubs.push(createMirror({
-    subscribe: (l, o) => log.subscribe(l, o),
+    subscribe: (l, o) => log.subscribe(l, { ...o, from: left }),
     publish: log.publish,
     read: (q) => log.read(q),
     gates: (scope) => log.gates(scope),

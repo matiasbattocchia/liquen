@@ -9573,6 +9573,28 @@ Open:
 - What arrives is asked at once, so a busy chat still makes a call a line during an outage, as
   the note of 2026-11-10 left open.
 
+### A line written while the org was down reaches its agent (2026-12-28) — FIXED
+
+A line on one of an agent's surfaces is copied into its mind by the mirror, which listened from
+the moment it was up. The connectors start beside main and read back what they missed, so a line
+written during a stop was often stored before the mirror listened: it stood in the log, and
+the agent never had it. A line in a common room had no such gap, since a mind's first look
+reads what the log owes it.
+
+The mirror's tail opens now where the last run left off: at the newest row in a room of the
+org's own, read as main starts, before it writes one. Everything a surface took in after that
+row was never copied, and everything it took in before was, since its copy is such a row.
+Nothing is stored for it. An org that never ran has no such row and starts mid-stream, as
+before.
+
+Open:
+
+- A line that lands while a post is in flight on its surface waits for it, up to five seconds,
+  to be copied. A process killed inside that wait, with the agent writing meanwhile, still
+  loses the line.
+- The transcriber listens from the moment it is up, so a voice note taken in before that gets
+  no words.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

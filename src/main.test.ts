@@ -6,7 +6,7 @@
 import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
 import { TextLineStream } from "@std/streams";
 import { start } from "./raise.ts";
-import { openLog } from "./store/log.ts";
+import { type Log, openLog } from "./store/log.ts";
 import { newId } from "./store/id.ts";
 import type { AgentConfig } from "./xi.ts";
 import type { AgentRow } from "./store/agents.ts";
@@ -1014,6 +1014,100 @@ Deno.test("the mirror is main's own subscription: an alias inbound reaches the m
     );
   } finally {
     await main.stop();
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("a line a surface took in while the org was down reaches the mind at the next start, once (§4)", async () => {
+  const dir = await Deno.makeTempDir();
+  let calls = 0;
+  const transport: ModelTransport = () => Promise.resolve(reply(`answer ${++calls}`));
+  const run = () =>
+    start({
+      dir,
+      debounceMs: 0,
+      // as the derived policy has it: a surface's own room is hidden from the agent
+      principals: [agent("1", { agentId: "ana", ...onlyIn("mind@ana") })],
+      connections: [{ service: "whatsapp", address: "549", agentId: "ana" }],
+    }, { transport });
+  const line = (n: number, text: string, over: Partial<Event> = {}): Draft<Event> => ({
+    ts: new Date(Date.now() - 48 * 3_600_000).toISOString(), // the stop may have been a long one
+    type: "message",
+    envelope: {
+      service: "whatsapp",
+      connection_address: "549",
+      conversation: { address: "549", kind: "direct" },
+      external_id: `wa:${n}`,
+    },
+    parts: [{ type: "text", kind: "text", text }],
+    ...over,
+  } as Draft<Event>);
+  const down = async (write: (log: Log) => Promise<unknown>) => {
+    const log = await openLog(`${dir}/log`);
+    await write(log);
+    await log.close();
+  };
+  // a run of the org until `expected` stands in the mind, copied from the surface in that
+  // order, and nothing is left to answer; what it asked of the model
+  const told = async (expected: string[], during?: Draft<Event>) => {
+    const before = calls;
+    const main = await run();
+    try {
+      if (during) await main.log.publish(during);
+      let copies: string[] = [];
+      await waitFor(async () => {
+        const mind = await main.log.read({ conversation: "mind@ana", types: ["message"] });
+        copies = mind.filter((e) => e.extra?.via).map((e) =>
+          (e as MessageEvent).parts.map((p) => p.type === "text" ? p.text : "").join("")
+        );
+        return copies.length >= expected.length &&
+          (mind.length === 0 || mind.at(-1)!.payload?.turn_id !== undefined);
+      }, 10_000);
+      await new Promise((r) => setTimeout(r, 300)); // and nothing more comes of it
+      assertEquals(copies, expected);
+      return calls - before;
+    } finally {
+      await main.stop();
+    }
+  };
+  try {
+    // before the org ever ran: a surface starts mid-stream, and nothing of it is copied
+    await down(async (log) => {
+      await log.upsertConnections([{ service: "whatsapp", address: "549" }]);
+      await log.publish(line(1, "before the first start"));
+    });
+    const lines = ["while it runs"];
+    assertEquals(await told(lines, line(2, lines[0])), 1);
+
+    // a long stop: every line in order, read together and not a turn each. The harness's own
+    // words on the surface are copies, and stay there
+    const many = Array.from({ length: 60 }, (_, i) => `down ${i}`);
+    await down((log) =>
+      log.publish([
+        ...many.map((text, i) => line(10 + i, text)),
+        line(90, "`[system]` checkpoint failed", {
+          agent: { id: "ana" },
+          extra: { via: { event: newId(), service: "local", conversation: "mind@ana" } },
+        }),
+      ])
+    );
+    lines.push(...many);
+    const turns = await told(lines);
+    assert(turns >= 1 && turns <= 3, `${turns} turns`);
+
+    // a run that died with the line in the mind and no answer: answered, never told twice
+    await down(async (log) => {
+      const [from] = await log.publish([line(91, "the last one")]) as Event[];
+      await log.publish({
+        ...principalMsg("mind@ana", "the last one"),
+        agent: { id: "ana", session_id: "mind" },
+        extra: { via: { event: from.id, service: "whatsapp", connection: "549" } },
+      });
+    });
+    lines.push("the last one");
+    assertEquals(await told(lines), 1);
+    assertEquals(await told(lines), 0); // and nothing at the start after
+  } finally {
     await Deno.remove(dir, { recursive: true });
   }
 });

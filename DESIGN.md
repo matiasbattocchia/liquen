@@ -1303,10 +1303,13 @@ cli/ui: native local conversations, through the door (§9) — the socket proves
   can't reach it. Every agent, not only its own: the classifier stamps a principal's line
   with THEIR agent id wherever it lands, and xi reads a principal's word anywhere as
   steering (§2) — so a member's DM with another agent's account, left visible there,
-  would wake that member's alter-ego on an instruction meant for someone else. **No backfill**: the mirror tails live — a surface connected
+  would wake that member's alter-ego on an instruction meant for someone else. **No backfill**: a surface connected
   mid-conversation starts mid-stream; history is asked of the log (an interface's `tail`
   takes a cursor), never replayed onto a surface. So a member's DM with the shared bot,
-  written before their agent runs, reaches that agent from its first line after.
+  written before their agent runs, reaches that agent from its first line after. A stop is
+  no gap, though: at a start the mirror's tail opens at the newest row in the org's own
+  rooms, the last thing the run before wrote, so a line that landed after it is copied then,
+  and one already copied is not, since its copy is such a row.
   Per-service identification of a mind surface (`aliases()`): **derived where platform structure gives it away, recorded where
   the id is opaque**, every record on the connection under `extra.mirrors` — WA, the
   self-chat is addressed by the connection's own number, so an owned connection IS the

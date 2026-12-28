@@ -33,9 +33,10 @@
  * construction: CCs are agent-authored AND carry `extra.via`, so fan-in skips them; they
  * live in alias conversations, so fan-out never re-reads them.
  *
- * NO BACKFILL: the mirror tails LIVE and skips imported history — a surface that connects
- * mid-conversation starts mid-stream; only the REPL reads the log, so only the REPL has
- * history.
+ * NO BACKFILL: the mirror skips imported history — a surface that connects mid-conversation
+ * starts mid-stream; only the REPL reads the log, so only the REPL has history. It takes up
+ * where the last run left off (main's `left`): a line that landed with nobody mirroring is
+ * copied at the next start, once, since every line it took in left a later row in a mind.
  *
  * THE ECHO, twice over (§4). Every CC we write is posted, and the platform hands it back
  * through the ingest as an ordinary inbound — in an alias conversation that reads as the
