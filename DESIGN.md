@@ -1919,8 +1919,9 @@ the S3 API when `deployment.storage` names one (`src/store/s3.ts`: R2, S3, Supab
 Storage; SigV4 with the runtime's crypto, its keys in `.env`). The hash
 is the bytes' SHA-256 cut to 32 hex in one namespace for the org, so re-downloads, the
 dispatch echo and a file forwarded to three chats converge on one object; the extension
-is the bytes' own, sniffed when the wire labels them `application/octet-stream`. Platform
-URL + token never cross the frontier (§9). Outbound uris are kept, local or public: `send` takes
+is the bytes' own, sniffed when the wire labels them `application/octet-stream` or with what
+is no type at all, since a sender may write anything there. Platform URL + token never cross
+the frontier (§9). Outbound uris are kept, local or public: `send` takes
 `files: string[]` — paths statted broker-side, links kept as-is (no secret in a public
 URL, the frontier rule is untouched). A path is resolved through its links and must land
 inside the agent's own ground — its folder (relative paths are from there), `shared/`,

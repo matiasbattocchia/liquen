@@ -629,12 +629,13 @@ account did on another device, back to where an earlier receipt reached.
 
 **Files** are fetched from the bridge by the name it gives them (`media/<id>`) and kept
 before their line lands, a message's or the one an edit put in its place, whose line then
-carries the file the message has now. One the bridge refuses, or has failed to hand over for
-twenty minutes on end, becomes a `media_placeholder` that says what it was. A refusal of the
-session, a rate limit and a store of liquen's own that fails say nothing of the file: the page
-waits for as long as they last. A history's files are
-named and left on the platform. So a line's file is one the store keeps or a link
-(`http(s)`), and any other address a bridge writes is read as no file at all.
+carries the file the message has now. One the bridge refuses, answers with in a header nobody
+can read (the type is its sender's word), or has failed to hand over for twenty minutes on
+end, becomes a `media_placeholder` that says what it was. A refusal of the session, a rate
+limit and a store of liquen's own that fails say nothing of the file: the page waits for as
+long as they last. A history's files are named and left on the platform. So a line's file is
+one the store keeps or a link (`http(s)`), and any other address a bridge writes is read as no
+file at all.
 
 **A send is said once.** Each content is one `POST /sessions/{session}/dispatch` under an
 `Idempotency-Key`, the row's id and the content's place in it, and the bridge derives the

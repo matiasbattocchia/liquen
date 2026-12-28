@@ -118,6 +118,11 @@ Deno.test("saveMedia: content-named in one namespace — the same bytes are one 
     // and what neither the label nor the bytes nor the name say is .bin
     const f = await saveMedia(storage, bytes, { mime_type: "application/octet-stream" });
     assert(f.uri.endsWith(".bin"));
+    // a sender writes a type as they like: what is none is no label, since it goes into headers
+    for (const mime_type of ["audio/ogg\x01", "audio/ogg\r\nx: y", "audio/声音", "ogg", ""]) {
+      const g = await saveMedia(storage, bytes, { mime_type, name: "x.pdf" });
+      assertEquals(g.mime_type, "application/pdf");
+    }
   } finally {
     await Deno.remove(root, { recursive: true });
   }

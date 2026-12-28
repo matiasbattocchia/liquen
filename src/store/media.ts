@@ -184,13 +184,17 @@ export function looksBinary(bytes: Uint8Array): boolean {
 /** The hex digits a media key's hash keeps of the SHA-256: 128 bits. */
 const HASH_HEX = 32;
 
+/** A type as RFC 6838 spells one. A wire's is what the file's sender wrote, and it goes on
+ *  into headers of ours: the object store's, a mail's part. */
+const TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/;
+
 /** What bytes are, as a mime: the wire's word when it names a type, the bytes' own
  *  signature when it names none (`application/octet-stream`, the label a form upload
- *  wears by default), then the name's extension. */
+ *  wears by default, or what is no type at all), then the name's extension. */
 export function mimeFor(bytes: Uint8Array, meta: { mime_type?: string; name?: string }): string {
   // params stripped: the wire says `audio/ogg; codecs=opus`, the maps key on the bare type
-  const said = meta.mime_type?.split(";")[0].trim().toLowerCase();
-  if (said && said !== "application/octet-stream") return said;
+  const said = meta.mime_type?.split(";")[0].trim().toLowerCase() ?? "";
+  if (TYPE.test(said) && said !== "application/octet-stream") return said;
   return sniffMime(bytes) ?? (meta.name ? mimeOf(meta.name) : null) ?? "application/octet-stream";
 }
 

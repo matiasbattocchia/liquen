@@ -4,7 +4,7 @@ import { GRANT_NOTES } from "../../store/connections.ts";
 import { openCredentials } from "../../store/credentials.ts";
 import { type Log, openLog } from "../../store/log.ts";
 import { fileStorage } from "../../store/storage.ts";
-import type { Draft } from "../../types.ts";
+import type { Draft, MessageEvent } from "../../types.ts";
 import { BRIDGES } from "../bridges.ts";
 import type { BridgeKind } from "./kind.ts";
 import { grantSender } from "./pairing.ts";
@@ -148,6 +148,73 @@ Deno.test("a bridge that does both is asked for the history owed and for who a s
     assertEquals(new Set(asked), new Set(["", "/chats", "/people/777000111"]));
     const [line] = said.filter((l) => l.includes("who a stranger is"));
     assertEquals([!!line, said.some((l) => l.includes("777000111"))], [true, false]);
+  }
+});
+
+Deno.test("a file whose type its sender wrote in characters no header takes is a line that says what it was, and the lines behind it land, posted or asked for", async () => {
+  // a server that answers as a bridge does, the type as it was written, read by the real fetch
+  const listener = Deno.listen({ hostname: "127.0.0.1", port: 0 });
+  const file = `http://127.0.0.1:${listener.addr.port}/`;
+  const mime_type = "application/pdf\x01";
+  const serving = (async () => {
+    for await (const conn of listener) {
+      await conn.read(new Uint8Array(4096));
+      const head = `HTTP/1.1 200 OK\r\nContent-Type: ${mime_type}\r\nContent-Length: 4\r\n\r\n`;
+      await conn.write(new TextEncoder().encode(`${head}%PDF`));
+      conn.close();
+    }
+  })();
+  const document = {
+    ...stranger(1),
+    content: {
+      type: "file" as const,
+      kind: "document",
+      text: "firmado",
+      file: { mime_type, uri: "media/m1", name: "contrato.pdf", size: 4 },
+    },
+  };
+  const messages = [document, { ...document, ...stranger(1), external_id: "x.2" }];
+  const items = [{ cursor: "1", type: "batch", body: { organization_address: ACCOUNT, messages } }];
+  try {
+    for (const kind of BRIDGES) {
+      for (const delivery of ["push", "pull"]) {
+        const media = `GET /sessions/${SESSION}/media/m1`;
+        const { calls, said } = await running(
+          kind,
+          {
+            [media]: async () => await fetch(file),
+            [`POST /sessions/${SESSION}/pull`]: async (call: Call) => {
+              const first = (call.body as { after: string }).after === "";
+              if (!first) await new Promise((r) => setTimeout(r, 50));
+              return { session: SESSION, items: first ? items : [], cursor: "1" };
+            },
+          },
+          { delivery },
+          async ({ log, post }) => {
+            if (delivery === "push") assertEquals(await post({ messages }), 204);
+            const lines = async () =>
+              await log.read({ service: kind.service, types: ["message"] }) as MessageEvent[];
+            for (let i = 0; i < 100 && (await lines()).length < 2; i++) {
+              await new Promise((r) => setTimeout(r, 20));
+            }
+            assertEquals((await lines()).map((e) => e.parts), [
+              [{
+                type: "data",
+                kind: "media_placeholder",
+                data: { mime_type, name: "contrato.pdf", size: 4 },
+                text: "firmado",
+              }],
+              [{ type: "text", kind: "text", text: "hola" }],
+            ]);
+          },
+        );
+        assertEquals(calls.filter((c) => c.path.endsWith("/media/m1")).length, 1);
+        assertEquals(said.filter((l) => l.includes("contrato.pdf is not to be had")).length, 1);
+      }
+    }
+  } finally {
+    listener.close();
+    await serving;
   }
 });
 
