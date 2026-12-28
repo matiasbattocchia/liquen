@@ -13,7 +13,8 @@
  * its poll here. Either way the handler judges the account the service vouched for
  * against the ticket (`judge`), and the first callback settles it. The outcome is said
  * once: to every call that asked, as the call's update, final, and to every CLI still
- * listening. A ticket past its deadline lapses the same way.
+ * listening. A ticket past its deadline lapses the same way, and an account that comes in
+ * after it is refused.
  *
  * The tickets outlive main: at boot `resume` lapses what ran out, opens the doors the rest
  * need, and takes the polls up where they were noted.
@@ -245,8 +246,6 @@ export function createSignIns(
     if (told.has(t.ticket)) return;
     told.add(t.ticket);
     judged.delete(t.ticket);
-    runs.get(t.ticket)?.abort();
-    runs.delete(t.ticket);
     firsts.get(t.ticket)?.resolve(w);
     firsts.delete(t.ticket);
     const at = new Date(now()).toISOString();
@@ -381,7 +380,9 @@ export function createSignIns(
     return undefined;
   };
 
-  /** Start what an open ticket needs: its door, or its poll. */
+  /** Start what an open ticket needs: its door, or its poll. A poll goes on to its own end,
+   *  though the ticket lapsed: the person may still answer the service, and only the judge,
+   *  which refuses it by then, has the account let go. */
   const go = async (t: TicketRow) => {
     const flow = flows[t.service];
     if (flow.link) {
@@ -394,7 +395,7 @@ export function createSignIns(
     flow.run(t, ctx, gate, control.signal).catch(async (err) => {
       if (control.signal.aborted) return;
       await gate.failed(t.ticket, err instanceof Error ? err.message : String(err));
-    });
+    }).finally(() => runs.delete(t.ticket));
   };
 
   const sweeper = setInterval(() => {

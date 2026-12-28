@@ -360,6 +360,39 @@ Deno.test("sweep: a sign-in past its deadline lapses, and its caller is told", a
   }
 });
 
+Deno.test("an account that comes in after its sign-in lapsed is judged, and refused: the poll goes on until it ends, or main does", async () => {
+  let skew = 0;
+  const comes = Promise.withResolvers<void>();
+  const judged = Promise.withResolvers<unknown>();
+  const signals: AbortSignal[] = [];
+  let polls = 0;
+  const flow: SignInFlow = {
+    life: () => 60_000,
+    prepare: () => Promise.resolve({}),
+    async run(t, _ctx, gate, signal) {
+      signals.push(signal);
+      await gate.say(t.ticket, { code: "ABCD", where: "type it there", until: t.deadline });
+      if (++polls > 1) return await new Promise(() => {}); // the second is never answered
+      await comes.promise;
+      judged.resolve(await gate.judge(t.ticket, { address: "5491100000000" }));
+    },
+  };
+  const h = await harness({ code: flow }, { now: () => Date.now() + skew });
+  try {
+    await h.signIns.open({ service: "code", agent: "ana", caller: caller("u1") });
+    skew = 61_000;
+    await h.signIns.open({ service: "code", agent: "bo" }); // every open sweeps first
+    comes.resolve();
+    assertEquals(await judged.promise, { refused: "this sign-in is over: ask for a new one" });
+    // told once, of the lapse
+    assertEquals(updates(h.published).map((u) => u.output), ["not signed in: it lapsed unused"]);
+    assertEquals(signals.map((s) => s.aborted), [false, false]);
+  } finally {
+    await h.close();
+  }
+  assertEquals(signals[1].aborted, true);
+});
+
 Deno.test("a code sign-in answers with its first code; a joiner gets the same one", async () => {
   const ends = Promise.withResolvers<(gate: Gate, ticket: string) => Promise<void>>();
   const flow = codeFlow(ends);
