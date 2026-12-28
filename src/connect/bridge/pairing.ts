@@ -24,7 +24,7 @@
 
 import { basename } from "node:path";
 import type { TicketRow } from "../../store/credentials.ts";
-import { GRANT_NOTES, type Mode, modeMarks } from "../../store/connections.ts";
+import { GRANT_NOTES, type Mode, modeMarks, selfOnly } from "../../store/connections.ts";
 import type { ConnectorSpec } from "../../config.ts";
 import type { Draft, MessageEvent } from "../../types.ts";
 import { DispatchError } from "../errors.ts";
@@ -32,12 +32,12 @@ import { linked } from "../health.ts";
 import { heardUntil, historySince } from "../history.ts";
 import { modeFor, modeWords } from "../mode.ts";
 import { digits, type FlowCtx, type Gate, type SignInLog } from "../signin.ts";
-import { answerOf, speaking, Unsupported } from "./call.ts";
+import { answerOf, serves, speaking, Unsupported } from "./call.ts";
 import { type Bridge, bridgeReach } from "./child.ts";
 import { type BridgeConfig, bridgeConfig, ingestUrlOf } from "./config.ts";
 import { imports, owedOf } from "./history.ts";
 import type { BridgeKind } from "./kind.ts";
-import { endSession, hear, selfOf } from "./session.ts";
+import { endSession, hear, ruleOf, selfOf } from "./session.ts";
 
 /** How long a pairing stays open: the bridge's own bound. */
 export const PAIRING_TTL_MS = 10 * 60_000;
@@ -149,6 +149,9 @@ export async function openPairing(door: Door, asked: Asked): Promise<Pairing> {
       ? { webhook_url: ingestUrlOf(kind.service, cfg, door.edgePort) }
       : {}),
     ...(can.history?.at_pairing ? await historyAsked(door, asked) : {}),
+    // a rule takes hold from the account's first line, before its row is there to say it. A
+    // sign-in that names no mode names none: what the bridge keeps for the account stands
+    ...(asked.mode && serves(can, "filter") ? { filter: ruleOf(asked.mode === "self") } : {}),
   };
   const needs = `delivery.${cfg.delivery}`;
   return await answerOf<Pairing>(bridge, "POST", "/sessions", body, { needs });
@@ -186,11 +189,11 @@ export async function follow(
   let at = opened;
   let wrong = false;
   while (true) {
-    signal?.throwIfAborted();
     if (at.status === "paired" && at.address) {
       const { address, phone, session = address } = at;
       return { address, session, ...(phone ? { phone } : {}) };
     }
+    signal?.throwIfAborted(); // one that is in is answered all the same: it has a session
     if (at.status === "needs_code" || at.status === "needs_password") {
       const step = at.status === "needs_code" ? "code" : "password";
       if (!person.give) throw new Error(`the platform asks for a ${step}, and none can be given`);
@@ -219,8 +222,15 @@ export async function follow(
 /** An account that is in, written: its session's rule, the anchor row, the owner's
  *  membership, its name, the note. `opened` is when the pairing was: what the log heard of
  *  the account by then is where its history begins, and what is said of it since is news.
- *  Answers the account as a person knows it. */
-export async function land(
+ *  Answers the account as a person knows it. One that cannot be written is dropped. */
+export const land = (
+  door: Door,
+  paired: Paired,
+  asked: Asked,
+  opened: string,
+): Promise<string> => orDropped(door, paired, () => written(door, paired, asked, opened));
+
+async function written(
   door: Door,
   { address, session }: Paired,
   { agent, mode: asked }: Asked,
@@ -296,14 +306,16 @@ export async function settle(
   opened: string,
 ): Promise<{ who: string } | { refused: string }> {
   const { address, phone } = paired;
-  const verdict = await gate.judge(ticket, { address, ...(phone ? { phone } : {}) });
-  if ("refused" in verdict) {
-    await dropped(door, paired).catch((err) =>
-      console.error(`[sign-in] ${address} was refused, and its session stands:`, err)
-    );
-    return verdict;
-  }
   try {
+    const verdict = await orDropped(
+      door,
+      paired,
+      () => gate.judge(ticket, { address, ...(phone ? { phone } : {}) }),
+    );
+    if ("refused" in verdict) {
+      await dropped(door, paired);
+      return verdict;
+    }
     const who = await land(door, paired, verdict, opened);
     await gate.landed(ticket, address);
     return { who };
@@ -314,14 +326,30 @@ export async function settle(
   }
 }
 
-/** An account that paired and is not to be connected: its session ended, unless it is the
- *  one a connection of the org stands on, which the pairing renewed and left as it was. */
+/** What is done with an account that is in, which is dropped when it cannot be. */
+async function orDropped<T>(door: Door, paired: Paired, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    await dropped(door, paired);
+    throw err;
+  }
+}
+
+/** An account that paired and is not to be connected: its session ended, so none stands that
+ *  nobody owns. The one a connection of the org stands on is renewed by the pairing and goes
+ *  on, hearing what its row says, whatever the pairing named. */
 async function dropped(
   { kind, bridge, log }: Door,
   { address, session }: Paired,
 ): Promise<void> {
-  const held = (await log.connections()).some((r) =>
-    r.service === kind.service && r.address === address
-  );
-  if (!held) await endSession(bridge, session);
+  try {
+    const held = (await log.connections()).find((r) =>
+      r.service === kind.service && r.address === address
+    );
+    if (held) await hear(bridge, session, selfOnly(held));
+    else await endSession(bridge, session);
+  } catch (err) {
+    console.error(`[sign-in] ${address} is not connected, and its session stands:`, err);
+  }
 }

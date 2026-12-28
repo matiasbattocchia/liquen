@@ -10,7 +10,8 @@
  *            conversation like any other
  *
  * A sign-in names one or none (`--self`, `--others`, `--full`; the `connect` tool's `mode`).
- * With none an account stays as it was connected, and a new one is `full`. Every landing
+ * With none an account stays as it was connected, and a new one is `full`, one connected again
+ * after its removal among them. Every landing
  * asks `modeFor` and writes `modeMarks` on the row, which is what says it from then on.
  */
 
@@ -54,14 +55,17 @@ export function modeRefused(
   return undefined;
 }
 
-/** How a sign-in leaves its account: as it asks, else as the account's row says. */
+/** How a sign-in leaves its account: as it asks, else as the account's row says. One that was
+ *  removed says nothing: the account comes in as a new one. */
 export async function modeFor(
   store: Pick<Connections, "connection">,
   service: string,
   address: string | undefined,
   asked?: Mode,
 ): Promise<Mode> {
-  return asked ?? modeOf(address ? await store.connection(service, address) : null);
+  if (asked) return asked;
+  const row = address ? await store.connection(service, address) : null;
+  return modeOf(row?.deletedAt ? null : row);
 }
 
 /** A mode as a grant's note and a door's line say it, after the account. */

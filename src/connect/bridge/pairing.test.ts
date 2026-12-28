@@ -1,5 +1,11 @@
 import { assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
-import { type Mode, modeMarks, modeOf, MODES } from "../../store/connections.ts";
+import {
+  type ConnectionRow,
+  type Mode,
+  modeMarks,
+  modeOf,
+  MODES,
+} from "../../store/connections.ts";
 import type { MessageEvent } from "../../types.ts";
 import { BRIDGES } from "../bridges.ts";
 import { fakeGate, ticket } from "../testing.ts";
@@ -48,7 +54,7 @@ function world(
 const asks = (calls: Call[], what: string) =>
   calls.filter((c) => `${c.method} ${c.path}` === what).map((c) => c.body);
 
-Deno.test("openPairing: the tenant, the way the traffic comes and where, and neither an owner nor a rule", async () => {
+Deno.test("openPairing: the tenant, the way the traffic comes and where, and no owner; with no mode asked, no rule", async () => {
   for (const kind of BRIDGES) {
     const { door, calls } = world(kind);
     await openPairing(door, { agent: "ana", phone: "+54 9 11 0000-0000" });
@@ -72,6 +78,25 @@ Deno.test("openPairing: an org no bridge can post to is asked, and names no addr
   assertEquals(asks(calls, "POST /sessions"), [
     { owner: "named", delivery: "pull", no_history: true },
   ]);
+});
+
+Deno.test("openPairing: a sign-in that says how the account is connected has it heard so from its first line", async () => {
+  for (const kind of BRIDGES) {
+    for (const mode of MODES) {
+      const { door, calls } = world(kind);
+      await openPairing(door, { agent: "ana", mode });
+      assertEquals(
+        asks(calls, "POST /sessions")[0]!.filter,
+        mode === "self"
+          ? { revision: "self", mode: "none", watch: ["self"], ignore: [] }
+          : { revision: "all", mode: "all", watch: [], ignore: [] },
+      );
+    }
+    // a bridge that keeps no rule is named none
+    const { door, calls } = world(kind, { "GET /capabilities": { ...CAN, filter: undefined } });
+    await openPairing(door, { agent: "ana", mode: "self" });
+    assertEquals("filter" in asks(calls, "POST /sessions")[0]!, false);
+  }
 });
 
 Deno.test("openPairing: a bridge before liquen's contract pairs nobody", async () => {
@@ -401,38 +426,70 @@ Deno.test("settle: the ticket judges the account by its address and its phone, a
   }
 });
 
-Deno.test("settle: a refused account writes nothing and its session ends, unless a connection stands on it", async () => {
+Deno.test("settle: a refused account writes nothing and its session ends; one a connection stands on goes on, hearing what its row says", async () => {
   for (const kind of BRIDGES) {
     const { address } = ACCOUNT[kind.service];
     const session = `${address}@acme`;
-    const t = ticket("t1", { service: kind.service, agentId: "ana" });
-    for (const rows of [[], [{ service: kind.service, address, agentId: "sol" }]]) {
+    const t = ticket("t1", { service: kind.service, agentId: "ana", extra: { mode: "self" } });
+    const sols: ConnectionRow = { service: kind.service, address, agentId: "sol" };
+    for (const rows of [[], [sols], [{ ...sols, extra: modeMarks("self") }]]) {
       const w = world(kind, {}, { rows });
       const gate = fakeGate([t], { refuse: `${address} is sol's` });
       const done = await settle(w.door, { address, session }, t, gate, NOW);
       assertEquals(done, { refused: `${address} is sol's` });
       assertEquals([w.connections, w.memberships, w.published], [[], [], []]);
-      // its rule is untouched either way
-      assertEquals(
-        w.calls.map((c) => `${c.method} ${c.path}`),
-        rows.length ? [] : [`DELETE /sessions/${session}`],
-      );
+      const [call, ...more] = w.calls;
+      assertEquals(more, []);
+      if (rows.length) {
+        assertEquals([call.method, call.path], ["PUT", `/sessions/${session}/filter`]);
+        assertEquals(call.body?.revision, modeOf(rows[0]) === "self" ? "self" : "all");
+      } else assertEquals([call.method, call.path], ["DELETE", `/sessions/${session}`]);
     }
   }
 });
 
-Deno.test("settle: an account that is in and cannot be written tells why", async () => {
-  const t = ticket("t1", { service: "telegram", agentId: "ana" });
-  const gate = fakeGate([t]);
-  const { door, connections } = world(TELEGRAM, {
-    "PUT /sessions/700100@acme/filter": refusal(503, "not_connected", "the line is down"),
-  });
-  assertEquals(
-    await settle(door, { address: "700100", session: "700100@acme" }, t, gate, NOW),
-    { refused: "the line is down" },
-  );
-  assertEquals(gate.seen.failed, [{ ticket: "t1", why: "the line is down" }]);
-  assertEquals(connections, []);
+Deno.test("an account that is in and cannot be connected leaves no session behind, whichever door it came by and wherever it failed", async () => {
+  for (const kind of BRIDGES) {
+    const { address } = ACCOUNT[kind.service];
+    const account = { address, session: `${address}@acme` };
+    const ends = `DELETE /sessions/${address}@acme`;
+    const ended = (calls: Call[]) => asks(calls, ends).length;
+    const t = ticket("t1", { service: kind.service, agentId: "ana" });
+
+    // the bridge takes no rule for it
+    const down = {
+      [`PUT /sessions/${address}@acme/filter`]: () =>
+        refusal(503, "not_connected", "the line is down"),
+    };
+    const page = world(kind, down);
+    const gate = fakeGate([t]);
+    assertEquals(await settle(page.door, account, t, gate, NOW), { refused: "the line is down" });
+    assertEquals(gate.seen.failed, [{ ticket: "t1", why: "the line is down" }]);
+    assertEquals([page.connections, ended(page.calls)], [[], 1]);
+    const terminal = world(kind, down);
+    const asked = { agent: "ana" };
+    await assertRejects(() => land(terminal.door, account, asked, NOW), Error, "the line is down");
+    assertEquals([terminal.connections, ended(terminal.calls)], [[], 1]);
+
+    // the log takes no row, or cannot say whose it may be
+    const full = world(kind);
+    full.door.log.upsertConnections = () => Promise.reject(new Error("the log is away"));
+    await assertRejects(() => land(full.door, account, asked, NOW), Error, "the log is away");
+    assertEquals(ended(full.calls), 1);
+    const away = world(kind);
+    const nobody = { ...fakeGate([t]), judge: () => Promise.reject(new Error("the log is away")) };
+    assertEquals(await settle(away.door, account, t, nobody, NOW), { refused: "the log is away" });
+    assertEquals([away.connections, ended(away.calls)], [[], 1]);
+  }
+});
+
+Deno.test("follow: an account that is in is answered though its sign-in lapsed meanwhile, for it has a session", async () => {
+  for (const kind of BRIDGES) {
+    const { door } = world(kind);
+    const signal = AbortSignal.abort(new Error("it lapsed"));
+    assertEquals((await follow(door, paired(kind), {}, { signal })).address, paired(kind).address);
+    await assertRejects(() => follow(door, pending(), {}, { signal }), Error, "it lapsed");
+  }
 });
 
 Deno.test("ingestUrlOf: the declared address, else this machine's edge", () => {

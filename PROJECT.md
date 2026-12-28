@@ -9121,6 +9121,24 @@ Open: a WhatsApp number signed in again has a live row while its pairing goes on
 its phone hands over in the second or two before the sign-in lands reads the old mark, and a
 line said during the pairing is history there.
 
+### A sign-in leaves an account connected as it was asked, or not at all (2026-12-27) — FIXED
+
+- **An account connected with `--self` was heard whole for a moment.** Its rule was written once
+  the account was in, and until then the bridge took in every chat. The pairing names it now
+  (`filter`), which holds from the first line. A sign-in that says no mode names no rule, since
+  which account comes in is a guess then: the bridge keeps the one the account had, and the
+  landing writes what the row says.
+- **A sign-in that failed on its way in left a live session nobody owned**, unfiltered. Whatever
+  ends one that is not a landing goes through `dropped` now, at a page and at a terminal: a
+  refusal, a failure while it lands, a judge that could not be asked. It ends the session, or
+  leaves it to the connection that stands on it with the rule that row says.
+- **An account connected again after its removal took the mode of the removed row**, though it
+  was another agent's. A removed row says nothing of how an account is connected.
+
+Open: a pairing cannot be called off by the contract. A person who answers one after its
+sign-in lapsed, within the eleven minutes a bridge keeps it, leaves a session nobody lands. It
+hears the account and hands over nothing until the account is signed in, which takes it up.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

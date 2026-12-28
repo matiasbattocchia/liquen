@@ -52,5 +52,9 @@ Deno.test("modeFor: as asked, else as the account's row says, else full", async 
     }
     assertEquals(await modeFor(store, "telegram", "800"), "full"); // a new one
     assertEquals(await modeFor(store, "telegram", undefined), "full"); // one nobody can name yet
+    // one that was removed comes in as new, whoever it is connected for now
+    const removed = { ...row, deletedAt: "2026-12-27T12:00:00Z" };
+    const gone = { connection: () => Promise.resolve(removed) };
+    assertEquals(await modeFor(gone, "telegram", "700"), "full");
   }
 });

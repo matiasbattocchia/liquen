@@ -626,14 +626,17 @@ the row of such a send says it may have gone out (`status.unconfirmed_at`), and 
 told `not confirmed`, never `not delivered`.
 
 **The sign-in** (`pairing.ts`). `POST /sessions` opens a pairing with the tenant, where the
-traffic goes and the history it asks for, and the platform says what the person does next:
+traffic goes, the history it asks for and, when the sign-in says how the account is connected,
+the session's rule, so an account kept to its chat with itself is heard there alone from its
+first line. The platform says what the person does next:
 scan a QR that rotates, type a code on the phone (WhatsApp by number), or give back the code
 and the two-step password (Telegram by number). Once the account is in, main judges it
 against its ticket, by its address and its phone, writes the session's rule (every chat, or
 `self` alone for an account connected in that mode, §1), then the row, the membership, the
 account's name and the note. A session just paired may still be connecting and unable to say
-the name, so an account without one is asked again when its session says `connected`. A
-refused account's session is ended, unless a connection stands on it. Signing in again
+the name, so an account without one is asked again when its session says `connected`. The
+session of an account that is in and is not connected, refused or failed on the way, is ended;
+one that a connection stands on goes on, under the rule its row says. Signing in again
 replaces the session, keeps its stream and logs the old device out. `liquen connect
 --remove` logs the account out through the bridge, so its devices no longer list liquen. The
 row names its session as the pairing answered it, and a row that names none is `signed_out`:
