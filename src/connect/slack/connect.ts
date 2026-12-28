@@ -43,8 +43,9 @@ import MANIFEST from "../../seed/slack-manifest.json" with { type: "json" };
 import { helpFlag } from "../help.ts";
 import type { AuthTestResponse } from "@slack/web-api";
 import type { Appender } from "../../store/log.ts";
-import { type Connections, type Mode, modeMarks } from "../../store/connections.ts";
+import type { Connections, Mode } from "../../store/connections.ts";
 import type { CredentialRow, Credentials } from "../../store/credentials.ts";
+import type { Sweeper } from "../../store/sweep.ts";
 import type { Draft, MessageEvent } from "../../types.ts";
 import { findRoot, orgFlag } from "../../config.ts";
 import { callbackAddress, ingestAddress } from "../../edge.ts";
@@ -53,7 +54,7 @@ import { declared, printNext, requireEdge } from "../declare.ts";
 import { type DoorAddress, doorAddress, openBrowser, signInHere, terminalUser } from "../door.ts";
 import { missingScopes, SPEC } from "./config.ts";
 import { linked } from "../health.ts";
-import { modeFlag, modeFor, modeRefused, modeWords } from "../mode.ts";
+import { connectAs, modeFlag, modeFor, modeRefused, modeWords } from "../mode.ts";
 import { entry } from "../../entry.ts";
 
 /** auth.test's answer, plus what the token may DO: the granted scopes ride the response
@@ -69,7 +70,9 @@ export interface SlackGrantDeps {
   mode?: Mode;
   creds: Pick<Credentials, "put">;
   /** The machinery's write side (§4). */
-  store: Pick<Connections, "connection" | "upsertConnections" | "upsertMemberships">;
+  store:
+    & Pick<Connections, "connection" | "upsertConnections" | "upsertMemberships">
+    & Pick<Sweeper, "abandon">;
   /** → the EventLog: the grant notification crosses the frontier as an event (§4). */
   publish: Appender["publish"];
   /** conversations.open on the granting user's own id → the self-DM channel (the
@@ -113,20 +116,14 @@ export async function landSlackUser(grant: SlackUserGrant, deps: SlackGrantDeps)
   // just without the alias (the note below says which).
   const selfIm = await (deps.openSelfIm ?? defaultOpenSelfIm)(token, user).catch(() => undefined);
   const mode = await modeFor(deps.store, "slack", leg, deps.mode);
-  await deps.store.upsertConnections([
-    { service: "slack", address: team },
-    {
-      service: "slack",
-      address: leg,
-      agentId: deps.principal,
-      credentialKey,
-      extra: {
-        ...linked(now()),
-        ...(selfIm ? { mirrors: { self: selfIm } } : {}),
-        ...modeMarks(mode),
-      },
-    },
-  ]);
+  await deps.store.upsertConnections([{ service: "slack", address: team }]);
+  await connectAs(deps.store, {
+    service: "slack",
+    address: leg,
+    agentId: deps.principal,
+    credentialKey,
+    extra: { ...linked(now()), ...(selfIm ? { mirrors: { self: selfIm } } : {}) },
+  }, mode);
   // the grant note below is the principal's to see — on a personal-only workspace the
   // anchor row is a stub (§6), so membership is what carries it into their view
   await deps.store.upsertMemberships([

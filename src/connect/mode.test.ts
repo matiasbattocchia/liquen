@@ -1,6 +1,6 @@
 import { assertEquals, assertThrows } from "@std/assert";
 import { type ConnectionRow, modeMarks, modeOf, MODES } from "../store/connections.ts";
-import { modeFlag, modeFor, modeRefused } from "./mode.ts";
+import { connectAs, modeFlag, modeFor, modeRefused } from "./mode.ts";
 
 Deno.test("modeFlag: one way or none, taken off the arguments wherever it stands", () => {
   assertEquals(modeFlag(["ana", "--others", "--phone", "1"]), {
@@ -31,6 +31,22 @@ Deno.test("modeRefused: a mode is for an owned account, on a service that takes 
     modeRefused({ service: "google", agent: "ana", mode: "others" })?.message,
     "google takes no `others`: telegram, whatsapp, slack, microsoft do",
   );
+});
+
+Deno.test("connectAs: the row says the mode, and then what waits on the account is looked at as the row stands", async () => {
+  for (const mode of MODES) {
+    const did: unknown[] = [];
+    const store = {
+      upsertConnections: (rows: ConnectionRow[]) => Promise.resolve(void did.push(...rows)),
+      abandon: (service: string, address: string) => Promise.resolve(did.push([service, address])),
+    };
+    const row = { service: "telegram", address: "700", extra: { state: "connected" } };
+    await connectAs(store, row, mode);
+    assertEquals(did, [
+      { ...row, extra: { state: "connected", ...modeMarks(mode) } },
+      ["telegram", "700"],
+    ]);
+  }
 });
 
 Deno.test("modeFor: as asked, else as the account's row says, else full", async () => {

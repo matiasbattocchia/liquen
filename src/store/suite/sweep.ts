@@ -1,7 +1,8 @@
 import { assertEquals } from "@std/assert";
 import type { Log } from "../log.ts";
 import { ABANDONED, RETRY_BACKOFF_MS, STALLED_AFTER_MS } from "../sweep.ts";
-import type { Draft, Event, MessageEvent } from "../../types.ts";
+import { modeMarks, MODES } from "../connections.ts";
+import type { Draft, Event, MessageEvent, Service } from "../../types.ts";
 import { cast, type Substrate, withStore } from "./mod.ts";
 
 export function sweepSuite(s: Substrate): void {
@@ -307,6 +308,8 @@ export function sweepSuite(s: Substrate): void {
         ...outbound("x"),
         envelope: { ...outbound("x").envelope, connection_address: "T2" },
       }))!.id;
+      assertEquals(await log.abandon("slack", "T1", iso(T0)), 0); // it takes them as it stands
+      await log.deleteConnections([{ service: "slack", address: "T1" }]);
       assertEquals(await log.abandon("slack", "T1", iso(T0)), 2);
       for (const id of [transient, waiting]) {
         const e = await row(log, id);
@@ -318,5 +321,44 @@ export function sweepSuite(s: Substrate): void {
       assertEquals(await log.sweep(iso(T0 + 2 * MIN)), 0);
       assertEquals(await log.undelivered(iso(T0)), [waiting]);
     });
+  });
+
+  Deno.test("what waits on an account is given up when the account no longer takes it: the mind's copies where it is not mirrored, all but its chat with itself where it is kept to that", async () => {
+    const accounts = {
+      whatsapp: ["549115550001", "549115550001"],
+      telegram: ["700", "700"],
+      slack: ["T1:U1", "D1"],
+      microsoft: ["ana@contoso.com", "48:notes"],
+    } as const;
+    for (const [service, [address, self]] of Object.entries(accounts)) {
+      for (const mode of MODES) {
+        await withLog(async (log) => {
+          const account = { service, address, agentId: "ana" };
+          await log.upsertConnections([{ ...account, extra: { mirrors: { self } } }]);
+          const wait = async (conversation: string, extra?: Event["extra"]) =>
+            (await log.publish({
+              ...outbound("x"),
+              envelope: {
+                service: service as Service,
+                connection_address: address,
+                conversation: { address: conversation },
+              },
+              ...(extra ? { extra } : {}),
+            }))!.id;
+          const copy = await wait(self, { via: { event: "e1", service: "local" } });
+          const word = await wait("another chat");
+          await log.upsertConnections([{ ...account, extra: modeMarks(mode) }]);
+          const given = await log.abandon(service, address, iso(T0));
+          const standing = [];
+          for (const id of [copy, word]) standing.push((await row(log, id)).envelope.status);
+          const want = {
+            full: [0, "queued", "queued"],
+            others: [1, "failed", "queued"],
+            self: [1, "queued", "failed"],
+          };
+          assertEquals([given, ...standing], want[mode], `${service}, ${mode}`);
+        });
+      }
+    }
   });
 }

@@ -1162,7 +1162,10 @@ leaves the account as it was, and a new one is `full`.
   it; the agent does not speak through it, its ingest leaves out the rest before the gate is
   asked, and it imports no history.
 
-In all three it is the agent's account, so the agent is a person's and steers itself.
+In all three it is the agent's account, so the agent is a person's and steers itself. What
+waits to go out on an account is held to the same: a landing fails for good the sends the
+account no longer takes as it is connected now, the mind's copies or the world's, and a
+removal fails them all.
 
 **A sign-in's history.** A sign-in imports what the log is missing of the account and no
 more: from where the listening stopped, the newest line the wire brought before it, never
@@ -1270,8 +1273,9 @@ cli/ui: native local conversations, through the door (§9) — the socket proves
     backfill absorbs copies nothing (the 小-window, one layer up); and since an inbound
     always carries the platform's id, a CC of the same words still holding NONE is that post returning
     unrecognized — the mirror stamps it, absorbing the echo the way the dispatcher would
-    have, when a claim never lands (a crash between post and backfill, an API that
-    returned no id).
+    have, when a claim never lands (a crash between post and backfill, an answer that was
+    lost, an API that returned no id). The words are compared without their formatting, which
+    a platform hands back in marks of its own.
   The alias conversation itself is **invisible to every agent** (policy, §6): the
   copies are its face in the window — nothing to hide from the world render, and `send`
   can't reach it. Every agent, not only its own: the classifier stamps a principal's line

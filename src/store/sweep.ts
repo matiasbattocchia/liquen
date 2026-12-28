@@ -31,6 +31,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import type { EventId } from "../types.ts";
+import { SELF_ONLY } from "./connections.ts";
 
 /** The wait before re-offer number N+1, by N re-offers so far. Length = the ceiling. */
 export const RETRY_BACKOFF_MS = [
@@ -69,15 +70,17 @@ export interface Sweeper {
    *  queued or failed is withdrawn; true when it was. A withdrawn row is never offered
    *  again, whatever a post already in flight stamps. */
   withdraw(id: EventId, now: string, by: { id: string; session_id: string }): Promise<boolean>;
-  /** Fail for good the sends on a removed connection that have not gone out, queued or
-   *  failed: `404`, so the ladder never offers them again, and a sign-in of the same account
-   *  later finds nothing waiting to go. The agent's own are told undelivered as any other.
-   *  Returns how many. */
+  /** Fail for good the sends that wait on a connection, queued or failed, and that it no
+   *  longer takes as it stands: all of them once it is removed; a mirror's copy (`extra.via`)
+   *  whose chat is no surface of the mind any more (`aliases`); and on an account kept to its
+   *  chat with itself, what goes anywhere else. `404`, so the ladder never offers them again,
+   *  and a later sign-in finds nothing waiting to go. The agent's own are told undelivered as
+   *  any other. Returns how many. */
   abandon(service: string, connection: string, now: string): Promise<number>;
 }
 
-/** What a send abandoned with its connection says, on the row the agent may be told of. */
-export const ABANDONED = "the connection was removed";
+/** What an abandoned send says, on the row the agent may be told of. */
+export const ABANDONED = "the connection was removed, or no longer takes it";
 
 /** The dispatcher's own rows (`isOutbound`, minus the state it reads off the lifecycle).
  *  Presence is excluded by the one thing that makes it presence: `extra.delta` says the row
@@ -168,7 +171,15 @@ export function createSweeper(db: DatabaseSync): Sweeper {
        updated_at = ?1
      WHERE ${OURS} AND service = ?2 AND connection_address = ?3
        AND json_extract(status, '$.state') IN ('queued', 'failed')
-       AND json_extract(status, '$.withdrawn_at') IS NULL`,
+       AND json_extract(status, '$.withdrawn_at') IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM connections c
+          WHERE c.service = ?2 AND c.address = ?3 AND c.deleted_at IS NULL
+            AND (json_extract(events.extra, '$.via') IS NULL
+                   AND json_extract(c.extra, '$.${SELF_ONLY}') IS NOT 1
+                 OR EXISTS (SELECT 1 FROM aliases a
+                             WHERE a.service = ?2 AND a.connection = ?3
+                               AND a.conversation = events.conversation_address)))`,
   );
   const ids = (rows: unknown[]) =>
     Promise.resolve((rows as { id: string }[]).map((r) => r.id).sort());

@@ -24,13 +24,13 @@
 
 import { basename } from "node:path";
 import type { TicketRow } from "../../store/credentials.ts";
-import { GRANT_NOTES, type Mode, modeMarks, selfOnly } from "../../store/connections.ts";
+import { GRANT_NOTES, type Mode, selfOnly } from "../../store/connections.ts";
 import type { ConnectorSpec } from "../../config.ts";
 import type { Draft, MessageEvent } from "../../types.ts";
 import { DispatchError } from "../errors.ts";
 import { linked } from "../health.ts";
 import { heardUntil, historySince } from "../history.ts";
-import { modeFor, modeWords } from "../mode.ts";
+import { connectAs, modeFor, modeWords } from "../mode.ts";
 import { digits, type FlowCtx, type Gate, type SignInLog } from "../signin.ts";
 import { answerOf, serves, speaking, Unsupported } from "./call.ts";
 import { type Bridge, bridgeReach } from "./child.ts";
@@ -244,7 +244,7 @@ async function written(
     : await historyFrom(door, address, opened);
   await hear(bridge, session, mode === "self");
   const now = new Date().toISOString();
-  await log.upsertConnections([{
+  await connectAs(log, {
     service,
     address,
     // a shared account's credential is its bridge session, and the key says the org holds one
@@ -255,11 +255,10 @@ async function written(
       organization_id: tenantOf(root, cfg),
       delivery: cfg.delivery,
       ...(agent ? { mirrors: { self: address } } : {}),
-      ...modeMarks(mode),
       // one that imports none leaves what an earlier one is owed (`history.ts`)
       ...(since ? { history: { since, opened, until: now } } : {}),
     },
-  }]);
+  }, mode);
   if (agent) {
     await log.upsertMemberships([
       { service, connection: address, conversation: GRANT_NOTES, agentId: agent },

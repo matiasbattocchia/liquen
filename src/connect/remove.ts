@@ -8,8 +8,8 @@
  *
  *   the row      soft-deleted: the publish gate closes, and the history it already ingested
  *                keeps its identity and its readers.
- *   its sends    what was sent through it and has not gone out fails for good (`abandon`),
- *                so nothing waits there for the day the same account signs in again.
+ *   its sends    what waits to go out through it fails for good (`abandon`), so nothing is
+ *                there for the day the same account signs in again.
  *   the secret   deleted from the vault — unless another live connection authenticates
  *                with the same one, which keeps it.
  *   the scope    `connections.<service>` is disabled once the service has no live

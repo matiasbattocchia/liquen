@@ -34,12 +34,13 @@
 
 import { GRANT_ENV, GRANT_HOSTS } from "./config.ts";
 import type { Appender } from "../../store/log.ts";
-import { type Connections, modeMarks } from "../../store/connections.ts";
+import type { Connections } from "../../store/connections.ts";
 import type { Credentials, TicketRow } from "../../store/credentials.ts";
+import type { Sweeper } from "../../store/sweep.ts";
 import type { Draft, MessageEvent } from "../../types.ts";
 import { timedFetch } from "../http.ts";
 import { linked } from "../health.ts";
-import { modeFor, modeWords } from "../mode.ts";
+import { connectAs, modeFor, modeWords } from "../mode.ts";
 import type { Gate } from "../signin.ts";
 import { askedOf, callbackTicket, page, startTicket } from "../door.ts";
 
@@ -70,7 +71,9 @@ export interface MicrosoftOAuthDeps {
   /** → the EventLog: the grant notification crosses the frontier as an event (§4). */
   publish: Appender["publish"];
   /** The machinery's write side (§4): a grant is what CREATES the connection anchor. */
-  store: Pick<Connections, "connection" | "upsertConnections" | "upsertMemberships">;
+  store:
+    & Pick<Connections, "connection" | "upsertConnections" | "upsertMemberships">
+    & Pick<Sweeper, "abandon">;
   /** The code exchange — injectable for tests; default POSTs the tenant's token endpoint. */
   exchange?: (code: string, config: MicrosoftOAuthConfig) => Promise<MicrosoftTokens>;
   now?: () => string;
@@ -164,13 +167,13 @@ export function createMicrosoftOAuth(deps: MicrosoftOAuthDeps): OAuthHandler {
             : {}),
         },
       });
-      await deps.store.upsertConnections([{
+      await connectAs(deps.store, {
         service: "microsoft",
         address: upn,
         ...(agent ? { agentId: agent } : {}),
         credentialKey,
-        extra: { ...linked(now()), ...modeMarks(mode) },
-      }]);
+        extra: linked(now()),
+      }, mode);
       if (agent) {
         // the grant note is the principal's to see (§6)
         await deps.store.upsertMemberships([

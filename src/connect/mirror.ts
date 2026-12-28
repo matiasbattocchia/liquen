@@ -54,7 +54,8 @@
  *     returned no id to stamp (a Slack file share). Then the echo stays a first-class
  *     inbound forever. But an inbound always carries the platform's id, so a CC of the same
  *     words still holding NONE can only be that post: fan-in stamps it (`unclaimed`), which
- *     absorbs the echo exactly as the dispatcher would have, and copies nothing.
+ *     absorbs the echo exactly as the dispatcher would have, and copies nothing. The words
+ *     are read without their formatting, which a platform hands back in marks of its own.
  *
  * Both read the store, never the mirror's memory: a restart between a post and its echo
  * changes nothing.
@@ -91,6 +92,7 @@ import {
 } from "../verdict.ts";
 import type { Gates } from "../store/gates.ts";
 import type { Appender, DeliveryPatch, Reader, Subscriber } from "../store/log.ts";
+import { RETRY_BACKOFF_MS } from "../store/sweep.ts";
 import type {
   AlarmEvent,
   CallFailure,
@@ -214,6 +216,9 @@ const POSTING_POLL_MS = 20;
  *  not a latency budget: past it, saying the same words again stops being confusable with
  *  a post whose claim never landed. */
 const CLAIM_MS = 60_000;
+
+/** How long after it was written a CC may still be posted: the ladder's last offer. */
+const LADDER_MS = RETRY_BACKOFF_MS.reduce((all, wait) => all + wait, 0);
 
 async function fanIn(
   deps: MirrorDeps,
@@ -443,21 +448,33 @@ async function posting(deps: MirrorDeps, e: MessageEvent, postingMs: number): Pr
   return rows.length > 0;
 }
 
-/** Our own post, returning unrecognized: a CC on this surface carrying the same words and
+/** Our own post, returning unrecognized: a CC on this surface saying the same (`saidBy`) with
  *  no `external_id`. A healthy dispatcher stamps its row in milliseconds, so an unstamped
  *  one means the claim never landed — the state is otherwise unobservable, which is what
- *  makes the match safe. Newest first: the last thing we said is what just came back. */
+ *  makes the match safe. A CC that waited goes out long after it was written, so how far back
+ *  it lies is counted from the post. Newest first: the last thing we said is what just came
+ *  back. */
 async function unclaimed(deps: MirrorDeps, e: MessageEvent): Promise<Event | undefined> {
-  const words = textOf(e);
+  const said = saidBy(e);
+  const since = (ms: number) => new Date(Date.parse(e.ts) - ms).toISOString();
+  const posted = since(CLAIM_MS);
   const rows = await deps.read({
     conversation: e.envelope.conversation.address,
     types: ["message"],
-    after: new Date(Date.parse(e.ts) - CLAIM_MS).toISOString(),
+    after: since(LADDER_MS + CLAIM_MS),
     filter: (x) =>
       x.agent !== undefined && x.envelope.external_id === undefined &&
-      textOf(x as MessageEvent) === words,
+      (x.status?.posting_at ?? x.ts) > posted && saidBy(x as MessageEvent) === said,
   });
   return rows.at(-1);
+}
+
+/** What a line says, its formatting aside. A platform writes the words it is given in its own
+ *  marks, and hands them back in what its marks read as, so a line that went and came is known
+ *  by its letters, digits and emoji; one that has none, by its text. */
+function saidBy(e: MessageEvent): string {
+  const text = textOf(e);
+  return text.replace(/[^\p{L}\p{N}\p{Extended_Pictographic}]+/gu, "") || text;
 }
 
 /* ── fan-out: the mind → every alias surface but the origin ───────────── */

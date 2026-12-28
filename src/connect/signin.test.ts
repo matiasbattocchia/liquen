@@ -92,6 +92,7 @@ async function harness(
       read: () => Promise.resolve([]),
       upsertConnections: () => Promise.resolve(),
       upsertMemberships: () => Promise.resolve(),
+      abandon: () => Promise.resolve(0),
       unended: () => Promise.resolve(opts.unended ?? []),
     },
   };

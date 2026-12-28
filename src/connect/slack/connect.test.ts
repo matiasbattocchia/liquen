@@ -70,6 +70,7 @@ function harness() {
           memberships.push(...rows);
           return Promise.resolve();
         },
+        abandon: () => Promise.resolve(0),
       },
       publish: ((e: Draft) => {
         const stored = { ...e, id: e.id ?? newId() } as Event;

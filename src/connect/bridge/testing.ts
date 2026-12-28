@@ -153,6 +153,7 @@ export function fakeDoor(
       },
       upsertConnections: (rows: ConnectionRow[]) => Promise.resolve(void connections.push(...rows)),
       upsertMemberships: (rows: MembershipRow[]) => Promise.resolve(void memberships.push(...rows)),
+      abandon: () => Promise.resolve(0),
       publish: (e: Draft) => {
         const stored = { ...e, id: e.id ?? newId() } as Event;
         published.push(stored);

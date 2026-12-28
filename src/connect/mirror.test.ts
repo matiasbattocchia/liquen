@@ -867,6 +867,45 @@ Deno.test("mirror fan-in: an echo whose claim never lands is absorbed by the CC 
   });
 });
 
+Deno.test("mirror fan-in: a post whose answer was lost is known in the marks each platform hands it back in, however long its CC had waited", async () => {
+  const said = "**Ready**: *two* [links](https://example.org/a), `code`\n# Next\n- one 🌱";
+  const back = {
+    whatsapp:
+      "`[agent]` **Ready**: _two_ links (https://example.org/a), `code`\n**Next**\n- one 🌱",
+    telegram:
+      "`[agent]` **Ready**: *two* [links](https://example.org/a), `code`\n**Next**\n- one 🌱",
+    slack: "`[agent]` **Ready**: *two* [links](https://example.org/a), `code`\n**Next**\n• one 🌱",
+  };
+  for (const [service, text] of Object.entries(back)) {
+    await withMirror(async ({ publish, inConv, setDelivery, waitFor }) => {
+      // written while the wire was away, posted now, and the answer never came home
+      const cc = await publish({
+        ts: new Date(Date.now() - 3_600_000).toISOString(),
+        type: "message",
+        agent: { id: "ana", session_id: "mind" },
+        envelope: {
+          service: "slack",
+          connection_address: "T1:U1",
+          conversation: { address: "D1" },
+        },
+        parts: [{ type: "text", kind: "text", text: `\`[agent]\` ${said}` }],
+        extra: { via: { event: "e1", service: "local", conversation: "mind@ana" } },
+      } as Draft<Event>);
+      await setDelivery(...taking(cc.id));
+      await setDelivery(cc.id, { status: { state: "failed", error_code: 504 } });
+      await publish(aliasInbound(text, { external_id: `slack:T1:D1:${service}` }));
+      await waitFor(async () => (await inConv("D1"))[0].envelope.external_id !== undefined);
+      await publish(aliasInbound("and what is next?", { external_id: "slack:T1:D1:900.1" }));
+      await waitFor(async () => (await inConv("mind@ana")).length > 0);
+      assertEquals((await inConv("mind@ana")).map(textOf), ["and what is next?"]);
+      assertEquals((await inConv("D1")).map((e) => e.envelope.external_id), [
+        `slack:T1:D1:${service}`,
+        "slack:T1:D1:900.1",
+      ]);
+    });
+  }
+});
+
 Deno.test("mirror fan-in: a CLAIMED CC never swallows the principal repeating its words", async () => {
   await withMirror(async ({ publish, inConv, setDelivery, waitFor }) => {
     await publish(

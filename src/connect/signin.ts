@@ -24,6 +24,7 @@ import type { Appender, Reader } from "../store/log.ts";
 import type { Connections, Mode } from "../store/connections.ts";
 import type { Gates } from "../store/gates.ts";
 import type { Registry } from "../store/agents.ts";
+import type { Sweeper } from "../store/sweep.ts";
 import type { CallRef } from "../xi.ts";
 import type { Json } from "../types.ts";
 import { updateDraft } from "../late.ts";
@@ -130,6 +131,7 @@ export type SignInLog =
     Connections,
     "connection" | "connections" | "aliases" | "upsertConnections" | "upsertMemberships"
   >
+  & Pick<Sweeper, "abandon">
   & Partial<Pick<Gates, "unended">>;
 
 /** What every flow is handed. */

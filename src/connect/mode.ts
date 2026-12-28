@@ -11,11 +11,19 @@
  *
  * A sign-in names one or none (`--self`, `--others`, `--full`; the `connect` tool's `mode`).
  * With none an account stays as it was connected, and a new one is `full`, one connected again
- * after its removal among them. Every landing
- * asks `modeFor` and writes `modeMarks` on the row, which is what says it from then on.
+ * after its removal among them. Every landing asks `modeFor` and writes the row with
+ * `connectAs`, which is what says it from then on.
  */
 
-import { type Connections, type Mode, modeOf, MODES } from "../store/connections.ts";
+import {
+  type ConnectionRow,
+  type Connections,
+  type Mode,
+  modeMarks,
+  modeOf,
+  MODES,
+} from "../store/connections.ts";
+import type { Sweeper } from "../store/sweep.ts";
 
 /** The modes a service's accounts take. A service the mind is never mirrored on takes none,
  *  and an account is kept to its chat with itself where its bridge can hear that one alone. */
@@ -66,6 +74,18 @@ export async function modeFor(
   if (asked) return asked;
   const row = address ? await store.connection(service, address) : null;
   return modeOf(row?.deletedAt ? null : row);
+}
+
+/** Write an account's row as its sign-in leaves it, and give up what waits on the account that
+ *  it no longer takes that way (`Sweeper.abandon`): the mirror's copies once the mind is not
+ *  mirrored there, and what goes anywhere else once it is kept to its chat with itself. */
+export async function connectAs(
+  store: Pick<Connections, "upsertConnections"> & Pick<Sweeper, "abandon">,
+  row: ConnectionRow,
+  mode: Mode,
+): Promise<void> {
+  await store.upsertConnections([{ ...row, extra: { ...row.extra, ...modeMarks(mode) } }]);
+  await store.abandon(row.service, row.address, new Date().toISOString());
 }
 
 /** A mode as a grant's note and a door's line say it, after the account. */

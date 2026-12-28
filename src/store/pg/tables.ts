@@ -32,6 +32,7 @@ import {
   enrollmentOf,
   type MembershipRow,
   nameTaken,
+  SELF_ONLY,
 } from "../connections.ts";
 import { routedSession } from "../../session.ts";
 import { type Gates, owedOf, type RulingRow } from "../gates.ts";
@@ -672,7 +673,14 @@ export function pgSweeper(
              AND NOT flag(extra, 'delta')
              AND service = $2::text AND connection_address = $3::text
              AND status ->> 'state' IN ('queued', 'failed')
-             AND status ->> 'withdrawn_at' IS NULL`,
+             AND status ->> 'withdrawn_at' IS NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM connections c
+                WHERE c.service = $2::text AND c.address = $3::text AND c.deleted_at IS NULL
+                  AND (events.extra -> 'via' IS NULL AND NOT flag(c.extra, '${SELF_ONLY}')
+                       OR EXISTS (SELECT 1 FROM aliases a
+                                   WHERE a.service = $2::text AND a.connection = $3::text
+                                     AND a.conversation = events.conversation_address)))`,
           [now, service, connection, ABANDONED],
         )
       );

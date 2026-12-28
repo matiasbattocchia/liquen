@@ -90,6 +90,7 @@ async function withOAuth(
         memberships.push(...rows);
         return Promise.resolve();
       },
+      abandon: () => Promise.resolve(0),
     },
     config: () => Promise.resolve(CONFIG),
     creds,

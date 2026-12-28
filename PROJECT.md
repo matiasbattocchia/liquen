@@ -9148,6 +9148,28 @@ line is written first now, and carries an id made of the sign-out: the bridge's 
 word, or the connection that ended (`connected_at`). Whatever finds it again writes the same
 line.
 
+### The mirror knows its own words in any platform's marks (2026-12-27) — FIXED
+
+A copy whose post went out and whose answer was lost is known by its words when it comes
+back, so that the mind does not hear itself as its owner. The words were compared as written,
+and a platform hands them back in marks of its own: `*two*` as `_two_`, a link as its text and
+address, a heading as bold. So the agent woke on them. They are compared by letters, digits
+and emoji now. And a copy that had waited more than a minute for its bridge was not looked at,
+since its age was counted from when it was written; it counts from the post.
+
+The id would settle it without comparing words, and cannot: a bridge makes the platform's id
+out of the send's key, but its answer, the one thing that says which id that is, is what was
+lost.
+
+### An account takes only what it is connected for, what waits included (2026-12-27) — FIXED
+
+`--others` kept new copies of the mind off an account, and one that waited there from before
+still went out, up to seventeen hours later. Every landing now looks at what waits on the
+account (`connectAs`), with the one rule a removal uses (`Sweeper.abandon`), which asks the
+connection as it stands: removed, it takes nothing; a copy goes only to a surface of the mind;
+an account kept to its chat with itself takes nothing for anywhere else. What it no longer
+takes fails for good, and an agent is told of its own as of any send that does not go out.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones
