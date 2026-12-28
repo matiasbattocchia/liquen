@@ -20,15 +20,16 @@
  */
 
 import { encodeHex } from "@std/encoding/hex";
-import { said, withTimeout } from "../http.ts";
+import { said } from "../http.ts";
 import { helpFlag } from "../help.ts";
 import { entry } from "../../entry.ts";
 import type { BridgeKind } from "./kind.ts";
 
 const RELEASES = "https://github.com/matiasbattocchia";
 
-/** How long the download may take, all of it: some thirty-five megabytes. */
-const DOWNLOAD_MS = 5 * 60_000;
+/** How long the download may go without a byte, connecting included. How long it takes in all
+ *  is up to the line: a slow one gets the bridge too. */
+const SILENT_MS = 60_000;
 
 /** The platform a release names its binaries by, for this machine: null where it builds
  *  none. */
@@ -63,6 +64,8 @@ export interface BinaryOptions {
   release?: string;
   sums?: Readonly<Record<string, string>>;
   fetchApi?: typeof fetch;
+  /** `SILENT_MS` unless given. */
+  silentMs?: number;
 }
 
 /** The build this machine runs, and its sum. Throws where there is none, naming the way
@@ -100,15 +103,34 @@ export async function bridgeBinary(kind: BridgeKind, opts: BinaryOptions = {}): 
   if (await sha256(path) === sum) return path;
 
   const url = `${RELEASES}/${kind.repo}/releases/download/${release}/bridge-${platform}`;
-  const fetchApi = opts.fetchApi ?? said(withTimeout(fetch, DOWNLOAD_MS), DOWNLOAD_MS);
-  const res = await fetchApi(url);
-  if (!res.ok) {
-    await res.body?.cancel();
-    throw new Error(
-      `the ${kind.label} bridge could not be fetched: ${url} answered ${res.status}`,
+  const silentMs = opts.silentMs ?? SILENT_MS;
+  const fetchApi = opts.fetchApi ?? said(fetch, silentMs);
+  const silent = new AbortController();
+  const wait = () =>
+    setTimeout(
+      () => silent.abort(new DOMException(`${url} went silent`, "TimeoutError")),
+      silentMs,
     );
+  console.error(`[bridge] downloading ${kind.repo} ${release}, kept for later starts`);
+  let waiting = wait();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  try {
+    const res = await fetchApi(url, { signal: silent.signal });
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Error(
+        `the ${kind.label} bridge could not be fetched: ${url} answered ${res.status}`,
+      );
+    }
+    for await (const chunk of res.body ?? []) {
+      clearTimeout(waiting);
+      waiting = wait();
+      chunks.push(chunk);
+    }
+  } finally {
+    clearTimeout(waiting);
   }
-  const bytes = new Uint8Array(await res.arrayBuffer());
+  const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
   if (encodeHex(await crypto.subtle.digest("SHA-256", bytes)) !== sum) {
     throw new Error(
       `the ${kind.label} bridge fetched from ${url} is not the one this package names: ` +

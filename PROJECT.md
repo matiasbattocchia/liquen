@@ -9532,6 +9532,23 @@ Known limits, read in the code and not tested:
   before its answer, is read as the owner's: a post is looked for up to a minute back
   (`CLAIM_MS`). One file is enough for it.
 
+### A slow line gets its bridge (2026-12-28) — FIXED
+
+The download of a bridge had five minutes for all of it. A line that needed more lost what had
+come, the connection's process ended on a fault, and its next start began from the first byte:
+for ever, with nothing in the run log but the fault. Tried on a line made that slow, WhatsApp's
+bridge and Telegram's were each cut with nearly nine tenths in.
+
+What is bounded now is the silence: sixty seconds without a byte, connecting included, and the
+download is given up. However long it takes, a line that goes on gets the bridge. The run log
+says when a download starts, so a connection that is not up yet says why.
+
+Open:
+
+- A sign-in waits two minutes for the connection to come up, and says nothing listens there when
+  a download takes longer. It goes on meanwhile, and the sign-in works once it is done.
+- A download that is cut starts from the first byte again.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

@@ -95,6 +95,68 @@ Deno.test("bridgeBinary: a refusal from the release names the URL and its status
   );
 });
 
+/** A line that hands the bridge out a byte at a time, and stops for good after `stop`: null
+ *  sends it whole, 0 never answers. */
+function line(stop: number | null) {
+  const over = Promise.withResolvers<Response>();
+  const served = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen: () => {} }, () => {
+    if (stop === 0) return over.promise;
+    let at = 0;
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        async pull(c) {
+          if (at === stop) return await new Promise(() => {});
+          if (at === bytes.length) return c.close();
+          await new Promise((r) => setTimeout(r, 60));
+          c.enqueue(bytes.slice(at, ++at));
+        },
+      }),
+    );
+  });
+  const fetchApi =
+    ((_: string, init?: RequestInit) =>
+      fetch(`http://127.0.0.1:${served.addr.port}/`, init)) as typeof fetch;
+  const close = () => {
+    over.resolve(new Response());
+    return served.shutdown();
+  };
+  return { fetchApi, close };
+}
+
+Deno.test("bridgeBinary: a slow line gets the bridge, however far past the silence allowed it takes", async () => {
+  const { fetchApi, close } = line(null);
+  try {
+    await Promise.all(BRIDGES.map(async (kind) => {
+      const cache = await Deno.makeTempDir();
+      const began = Date.now();
+      const path = await bridgeBinary(kind, { ...RELEASE, cache, fetchApi, silentMs: 1_000 });
+      assertEquals(Date.now() - began > 1_000, true);
+      assertEquals(await Deno.readFile(path), bytes);
+    }));
+  } finally {
+    await close();
+  }
+});
+
+Deno.test("bridgeBinary: a line that goes silent is given up, before an answer or after some of it, and nothing is kept", async () => {
+  for (const stop of [0, 5]) {
+    const { fetchApi, close } = line(stop);
+    try {
+      await Promise.all(BRIDGES.map(async (kind) => {
+        const cache = await Deno.makeTempDir();
+        await assertRejects(
+          () => bridgeBinary(kind, { ...RELEASE, cache, fetchApi, silentMs: 1_000 }),
+          DOMException,
+          "went silent",
+        );
+        assertEquals([...Deno.readDirSync(cache)], []);
+      }));
+    } finally {
+      await close();
+    }
+  }
+});
+
 Deno.test("buildOf: a machine with no build, and a bridge with no release, are told to name one", () => {
   assertThrows(
     () => buildOf(WHATSAPP, { ...RELEASE, platform: null }),
