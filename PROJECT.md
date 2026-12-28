@@ -8943,7 +8943,7 @@ is told, and `liquen status` lists it. The row, its conversations and their hist
 done soon after upgrading: what an account hears until then is not in the log, and comes with
 the sign-in's history, which wakes nobody and reaches back to the last line heard, within
 `historyDays`. 0.1.88 had no Telegram bridge of its own, so an org that uses Telegram goes from
-0.1.87 to 0.1.89.
+0.1.87 to 0.1.89 or later.
 
 **On WhatsApp, the restart into this version waits for a quiet moment.** The bridge 0.1.87
 runs, v0.2.1, holds what WhatsApp had queued for the number in memory for up to 90 seconds
