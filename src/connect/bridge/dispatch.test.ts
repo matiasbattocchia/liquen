@@ -5,7 +5,7 @@ import type { Draft, Event, EventId, MessageEvent } from "../../types.ts";
 import { BRIDGES } from "../bridges.ts";
 import { DispatchError, SignedOut, Unconfirmed } from "../errors.ts";
 import { Unreached } from "../http.ts";
-import { FloodWait } from "./call.ts";
+import { FloodWait, Unsupported } from "./call.ts";
 import { RETRY_BACKOFF_MS } from "../../store/sweep.ts";
 import {
   type BridgeDispatchDeps,
@@ -15,7 +15,7 @@ import {
   sendThrough,
   type Sent,
 } from "./dispatch.ts";
-import { fakeBridge, refusal } from "./testing.ts";
+import { CAN, fakeBridge, refusal } from "./testing.ts";
 
 const [WHATSAPP, TELEGRAM] = BRIDGES;
 const ID = "018f0000-0000-7000-8000-000000000001" as EventId;
@@ -448,8 +448,12 @@ Deno.test("sendThrough: what may have gone out is unconfirmed; what did not keep
   assert(flood instanceof FloodWait && flood.seconds === 30);
   // it will not: a refusal, what it cannot do, an account signed out
   assertEquals(class_(await failing(refusal(422, "refused"))), [DispatchError, 422]);
-  assertEquals(class_(await failing(refusal(501, "unsupported"))), [DispatchError, 422]);
+  assertEquals(class_(await failing(refusal(501, "unsupported"))), [Unsupported, 422]);
   assertEquals(class_(await failing(refusal(404, "unknown_session")))[0], SignedOut);
+  // a bridge that sends nothing is not asked to
+  const mute = fakeBridge({ "GET /capabilities": { ...CAN, dispatch: { sends: false } } });
+  await assertRejects(() => sendThrough(mute.bridge, "549@acme", CALL), Unsupported);
+  assertEquals(mute.calls, []);
 });
 
 Deno.test("sendThrough: a bridge nobody reached sent nothing; one that took the call and hung up may have", async () => {

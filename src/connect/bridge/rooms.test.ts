@@ -1,8 +1,9 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import { BRIDGES } from "../bridges.ts";
 import { DispatchError } from "../errors.ts";
+import { Unsupported } from "./call.ts";
 import { bridgeRooms } from "./rooms.ts";
-import { fakeBridge, refusal } from "./testing.ts";
+import { CAN, fakeBridge, refusal } from "./testing.ts";
 
 const [WHATSAPP, TELEGRAM] = BRIDGES;
 const OWN = "5491100000000";
@@ -125,6 +126,29 @@ Deno.test("rooms: join goes by the handle or by the link, and one that asks its 
     { handle: "@mendoza_dev" },
     { link: "https://t.me/+abc" },
   ]);
+});
+
+Deno.test("rooms: what the bridge does not serve is refused without asking it, and a direct chat is the address as written", async () => {
+  const { calls, reach } = fakeBridge({
+    "GET /capabilities": {
+      ...CAN,
+      people: undefined,
+      members: undefined,
+      chats: { join: ["link"] },
+    },
+  });
+  const port = bridgeRooms(TELEGRAM, reach);
+  assertEquals(await port.open!({ ...actor, members: ["777000111"], kind: "direct" }), {
+    address: "777000111",
+    kind: "direct",
+  });
+  await assertRejects(() => port.members!({ ...actor, conversation: "-1" }), Unsupported);
+  await assertRejects(
+    () => port.join!({ ...actor, conversation: "@mendoza_dev" }),
+    Unsupported,
+    "does not serve `chats.join.handle`",
+  );
+  assertEquals(calls, []);
 });
 
 Deno.test("rooms: a handle the platform writes by itself is its own mention", async () => {

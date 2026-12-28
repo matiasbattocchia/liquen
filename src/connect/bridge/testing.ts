@@ -5,6 +5,7 @@ import type { ConnectionRow, MembershipRow } from "../../store/connections.ts";
 import { newId } from "../../store/id.ts";
 import type { ReadQuery } from "../../store/log.ts";
 import type { Draft, Event } from "../../types.ts";
+import { type Capabilities, capabilitiesOf } from "./call.ts";
 import type { Bridge } from "./child.ts";
 import type { BridgeConfig } from "./config.ts";
 import type { BridgeKind } from "./kind.ts";
@@ -24,12 +25,31 @@ export interface Call {
 /** What a route answers: a JSON body, a whole response, or either worked out of the call. */
 export type Route = unknown | ((call: Call) => unknown);
 
+/** What a bridge that serves everything says it can do: the account's history by reading it,
+ *  as Telegram's. */
+export const CAN: Capabilities = {
+  contract: "2.1",
+  delivery: ["push", "pull"],
+  pairing: { steps: ["code", "password"] },
+  filter: {},
+  chats: { list: "all", join: ["link", "handle"] },
+  history: { at_pairing: false, read: "page" },
+  members: {},
+  people: {},
+  media: {},
+  dispatch: { sends: true },
+};
+/** The history of a bridge whose pairing brings it, as WhatsApp's. */
+export const AT_PAIRING: Capabilities["history"] = { at_pairing: true, read: null };
+
 /** A bridge answering by `METHOD /path`, each call recorded; no route is a 404 with no
- *  body, as something between would answer. `reach` finds an account's session on it, named
- *  `<account>@acme`. */
+ *  body, as something between would answer. It serves everything (`CAN`) unless its
+ *  `GET /capabilities` says otherwise, which is asked without a record. `reach` finds an
+ *  account's session on it, named `<account>@acme`. */
 export function fakeBridge(
-  routes: Record<string, Route> = {},
+  over: Record<string, Route> = {},
 ): { bridge: Bridge; reach: Reach; calls: Call[] } {
+  const routes: Record<string, Route> = { "GET /capabilities": CAN, ...over };
   const calls: Call[] = [];
   const answer = async (input: string | URL | Request, init?: RequestInit) => {
     init?.signal?.throwIfAborted();
@@ -41,7 +61,7 @@ export function fakeBridge(
       headers: new Headers(init?.headers),
       ...(typeof init?.body === "string" ? { body: JSON.parse(init.body) } : {}),
     };
-    calls.push(call);
+    if (call.path !== "/capabilities") calls.push(call);
     const route = routes[`${call.method} ${call.path}`];
     if (route === undefined) return new Response(null, { status: 404 });
     const said = typeof route === "function" ? await route(call) : route;
@@ -52,6 +72,7 @@ export function fakeBridge(
     token: "tok",
     fetch: answer as typeof fetch,
     where: "http://bridge",
+    can: () => capabilitiesOf(bridge),
   };
   return {
     bridge,
@@ -90,7 +111,7 @@ export function fakeDoor(
 ) {
   const account = opts.account ?? "5491100000000";
   const { bridge, calls } = fakeBridge({
-    "GET /capabilities": { contract: "2.1", history: { at_pairing: true } },
+    "GET /capabilities": { ...CAN, history: AT_PAIRING },
     [`PUT /sessions/${account}@acme/filter`]: {},
     [`DELETE /sessions/${account}@acme`]: {},
     ...routes,

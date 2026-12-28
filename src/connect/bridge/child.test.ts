@@ -77,6 +77,27 @@ Deno.test("bridgeReach: null is the bridge liquen runs, on its socket and the va
   }
 });
 
+Deno.test("bridgeReach: what a bridge can do is asked once for a while, and again when it did not say", async () => {
+  let asked = 0;
+  const server = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen: () => {} }, () => {
+    asked++;
+    return asked === 1
+      ? Response.json({ code: "unavailable" }, { status: 503 })
+      : Response.json({ contract: "2.1", people: {} });
+  });
+  try {
+    const reach = bridgeReach(TELEGRAM, "/org/data", vault(), () => "t");
+    const url = `http://127.0.0.1:${server.addr.port}`;
+    await assertRejects(async () => await (await reach(url)).can());
+    for (let i = 0; i < 3; i++) {
+      assertEquals(await (await reach(url)).can(), { contract: "2.1", people: {} });
+    }
+    assertEquals(asked, 2);
+  } finally {
+    await server.shutdown();
+  }
+});
+
 Deno.test("ingestToken: the vault's for the bridge liquen runs, the shared secret for another; none refuses to bind", async () => {
   const creds = vault();
   const own = await ingestToken(WHATSAPP, null, creds, () => "never read");

@@ -46,7 +46,7 @@ export async function pullSession(
           "POST",
           `${sessionPath(session)}/pull`,
           { after, wait: WAIT_S },
-          { signal },
+          { signal, needs: "delivery.pull" },
         ),
       tries,
     );

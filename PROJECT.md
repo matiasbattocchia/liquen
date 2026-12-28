@@ -9078,6 +9078,22 @@ in the shared connector, so both services have it:
   row stands, and again when the session says it is connected. The sign-in's note may still
   give the address alone.
 
+### A bridge is asked only for what it serves (2026-12-27) — FIXED
+
+A server of the contract that declared no history to read and nobody to tell of was asked for
+both all the same. A sign-in owed the history wherever the pairing brought none, so the list
+of chats was asked for every minute, refused with a 501 each time and never let go. Each
+stranger who wrote had their profile asked for, three seconds apart, with their address in the
+run log. The contract says it plainly: a key that is missing means unsupported.
+
+Every call that some bridge may not take names the capability it needs now, and `ask` makes no
+call whose capability the bridge does not declare. The calls are the people, the list of chats,
+the history, the members, the ways into a room, a pairing's steps and its delivery, the filter,
+the files and the sends. The history a pairing asks for (`history_since`, `no_history`) goes
+only to a bridge that brings one. The run log names no person or chat for a profile or a
+history that failed. The dispatcher's own lines (`sent →`, `FAILED →`) name the chat as they
+always did.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

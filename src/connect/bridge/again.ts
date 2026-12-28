@@ -16,7 +16,7 @@ const RETRY_MS = 1_000;
 const RETRY_CAP_MS = 30_000;
 
 /** Whether `err` says the same call would be refused again. */
-const refused = (err: unknown): boolean =>
+export const refused = (err: unknown): boolean =>
   err instanceof DispatchError && err.code !== undefined && err.code < 500 && err.code !== 429;
 
 export interface AgainOptions {

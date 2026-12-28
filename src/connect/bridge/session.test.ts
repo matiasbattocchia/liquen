@@ -1,7 +1,7 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import { DispatchError, SignedOut } from "../errors.ts";
 import { endSession, hear, reachOf, sessionOf, statusOf } from "./session.ts";
-import { fakeBridge, refusal } from "./testing.ts";
+import { CAN, fakeBridge, refusal } from "./testing.ts";
 
 const AT = "/sessions/549@acme";
 
@@ -23,6 +23,10 @@ Deno.test("hear: every chat of the account, or its chat with itself alone, as th
     { revision: "self", mode: "none", watch: ["self"], ignore: [] },
     { revision: "all", mode: "all", watch: [], ignore: [] },
   ]);
+  // a bridge that keeps no rule is told none
+  const plain = fakeBridge({ "GET /capabilities": { ...CAN, filter: undefined } });
+  await hear(plain.bridge, "549@acme", true);
+  assertEquals(plain.calls, []);
 });
 
 Deno.test("endSession: the bridge is told, and a session it does not hold is out already", async () => {

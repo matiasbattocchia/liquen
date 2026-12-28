@@ -82,11 +82,11 @@ Deno.test("bio: a flood wait holds every read until it is out", async () => {
     now: c.now,
     sleep: c.sleep,
     gapMs: 0,
-    onError: (u) => failed.push(u),
+    onError: (err) => failed.push(String(err)),
   });
   assertEquals(await bios.of("1", 60_000), undefined);
   assertEquals(c.slept, [17_000]);
-  assertEquals(failed, ["1"]);
+  assertEquals(failed, ["Error: too many reads"]);
   // not remembered: asked again, and read
   assertEquals(await bios.of("1", 60_000), "ok");
 });

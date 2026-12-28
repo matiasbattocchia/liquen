@@ -18,7 +18,7 @@
 
 import type { ContactPort } from "../../xi.ts";
 import { DispatchError, SignedOut } from "../errors.ts";
-import { answerOf, sessionPath } from "./call.ts";
+import { answerOf, sessionPath, Unsupported } from "./call.ts";
 import type { Reach } from "./session.ts";
 
 /** A person as the bridge answers them. */
@@ -31,7 +31,8 @@ export interface Person {
 }
 
 /** Who an address reaches on the platform; null for nobody. A run of digits the bridge
- *  knows nobody by is asked again as the phone number it may be. */
+ *  knows nobody by is asked again as the phone number it may be. Throws `Unsupported` where
+ *  the bridge tells of nobody. */
 export async function personAt(
   reach: Reach,
   connection: string,
@@ -40,7 +41,7 @@ export async function personAt(
   const { bridge, session } = await reach(connection);
   try {
     const path = `${sessionPath(session)}/people/${encodeURIComponent(address)}`;
-    const found = await answerOf<Person>(bridge, "GET", path);
+    const found = await answerOf<Person>(bridge, "GET", path, undefined, { needs: "people" });
     return found.on_platform ? found : null;
   } catch (err) {
     if (!(err instanceof DispatchError && err.code === 404) || err instanceof SignedOut) throw err;
@@ -48,12 +49,20 @@ export async function personAt(
   }
 }
 
+/** The same, for a call that goes to them next: where the bridge tells of nobody, the address
+ *  is them as written, and the call itself says whether it reaches anybody. */
+export const reached: typeof personAt = (reach, connection, address) =>
+  personAt(reach, connection, address).catch((err) => {
+    if (err instanceof Unsupported) return { address, on_platform: true };
+    throw err;
+  });
+
 /** Bind the port to the org's bridge, asked for on each call. */
 export function bridgeContact(reach: Reach): ContactPort {
   return {
     write: async ({ connection, address, name, remove }) => {
       const { bridge, session } = await reach(connection);
-      const who = await personAt(reach, connection, address);
+      const who = await reached(reach, connection, address);
       const out = await answerOf<{ name?: string }>(
         bridge,
         "POST",

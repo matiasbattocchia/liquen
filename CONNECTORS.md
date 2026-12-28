@@ -538,11 +538,21 @@ What each bridge hands over, item by item, and what liquen does with it is that 
 `CONTRACT.md`. A change to what the ingest reads changes its column there. liquen speaks
 contract 2.1, and a bridge before it is refused in a sentence that says so.
 
+**A bridge is asked only for what it serves.** Its `GET /capabilities` says what that is, and
+liquen keeps the answer for a minute (`Bridge.can`). A call that not every bridge takes names
+the capability it needs (`needs`, `call.ts`), and where the bridge does not declare it the
+call is not made: it is `Unsupported`, for good. What can go on without it does. No history is
+owed where the bridge neither brings it with the pairing nor pages it, nobody's about is read
+where it tells of nobody, a file it does not hand over is a placeholder, and an account is
+heard whole where it keeps no rule, the log's gate leaving out the rest. None of that is said
+in the run log, since nothing failed. A bridge of either service may serve less than the
+other, or than an earlier release of its own.
+
 | File | What it is |
 |---|---|
 | `kind.ts` | what tells one bridge from another |
 | `child.ts`, `release.ts` | the bridge liquen runs, or the one `bridgeUrl` names; the release and its checksums |
-| `call.ts` | one call, and what its refusal means |
+| `call.ts` | one call, what the bridge has to serve for it, and what its refusal means |
 | `pairing.ts`, `signin.ts` | a sign-in: the pairing, followed until the account is in, and the map it writes |
 | `session.ts` | a session's standing, its rule, its end |
 | `ingest.ts`, `files.ts`, `entities.ts`, `bio.ts` | what the bridge says, read into the log: the lines, their files, a text's formatting, a stranger's about |
@@ -642,7 +652,9 @@ a group's does not wait. `connections.<service>.bios: false` reads none.
 
 **The address book** (`XiPorts.contact`) is the account's: `lookup` finds its entries by
 name or number, `write` saves a person or takes them out, `profile` asks who an address
-reaches and answers the name they go by and their about text.
+reaches and answers the name they go by and their about text. Where the bridge tells of
+nobody, `write` and `rooms.open` take the address as written, and `profile` fails, which says
+nothing of whether anybody is there.
 
 **The rooms** (`XiPorts.rooms`) go through the bridge's `/chats` routes. One person unnamed
 is their own chat, resolved to the address their lines arrive under; a list named by

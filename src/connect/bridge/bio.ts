@@ -31,7 +31,7 @@ export interface BioDeps {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   gapMs?: number;
-  onError?: (user: string, err: unknown) => void;
+  onError?: (err: unknown) => void;
 }
 
 export interface Bios {
@@ -71,7 +71,7 @@ export function createBios(deps: BioDeps): Bios {
         ? 60
         : undefined;
       if (wait !== undefined) await sleep(wait * 1_000);
-      deps.onError?.(user, err);
+      deps.onError?.(err);
       return undefined;
     }
   };

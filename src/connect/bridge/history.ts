@@ -1,6 +1,7 @@
 /**
  * connect/bridge/history.ts — an account's history, read chat by chat, on a bridge whose
- * pairing brings none by itself (`history.at_pairing`).
+ * pairing brings none by itself and that pages it (`readable`). Where the bridge does
+ * neither, nothing is owed and nothing is asked.
  *
  * The sign-in writes what is owed on the account's row, `extra.history`: every chat's lines
  * from `since`, where the listening stopped (`connect/history.ts`), until the sign-in, after
@@ -15,10 +16,15 @@
 
 import type { ConnectionRow, Connections } from "../../store/connections.ts";
 import { again } from "./again.ts";
-import { answerOf, pagesOf, sessionPath } from "./call.ts";
+import { answerOf, type Capabilities, pagesOf, serves, sessionPath } from "./call.ts";
 import type { Bridge } from "./child.ts";
 import type { BridgeIngest } from "./ingest.ts";
 import type { BridgeBatch } from "./wire.ts";
+
+/** Whether a bridge's accounts have their history read so: it brings none with the pairing,
+ *  and lists the chats and pages each one's lines. */
+export const readable = (can: Capabilities): boolean =>
+  !can.history?.at_pairing && serves(can, "history.read") && serves(can, "chats.list");
 
 /** The lines a sign-in left to be read. */
 export interface Owed {
@@ -83,7 +89,7 @@ export async function readHistory(
       }
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
-      onError(new Error(`the history of ${chat.address}: ${why}`));
+      onError(new Error(`a chat's history is passed over: ${why}`));
     }
   }
   if (signal.aborted) return;

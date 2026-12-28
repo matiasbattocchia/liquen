@@ -7,7 +7,7 @@ import { FloodWait } from "./call.ts";
 import { ingestUrlOf } from "./config.ts";
 import type { BridgeKind } from "./kind.ts";
 import { follow, land, openPairing, type Pairing, settle, type Step } from "./pairing.ts";
-import { type Call, each, fakeDoor, refusal } from "./testing.ts";
+import { type Call, CAN, each, fakeDoor, refusal } from "./testing.ts";
 
 const [WHATSAPP, TELEGRAM] = BRIDGES;
 
@@ -257,9 +257,7 @@ Deno.test("land: --self hears its chat with itself alone, marks the row and impo
   for (const kind of BRIDGES) {
     const { address } = ACCOUNT[kind.service];
     const session = `${address}@acme`;
-    const w = world(kind, {
-      "GET /capabilities": { contract: "2.1", history: { at_pairing: false } },
-    });
+    const w = world(kind, { "GET /capabilities": CAN });
     await land(w.door, { address, session }, { agent: "ana", mode: "self" }, NOW);
     assertEquals(asks(w.calls, `PUT /sessions/${session}/filter`), [
       { revision: "self", mode: "none", watch: ["self"], ignore: [] },
@@ -329,14 +327,26 @@ Deno.test("land: a shared account is nobody's: a credentialed row, no membership
 
 Deno.test("land: a platform that hands over no history with the pairing leaves it owed on the row", async () => {
   const heard = new Date(Date.parse(NOW) - 86_400_000).toISOString();
-  const w = world(TELEGRAM, {
-    "GET /capabilities": { contract: "2.1", history: { at_pairing: false } },
-  }, { heard });
+  const w = world(TELEGRAM, { "GET /capabilities": CAN }, { heard });
   const account = { address: "700100", session: "700100@acme" };
   await land(w.door, account, { agent: "ana" }, NOW);
   const owed = w.connections[0].extra?.history as { since: string; until: string };
   assertEquals(owed.since, heard);
   assertEquals(owed.until, w.connections[0].extra?.connected_at);
+});
+
+Deno.test("a sign-in to a bridge that hands over no history, whichever way, is asked for none and owes none", async () => {
+  for (const kind of BRIDGES) {
+    const { address } = ACCOUNT[kind.service];
+    const w = world(kind, {
+      "GET /capabilities": { ...CAN, history: { at_pairing: false, read: null } },
+    });
+    await openPairing(w.door, { agent: "ana" });
+    const [body] = asks(w.calls, "POST /sessions");
+    assertEquals([body!.history_since, body!.no_history], [undefined, undefined]);
+    await land(w.door, { address, session: `${address}@acme` }, { agent: "ana" }, NOW);
+    assertEquals(w.connections[0].extra?.history, null);
+  }
 });
 
 Deno.test("settle: the ticket judges the account by its address and its phone, and it lands", async () => {

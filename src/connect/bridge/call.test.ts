@@ -1,8 +1,18 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { BRIDGES } from "../bridges.ts";
 import { DispatchError, SignedOut, Unconfirmed } from "../errors.ts";
-import { answerOf, ask, bridgeError, capabilitiesOf, FloodWait, OldBridge } from "./call.ts";
-import { fakeBridge, refusal } from "./testing.ts";
+import { Unreached } from "../http.ts";
+import {
+  answerOf,
+  ask,
+  bridgeError,
+  FloodWait,
+  OldBridge,
+  serves,
+  speaking,
+  Unsupported,
+} from "./call.ts";
+import { CAN, fakeBridge, refusal } from "./testing.ts";
 
 Deno.test("a call names the contract and carries the token; its body goes as JSON", async () => {
   const { bridge, calls } = fakeBridge({ "POST /x": { ok: true } });
@@ -43,11 +53,14 @@ Deno.test("a refusal is an error of the class the retry reads, in the bridge's w
     "still running",
   ]);
   assertEquals(await of(refusal(501, "unsupported", "no lists here")), [
-    DispatchError,
+    Unsupported,
     422,
     "no lists here",
   ]);
   assertEquals((await of(refusal(504, "unconfirmed"))).slice(0, 2), [Unconfirmed, 504]);
+  // the status decides, though the body breaks off
+  const broken = new ReadableStream({ start: (c) => c.error(new Error("connection reset")) });
+  assertEquals((await of(new Response(broken, { status: 504 }))).slice(0, 2), [Unconfirmed, 504]);
   assertEquals((await of(refusal(404, "unknown_session", "gone"))).slice(0, 2), [SignedOut, 401]);
   assertEquals((await of(refusal(429, "rate_limited"))).slice(0, 2), [DispatchError, 429]);
   // whoever could not be seated is named
@@ -77,19 +90,62 @@ Deno.test("a bridge before liquen's contract, or with no word of one, is an old 
   const [kind] = BRIDGES;
   const says = (contract: string) => ({ "GET /capabilities": { contract } });
   for (const contract of ["2.1", "2.10", "3.0"]) {
-    const can = await capabilitiesOf(fakeBridge(says(contract)).bridge, kind);
+    const can = await speaking(fakeBridge(says(contract)).bridge, kind);
     assertEquals(can.contract, contract);
   }
   // at 2.0 a push is still a post for each batch, as at 1; with no such route it is older yet
-  for (const routes of [says("2.0"), says("1.4"), {}]) {
+  const none = { "GET /capabilities": () => new Response(null, { status: 404 }) };
+  for (const routes of [says("2.0"), says("1.4"), none]) {
     await assertRejects(
-      () => capabilitiesOf(fakeBridge(routes).bridge, kind),
+      () => speaking(fakeBridge(routes).bridge, kind),
       OldBridge,
       "liquen speaks 2.1: it needs a newer release of open-bsp-whatsmeow",
     );
   }
   // one that is ill is not an old one
   const ill = fakeBridge({ "GET /capabilities": refusal(500, "internal") });
-  const err = await assertRejects(() => capabilitiesOf(ill.bridge, kind), DispatchError);
+  const err = await assertRejects(() => speaking(ill.bridge, kind), DispatchError);
   assertEquals(err.code, 500);
+});
+
+Deno.test("serves: a key, one under it or a word of its list; what is left out, null or empty is not served", () => {
+  const can = {
+    delivery: ["push"],
+    chats: { list: "all", join: [] },
+    history: { at_pairing: false, read: null },
+    people: {},
+  };
+  const served = ["delivery", "delivery.push", "chats.list", "people"];
+  const not = [
+    ...["delivery.pull", "chats.join", "chats.join.link", "history.read", "history.at_pairing"],
+    ...["members", "pairing.steps.code"],
+  ];
+  assertEquals(served.filter((need) => !serves(can, need)), []);
+  assertEquals(not.filter((need) => serves(can, need)), []);
+});
+
+Deno.test("a call that needs what the bridge does not serve is never made, and is refused for good", async () => {
+  const { bridge, calls } = fakeBridge({
+    "GET /capabilities": { ...CAN, people: undefined },
+    "GET /people/7": {},
+  });
+  const err = await assertRejects(
+    () => ask(bridge, "GET", "/people/7", undefined, { needs: "people" }),
+    Unsupported,
+    "does not serve `people`",
+  );
+  assertEquals([err.code, calls], [422, []]);
+});
+
+Deno.test("a call whose bridge did not say what it serves was not made, however that question ended", async () => {
+  const { bridge } = fakeBridge();
+  const lost = [new Unreached("no answer", true), new Unconfirmed("gateway timeout")];
+  for (const why of lost) {
+    const away = { ...bridge, can: () => Promise.reject(why) };
+    const err = await assertRejects(
+      () => ask(away, "POST", "/x", {}, { needs: "people" }),
+      DispatchError,
+    );
+    assertEquals([err.constructor, err.code], [DispatchError, 503]);
+  }
 });

@@ -1,7 +1,8 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import { DispatchError, SignedOut } from "../errors.ts";
+import { Unsupported } from "./call.ts";
 import { bridgeContact } from "./contact.ts";
-import { fakeBridge, refusal } from "./testing.ts";
+import { CAN, fakeBridge, refusal } from "./testing.ts";
 
 const OWN = "5491100000000";
 const AT = `/sessions/${OWN}@acme`;
@@ -98,6 +99,21 @@ Deno.test("contact: a session the bridge does not hold is an account signed out,
     () => bridgeContact(reach).profile!({ connection: OWN, address: "5492615550103" }),
     SignedOut,
   );
+});
+
+Deno.test("contact: a bridge that tells of nobody is not asked who they are: the book takes the address as written, and a profile cannot be had", async () => {
+  const { calls, reach } = fakeBridge({
+    "GET /capabilities": { ...CAN, people: undefined },
+    [`POST ${AT}/dispatch`]: { name: "Vivian" },
+  });
+  const who = { connection: OWN, address: "5492605550107" };
+  await bridgeContact(reach).write!({ ...who, name: "Vivian" });
+  assertEquals(calls.map((c) => [c.method, c.body?.record]), [
+    ["POST", { organization_address: OWN, conversation_address: "5492605550107" }],
+  ]);
+  // never "nobody is there", which would refuse a send to them
+  await assertRejects(() => bridgeContact(reach).profile!(who), Unsupported);
+  assertEquals(calls.length, 1);
 });
 
 Deno.test("contact: a lookup reads the account's book, and a nameless entry is none", async () => {

@@ -19,7 +19,7 @@
 import type { RoomsPort } from "../../xi.ts";
 import { DispatchError } from "../errors.ts";
 import { answerOf, pagesOf, sessionPath } from "./call.ts";
-import { personAt } from "./contact.ts";
+import { reached } from "./contact.ts";
 import type { BridgeKind } from "./kind.ts";
 import type { Reach } from "./session.ts";
 
@@ -39,9 +39,10 @@ export function bridgeRooms(
     method: string,
     path: string,
     body?: unknown,
+    needs?: string,
   ): Promise<T> => {
     const { bridge, session } = await reach(connection);
-    return await answerOf<T>(bridge, method, `${sessionPath(session)}${path}`, body);
+    return await answerOf<T>(bridge, method, `${sessionPath(session)}${path}`, body, { needs });
   };
   const chat = (conversation: string) => `/chats/${encodeURIComponent(conversation)}`;
 
@@ -57,7 +58,7 @@ export function bridgeRooms(
             400,
           );
         }
-        const who = await personAt(reach, connection, others[0]);
+        const who = await reached(reach, connection, others[0]);
         if (!who) throw new DispatchError(`nobody on ${label} answers at ${others[0]}`, 404);
         return { address: who.address, kind, ...(who.name ? { name: who.name } : {}) };
       }
@@ -80,6 +81,8 @@ export function bridgeRooms(
           connection,
           "GET",
           `${chat(conversation)}/members?cursor=${encodeURIComponent(cursor)}`,
+          undefined,
+          "members",
         )
       );
       for await (const page of pages) seats.push(...page.members ?? []);
@@ -87,9 +90,13 @@ export function bridgeRooms(
     },
     join: async ({ connection, conversation }) => {
       const by = /^https?:\/\//.test(conversation) ? "link" : "handle";
-      const { asked } = await call<{ asked?: boolean }>(connection, "POST", "/chats/join", {
-        [by]: conversation,
-      });
+      const { asked } = await call<{ asked?: boolean }>(
+        connection,
+        "POST",
+        "/chats/join",
+        { [by]: conversation },
+        `chats.join.${by}`,
+      );
       if (asked) {
         throw new Error(
           `${conversation} takes people in one by one: its admins were asked, and the ` +

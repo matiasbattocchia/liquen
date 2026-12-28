@@ -5,9 +5,9 @@
  * `media/<id>` and holds the bytes until the item is acknowledged. A live batch's are fetched
  * before its lines are published, so a line never names a file that is not there. One that
  * will not come becomes what a bridge sends in its place, a `media_placeholder` that says
- * what the file was: at once when the bridge refuses it, and once it has failed for
- * `FILE_WAIT_MS` otherwise, since the lines behind it wait. A history's files are named the
- * same way and left on the platform.
+ * what the file was: at once when the bridge refuses it or hands over none, and once it has
+ * failed for `FILE_WAIT_MS` otherwise, since the lines behind it wait. A history's files are
+ * named the same way and left on the platform.
  *
  * What was fetched for an item that is not in yet is remembered, so the item handed over
  * again asks for nothing twice.
@@ -15,7 +15,8 @@
 
 import { saveMedia } from "../../store/media.ts";
 import type { Storage } from "../../store/storage.ts";
-import { ask, bridgeError, sessionPath } from "./call.ts";
+import { refused } from "./again.ts";
+import { ask, bridgeError, sessionPath, Unsupported } from "./call.ts";
 import type { Bridge } from "./child.ts";
 import type { BridgeBatch, BridgeContent, BridgeFile } from "./wire.ts";
 
@@ -60,14 +61,17 @@ export function createFiles(deps: FilesDeps): Files {
   const fetched = async (session: string, file: Theirs): Promise<BridgeFile | null> => {
     const id = file.uri.slice(file.uri.lastIndexOf("/") + 1);
     const path = `${sessionPath(session)}/media/${encodeURIComponent(id)}`;
-    const res = await ask(await deps.bridge(), "GET", path, undefined, { timeoutMs: FETCH_MS });
-    if (!res.ok) {
-      const refusal = await bridgeError(res);
-      const { code } = refusal;
-      if (code === undefined || code >= 500 || code === 429) throw refusal;
-      deps.onError(
-        new Error(`${file.name ?? file.mime_type} is not to be had: ${refusal.message}`),
-      );
+    let res: Response;
+    try {
+      const opts = { needs: "media", timeoutMs: FETCH_MS };
+      res = await ask(await deps.bridge(), "GET", path, undefined, opts);
+      if (!res.ok) throw await bridgeError(res);
+    } catch (err) {
+      if (!refused(err)) throw err;
+      if (!(err instanceof Unsupported)) {
+        const why = err instanceof Error ? err.message : err;
+        deps.onError(new Error(`${file.name ?? file.mime_type} is not to be had: ${why}`));
+      }
       return null;
     }
     return await saveMedia(deps.storage, new Uint8Array(await res.arrayBuffer()), {

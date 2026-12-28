@@ -268,6 +268,7 @@ export async function sendThrough(bridge: Bridge, session: string, call: SendCal
   let res: Response;
   try {
     res = await ask(bridge, "POST", `${sessionPath(session)}/dispatch`, body, {
+      needs: "dispatch.sends",
       headers: { "idempotency-key": call.key },
       timeoutMs: call.mediaUrl ? FILE_SEND_MS : SEND_MS,
     });

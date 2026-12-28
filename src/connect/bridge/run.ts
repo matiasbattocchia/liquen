@@ -40,12 +40,12 @@ import { keptToSelf } from "../self.ts";
 import { serveIngest } from "../serve.ts";
 import { exitOnStop } from "../stop.ts";
 import { type Bios, createBios } from "./bio.ts";
-import { capabilitiesOf, OldBridge } from "./call.ts";
+import { type Capabilities, OldBridge, serves, speaking } from "./call.ts";
 import { type Bridge, bridgeReach, ingestToken, runBridge } from "./child.ts";
 import { personAt } from "./contact.ts";
 import { createBridgeDispatch, sendThrough } from "./dispatch.ts";
 import { createFiles } from "./files.ts";
-import { owedOf, readHistory } from "./history.ts";
+import { owedOf, readable, readHistory } from "./history.ts";
 import { createBridgeIngest } from "./ingest.ts";
 import type { BridgeKind } from "./kind.ts";
 import { grantSender } from "./pairing.ts";
@@ -77,22 +77,24 @@ export interface SeamDeps {
 export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Promise<void>> {
   const { service } = kind;
   const { root, log, creds, storage, bridge, knobs } = deps;
-  await capabilitiesOf(await bridge(), kind).catch((err) => {
+  await speaking(await bridge(), kind).catch((err) => {
     // one that is away is the probe's to say
     if (err instanceof OldBridge) throw err;
   });
 
   const reach = reachOf(service, bridge, log);
+  /** What the org's bridge can do; one that is away can do nothing now. */
+  const able = async (): Promise<Capabilities> => await (await bridge()).can().catch(() => ({}));
 
   /** What each account's strangers wrote about themselves. */
   const bios = new Map<string, Bios>();
   const about = async (person: string, waitMs: number, account: string) => {
-    if (!(await knobs()).bios) return undefined;
+    if (!(await knobs()).bios || !serves(await able(), "people")) return undefined;
     let reads = bios.get(account);
     if (!reads) {
       reads = createBios({
         about: async (who) => (await personAt(reach, account, who))?.profile?.about ?? "",
-        onError: (who, err) => console.error(`[ingest] who ${who} is:`, messageOf(err)),
+        onError: (err) => console.error("[ingest] who a stranger is:", messageOf(err)),
       });
       bios.set(account, reads);
     }
@@ -146,7 +148,7 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
         wanted.set(what, (signal) => pullSession(session, deps(what), signal));
       }
       const owed = owedOf(row);
-      if (owed) {
+      if (owed && readable(await able())) {
         const what = `the history of ${session} from ${owed.since} to ${owed.until}`;
         wanted.set(what, (signal) => readHistory(row, session, owed, deps(what), signal));
       }

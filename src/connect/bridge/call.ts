@@ -3,7 +3,11 @@
  *
  * Every call names the major of the contract liquen speaks (`Bridge-Contract: 2`), by which
  * a refusal is `{code, message}` and a rate limit a 429. The minor is the bridge's to say:
- * from 2.1 on it posts a session's stream as it answers it (`capabilitiesOf`).
+ * from 2.1 on it posts a session's stream as it answers it (`speaking`).
+ *
+ * A bridge is asked only for what it says it serves. A call that not every bridge takes names
+ * the capability it `needs`, and one that is not among the bridge's is `Unsupported` without
+ * being made. Whoever can go on without it looks first (`serves`).
  *
  * A refusal is a `DispatchError` with the class the retry reads (`connect/errors.ts`): the
  * bridge's status, save where its word says more. A 504 may have been done, so it is
@@ -13,7 +17,7 @@
  */
 
 import { DispatchError, SignedOut, Unconfirmed } from "../errors.ts";
-import { API_TIMEOUT_MS, said, withTimeout } from "../http.ts";
+import { API_TIMEOUT_MS, said, Unreached, withTimeout } from "../http.ts";
 import type { Bridge } from "./child.ts";
 import type { BridgeKind } from "./kind.ts";
 
@@ -30,8 +34,44 @@ export class FloodWait extends DispatchError {
   }
 }
 
+/** What the bridge does not serve: this call, now or later. */
+export class Unsupported extends DispatchError {
+  constructor(message: string) {
+    super(message, 422);
+  }
+}
+
+/** What a bridge says it can do, the keys liquen reads. One it leaves out it does not
+ *  serve. */
+export interface Capabilities {
+  contract?: string;
+  delivery?: string[];
+  pairing?: { steps?: string[] };
+  filter?: unknown;
+  /** `join`: by what a chat is joined, `link` and `handle`. */
+  chats?: { list?: string; join?: string[] };
+  /** Whether a pairing brings the account's history by itself, and how it is read after. */
+  history?: { at_pairing?: boolean; read?: string | null };
+  members?: unknown;
+  people?: unknown;
+  media?: unknown;
+  dispatch?: { sends?: boolean };
+}
+
+/** Whether `need` is among what a bridge can do: a key, one under it, or a word of its list
+ *  (`people`, `history.read`, `delivery.pull`). */
+export function serves(can: Capabilities, need: string): boolean {
+  let at: unknown = can;
+  for (const key of need.split(".")) {
+    at = Array.isArray(at) ? at.includes(key) : (at as Record<string, unknown> | undefined)?.[key];
+  }
+  return Array.isArray(at) ? at.length > 0 : at !== undefined && at !== null && at !== false;
+}
+
 /** What a request carries beside its body. */
 export interface AskOptions {
+  /** The capability it takes, for one that not every bridge serves. */
+  needs?: string;
   headers?: Record<string, string>;
   /** Cuts it short. */
   signal?: AbortSignal;
@@ -40,15 +80,23 @@ export interface AskOptions {
 }
 
 /** One request at `path`, its JSON body when there is one. */
-export function ask(
+export async function ask(
   bridge: Bridge,
   method: string,
   path: string,
   body?: unknown,
-  { headers, signal, timeoutMs = API_TIMEOUT_MS }: AskOptions = {},
+  { needs, headers, signal, timeoutMs = API_TIMEOUT_MS }: AskOptions = {},
 ): Promise<Response> {
+  if (needs !== undefined) {
+    const can = await bridge.can().catch((err) => {
+      // nobody knows how that question went, and this call was not made
+      const lost = err instanceof Unreached || err instanceof Unconfirmed;
+      throw lost ? new DispatchError(err.message, 503) : err;
+    });
+    if (!serves(can, needs)) throw new Unsupported(`the bridge does not serve \`${needs}\``);
+  }
   const bounded = said(withTimeout(bridge.fetch, timeoutMs), timeoutMs);
-  return bounded(`${bridge.base}${path}`, {
+  return await bounded(`${bridge.base}${path}`, {
     method,
     ...(signal ? { signal } : {}),
     headers: {
@@ -73,9 +121,10 @@ interface Refusal {
 }
 
 /** The error a refused answer is, its body read: the bridge's own shape, or whatever stood
- *  between answered in its place, whose text is what there is. */
+ *  between answered in its place, whose text is what there is. The status decides, and a
+ *  body that breaks off takes only its words with it. */
 export async function bridgeError(res: Response): Promise<DispatchError> {
-  const text = (await res.text()).trim();
+  const text = (await res.text().catch(() => "")).trim();
   let refusal: Refusal = { message: text };
   try {
     const read = JSON.parse(text);
@@ -89,7 +138,7 @@ export async function bridgeError(res: Response): Promise<DispatchError> {
   if (res.status === 504) return new Unconfirmed(words);
   if (code === "unknown_session") return new SignedOut(words);
   if (code === "in_flight") return new DispatchError(words, 503);
-  if (res.status === 501) return new DispatchError(words, 422);
+  if (res.status === 501) return new Unsupported(words);
   if (res.status === 429) {
     const seconds = refusal.retry_after ?? Number(res.headers.get("retry-after"));
     if (seconds > 0) return new FloodWait(words, seconds);
@@ -123,25 +172,25 @@ export async function* pagesOf<T extends { next_cursor?: string | null }>(
   }
 }
 
-/** What a bridge says it can do, the keys liquen reads. */
-export interface Capabilities {
-  contract?: string;
-  /** Whether a pairing brings the account's history by itself. */
-  history?: { at_pairing?: boolean };
+/** What the bridge says it can do; one that knows no such question says nothing. */
+export async function capabilitiesOf(bridge: Bridge): Promise<Capabilities> {
+  const res = await ask(bridge, "GET", "/capabilities");
+  if (res.ok) return await res.json();
+  if (res.status !== 404) throw await bridgeError(res);
+  await res.body?.cancel();
+  return {};
 }
 
 /** A bridge that speaks an older contract than liquen does. */
 export class OldBridge extends Error {}
 
-/** What the bridge can do. Throws `OldBridge` for one before the contract liquen speaks. */
-export async function capabilitiesOf(
+/** What a bridge that speaks liquen's contract can do. Throws `OldBridge` for one before
+ *  it. */
+export async function speaking(
   bridge: Bridge,
   kind: Pick<BridgeKind, "label" | "repo">,
 ): Promise<Capabilities> {
-  const res = await ask(bridge, "GET", "/capabilities");
-  if (!res.ok && res.status !== 404) throw await bridgeError(res);
-  const can: Capabilities = res.ok ? await res.json() : {};
-  if (!res.ok) await res.body?.cancel();
+  const can = await bridge.can();
   const { contract = "1.0" } = can;
   const [major, minor = 0] = contract.split(".").map(Number);
   if (major > MAJOR || (major === MAJOR && minor >= MINOR)) return can;

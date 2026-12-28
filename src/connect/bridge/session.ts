@@ -10,7 +10,7 @@
 
 import type { ConnectionRow, Connections } from "../../store/connections.ts";
 import { SignedOut } from "../errors.ts";
-import { answerOf, ask, bridgeError, sessionPath } from "./call.ts";
+import { answerOf, ask, bridgeError, serves, sessionPath } from "./call.ts";
 import type { Bridge } from "./child.ts";
 
 /** A session's standing, the field liquen reads. */
@@ -63,6 +63,8 @@ export async function selfOf(
       bridge,
       "GET",
       `${sessionPath(session)}/people/self`,
+      undefined,
+      { needs: "people" },
     );
     return { ...(name ? { name } : {}), ...(username ? { username } : {}) };
   } catch {
@@ -70,13 +72,18 @@ export async function selfOf(
   }
 }
 
-/** Have a session hear every chat of its account; or, kept to its chat with itself (`self`),
+/** A session's rule: every chat of its account; or, kept to its chat with itself (`self`),
  *  that one alone. */
-export async function hear(bridge: Bridge, session: string, self: boolean): Promise<void> {
-  const rule = self
+export const ruleOf = (self: boolean) =>
+  self
     ? { revision: "self", mode: "none", watch: ["self"], ignore: [] }
     : { revision: "all", mode: "all", watch: [], ignore: [] };
-  await answerOf(bridge, "PUT", `${sessionPath(session)}/filter`, rule);
+
+/** Have a session hear what `ruleOf` says. A bridge that keeps no rule hands over every
+ *  chat, and the log's gate does the rest. */
+export async function hear(bridge: Bridge, session: string, self: boolean): Promise<void> {
+  if (!serves(await bridge.can(), "filter")) return;
+  await answerOf(bridge, "PUT", `${sessionPath(session)}/filter`, ruleOf(self));
 }
 
 /** Log a session out of its platform and have the bridge forget it. One it does not hold

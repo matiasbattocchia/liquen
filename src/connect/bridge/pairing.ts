@@ -32,9 +32,10 @@ import { linked } from "../health.ts";
 import { heardUntil, historySince } from "../history.ts";
 import { modeFor, modeWords } from "../mode.ts";
 import { digits, type FlowCtx, type Gate, type SignInLog } from "../signin.ts";
-import { answerOf, capabilitiesOf } from "./call.ts";
+import { answerOf, speaking, Unsupported } from "./call.ts";
 import { type Bridge, bridgeReach } from "./child.ts";
 import { type BridgeConfig, bridgeConfig, ingestUrlOf } from "./config.ts";
+import { readable } from "./history.ts";
 import type { BridgeKind } from "./kind.ts";
 import { endSession, hear, selfOf } from "./session.ts";
 
@@ -121,25 +122,33 @@ async function historyFrom(
   return historySince(at, cfg.historyDays, heard);
 }
 
-/** Open a pairing. It asks for the history the platform may hand over with it, which is
- *  what the log is missing of the account it will most likely land as: the whole window
- *  when nothing says which that is, and none for an account kept to its chat with itself. */
-export async function openPairing(door: Door, asked: Asked): Promise<Pairing> {
-  const { kind, bridge, cfg, log } = door;
-  await capabilitiesOf(bridge, kind);
+/** The history a pairing asks for, where it brings the account's by itself: what the log is
+ *  missing of the account it will most likely land as, the whole window when nothing says
+ *  which that is, and none for an account kept to its chat with itself. */
+async function historyAsked(door: Door, asked: Asked): Promise<Record<string, unknown>> {
+  const { kind, log } = door;
   const account = await guessed(door, asked);
   const since = await modeFor(log, kind.service, account, asked.mode) === "self"
     ? undefined
     : await historyFrom(door, account, new Date().toISOString());
-  return await answerOf<Pairing>(bridge, "POST", "/sessions", {
+  return since ? { history_since: since } : { no_history: true };
+}
+
+/** Open a pairing. */
+export async function openPairing(door: Door, asked: Asked): Promise<Pairing> {
+  const { kind, bridge, cfg } = door;
+  const can = await speaking(bridge, kind);
+  const body = {
     owner: tenantOf(door.root, cfg),
     ...(asked.phone ? { phone_number: digits(asked.phone) } : {}),
     delivery: cfg.delivery,
     ...(cfg.delivery === "push"
       ? { webhook_url: ingestUrlOf(kind.service, cfg, door.edgePort) }
       : {}),
-    ...(since ? { history_since: since } : { no_history: true }),
-  });
+    ...(can.history?.at_pairing ? await historyAsked(door, asked) : {}),
+  };
+  const needs = `delivery.${cfg.delivery}`;
+  return await answerOf<Pairing>(bridge, "POST", "/sessions", body, { needs });
 }
 
 /** A pairing as it stands. */
@@ -185,11 +194,12 @@ export async function follow(
       const given = await person.give(step, wrong);
       try {
         const path = `/sessions/pending/${encodeURIComponent(at.pairing)}`;
-        at = await answerOf<Pairing>(door.bridge, "POST", path, { [step]: given });
+        const needs = `pairing.steps.${step}`;
+        at = await answerOf<Pairing>(door.bridge, "POST", path, { [step]: given }, { needs });
         wrong = false;
       } catch (err) {
         // a wrong one leaves the pairing where it was
-        wrong = err instanceof DispatchError && err.code === 422;
+        wrong = err instanceof DispatchError && err.code === 422 && !(err instanceof Unsupported);
         if (!wrong) throw err;
       }
       continue;
@@ -216,9 +226,8 @@ export async function land(
   const { kind, bridge, root, cfg, log } = door;
   const { service, label } = kind;
   const mode = await modeFor(log, service, address, asked);
-  const { history } = await capabilitiesOf(bridge, kind);
   // what the pairing does not bring by itself is read after it (`history.ts`)
-  const since = mode === "self" || history?.at_pairing !== false
+  const since = mode === "self" || !readable(await speaking(bridge, kind))
     ? undefined
     : await historyFrom(door, address, opened);
   await hear(bridge, session, mode === "self");

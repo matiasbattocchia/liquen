@@ -81,7 +81,7 @@ Deno.test("history: a channel only followed is left, one the account runs is rea
   });
   assertEquals(taken, [["ours"], ["after"]]);
   assertEquals(failed.length, 1);
-  assertStringIncludes(failed[0], "the history of -3: you were removed");
+  assertStringIncludes(failed[0], "passed over: you were removed"); // and the chat not named
   assertEquals(rows.length, 1);
 });
 

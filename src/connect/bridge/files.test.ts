@@ -2,7 +2,7 @@ import { assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
 import type { Storage } from "../../store/storage.ts";
 import { fileStorage } from "../../store/storage.ts";
 import { createFiles, FILE_WAIT_MS } from "./files.ts";
-import { each, fakeBridge, refusal, type Route } from "./testing.ts";
+import { CAN, each, fakeBridge, refusal, type Route } from "./testing.ts";
 import type { BridgeBatch, BridgeFile } from "./wire.ts";
 
 const SESSION = "700100@acme";
@@ -36,10 +36,11 @@ async function withFiles(
     dropped: unknown[];
     later: (ms: number) => void;
   }) => Promise<void>,
+  can = CAN,
 ) {
   const dir = await Deno.makeTempDir();
   try {
-    const { bridge, calls } = fakeBridge({ [AT]: route });
+    const { bridge, calls } = fakeBridge({ [AT]: route, "GET /capabilities": can });
     const storage = fileStorage(dir);
     const dropped: unknown[] = [];
     let at = 0;
@@ -138,6 +139,13 @@ Deno.test("files: the one an edit put in the message's place is brought as a mes
     });
     assertStringIncludes(String(dropped[0]), "a.jpg is not to be had: gone");
   });
+});
+
+Deno.test("files: a bridge that hands over none is asked for none, and nothing is said of it", async () => {
+  await withFiles(bytes, async ({ land, asked, dropped }) => {
+    assertEquals(contentOf(await land(photo())).kind, "media_placeholder");
+    assertEquals([asked(), dropped], [0, []]);
+  }, { ...CAN, media: undefined });
 });
 
 Deno.test("files: a history's are named and left on the platform; a batch with none asks for nothing", async () => {

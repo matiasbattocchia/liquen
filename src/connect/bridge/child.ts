@@ -20,6 +20,7 @@
 
 import type { Credentials } from "../../store/credentials.ts";
 import { findRoot, orgFlag } from "../../config.ts";
+import { type Capabilities, capabilitiesOf } from "./call.ts";
 import { bridgeBinary, buildOf } from "./release.ts";
 import type { BridgeKind } from "./kind.ts";
 import { runDir } from "../../run.ts";
@@ -61,7 +62,13 @@ export interface Bridge {
   fetch: typeof fetch;
   /** Where a line says the request went: the URL, or the socket's path. */
   where: string;
+  /** What it says it can do: what it is asked for, and nothing else (call.ts). */
+  can: () => Promise<Capabilities>;
 }
+
+/** How long a bridge's word of what it can do stands before it is asked again: another
+ *  release may answer at the same place. */
+const CAN_MS = 60_000;
 
 /** The org's bridge as this process reaches it, for `bridgeUrl` as the org states it at
  *  the call: a URL over HTTP on the shared secret, or null, the socket of the bridge
@@ -74,19 +81,37 @@ export function bridgeReach(
 ): (url: string | null) => Promise<Bridge> {
   const path = bridgeSocket(kind, dir);
   let socket: typeof fetch | undefined;
+  let word: { where: string; at: number; can: Promise<Capabilities> } | undefined;
+  const at = (to: Omit<Bridge, "can">): Bridge => {
+    const bridge: Bridge = {
+      ...to,
+      can: () => {
+        if (word?.where !== to.where || Date.now() - word.at >= CAN_MS) {
+          const asked = { where: to.where, at: Date.now(), can: capabilitiesOf(bridge) };
+          word = asked;
+          // one it did not give is asked for again
+          asked.can.catch(() => word = word === asked ? undefined : word);
+        }
+        return word.can;
+      },
+    };
+    return bridge;
+  };
   return async (url) => {
-    if (url !== null) return { base: url, token: env(kind.tokenEnv) ?? "", fetch, where: url };
+    if (url !== null) {
+      return at({ base: url, token: env(kind.tokenEnv) ?? "", fetch, where: url });
+    }
     if (!socket) {
       const client = Deno.createHttpClient({ proxy: { transport: "unix", path } });
       socket = (input, init) => fetch(input, { ...init, client });
     }
     // the socket is the address: the host only names the bridge in a sentence about it
-    return {
+    return at({
       base: "http://bridge",
       token: await childToken(kind, creds),
       fetch: socket,
       where: path,
-    };
+    });
   };
 }
 
