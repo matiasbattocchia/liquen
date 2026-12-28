@@ -13,7 +13,7 @@ import { FloodWait } from "./call.ts";
 import { ingestUrlOf } from "./config.ts";
 import type { BridgeKind } from "./kind.ts";
 import { follow, land, openPairing, type Pairing, settle, type Step } from "./pairing.ts";
-import { AT_PAIRING, type Call, CAN, each, fakeDoor, refusal } from "./testing.ts";
+import { AT_PAIRING, type Call, CAN, each, fakeDoor, refusal, type Route } from "./testing.ts";
 
 const [WHATSAPP, TELEGRAM] = BRIDGES;
 
@@ -148,6 +148,33 @@ Deno.test("follow: what the pairing shows as it changes, until the account is in
     phone: "5491100000000",
   });
   assertEquals(seen, ["qr-one", "qr-two"]);
+});
+
+Deno.test("follow: a bridge that for a moment does not say how the pairing stands is asked again, for a minute, and one that refuses is not", async () => {
+  // a proxy in front of it, and the bridge itself on its way up
+  const proxy = () => new Response("<h1>Bad gateway</h1>", { status: 502 });
+  const nobody = () => Promise.reject(new Error("connection refused"));
+  for (const kind of BRIDGES) {
+    /** What comes of a pairing whose polls are answered so, one every ten seconds. */
+    const followed = async (...polls: Route[]) => {
+      const { door, calls } = world(kind, { "GET /sessions/pending/p1": each(...polls) });
+      let at = 0;
+      const now = () => at += 10_000;
+      const how = await follow(door, pending(), {}, { pollMs: 1, now }).then(
+        ({ address }) => address,
+        (err) => err.message,
+      );
+      return [how, asks(calls, "GET /sessions/pending/p1").length];
+    };
+    const { address } = ACCOUNT[kind.service];
+    const answered = () => pending();
+    assertEquals(await followed(proxy, nobody, proxy, paired(kind)), [address, 4]);
+    // each answer starts the minute again
+    const turns = Array.from({ length: 20 }, () => [proxy, answered]).flat();
+    assertEquals(await followed(...turns, paired(kind)), [address, 41]);
+    assertStringIncludes(String((await followed(nobody))[0]), "connection refused");
+    assertEquals(await followed(refusal(404, "unknown_pairing", "it is over")), ["it is over", 1]);
+  }
 });
 
 Deno.test("follow: the code and the password the platform asks for, a wrong one asked again", async () => {

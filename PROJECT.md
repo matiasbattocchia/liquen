@@ -9443,6 +9443,20 @@ Each wire says apart what it answered from what it could not be asked: a person 
 there, or an address that is nobody's, a group's or a channel's, stands as typed as before. On
 Slack a grant with no scope for the question could not ask it, so its principal is asked.
 
+### A sign-in outlasts a moment in which its bridge says nothing (2026-12-28) — FIXED
+
+A sign-in asks its bridge once a second how the pairing stands, and one failed answer ended it:
+a single 502 of a proxy in front of the bridge told the person they were not signed in, with the
+proxy's page for a reason. The pairing was open still, so whoever then typed the code left a
+session nobody owned. The rule is the one every read of a bridge has (`refused`): a refusal
+ends it, and anything else is asked again, for a minute from the first failure since the last
+answer. A WhatsApp sign-in taken up after a restart asked once by itself before that, often
+of a bridge still on its way up, and goes by the same rule now.
+
+Open: the code or the password given back is sent once. When the answer to that is lost the
+sign-in ends, and the account may be in with nobody owning its session, until it is signed in
+again.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

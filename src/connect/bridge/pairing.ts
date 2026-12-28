@@ -32,6 +32,7 @@ import { linked } from "../health.ts";
 import { heardUntil, historySince } from "../history.ts";
 import { connectAs, modeFor, modeWords } from "../mode.ts";
 import { digits, type FlowCtx, type Gate, type SignInLog } from "../signin.ts";
+import { refused } from "./again.ts";
 import { answerOf, serves, speaking, Unsupported } from "./call.ts";
 import { type Bridge, bridgeReach } from "./child.ts";
 import { type BridgeConfig, bridgeConfig, ingestUrlOf } from "./config.ts";
@@ -43,6 +44,8 @@ import { endSession, hear, ruleOf, selfOf } from "./session.ts";
 export const PAIRING_TTL_MS = 10 * 60_000;
 /** How often the bridge is asked whether the phone has answered. */
 const POLL_MS = 1_000;
+/** How long it may go on failing to say, with the person waiting: the pairing is open still. */
+const UNSAID_MS = 60_000;
 
 /** Where a sign-in happens: which bridge, and the org whose bridge it is. */
 export interface Door {
@@ -158,7 +161,7 @@ export async function openPairing(door: Door, asked: Asked): Promise<Pairing> {
 }
 
 /** A pairing as it stands. */
-export const pairingOf = ({ bridge }: Pick<Door, "bridge">, id: string): Promise<Pairing> =>
+const pairingOf = ({ bridge }: Pick<Door, "bridge">, id: string): Promise<Pairing> =>
   answerOf<Pairing>(bridge, "GET", `/sessions/pending/${encodeURIComponent(id)}`);
 
 /** What a pairing may ask the person for. */
@@ -184,10 +187,15 @@ export async function follow(
   door: Pick<Door, "bridge">,
   opened: Pairing,
   person: Person,
-  { signal, pollMs = POLL_MS }: { signal?: AbortSignal; pollMs?: number } = {},
+  { signal, pollMs = POLL_MS, now = () => performance.now() }: {
+    signal?: AbortSignal;
+    pollMs?: number;
+    now?: () => number;
+  } = {},
 ): Promise<Paired> {
   let at = opened;
   let wrong = false;
+  let unsaid: number | undefined; // since when the bridge has failed to say how it stands
   while (true) {
     if (at.status === "paired" && at.address) {
       const { address, phone, session = address } = at;
@@ -215,7 +223,13 @@ export async function follow(
     }
     await person.show?.(at);
     await new Promise((r) => setTimeout(r, pollMs));
-    at = await pairingOf(door, at.pairing);
+    try {
+      at = await pairingOf(door, at.pairing);
+      unsaid = undefined;
+    } catch (err) {
+      unsaid ??= now();
+      if (refused(err) || now() - unsaid >= UNSAID_MS) throw err;
+    }
   }
 }
 
@@ -256,8 +270,8 @@ async function written(
       organization_id: tenantOf(root, cfg),
       delivery: cfg.delivery,
       ...(agent ? { mirrors: { self: address } } : {}),
-      // one that imports none leaves what an earlier one is owed (`history.ts`); an account
-      // removed since comes in as a new one, owed nothing
+      // one that imports none leaves what an earlier one is owed (`history.ts`), save to an
+      // account removed since
       ...(since ? { history: { since, opened, until: now } } : removed ? { history: null } : {}),
     },
   }, mode);

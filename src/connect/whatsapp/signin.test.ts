@@ -1,7 +1,7 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import type { TicketRow } from "../../store/credentials.ts";
 import type { Pairing } from "../bridge/pairing.ts";
-import { each, fakeDoor } from "../bridge/testing.ts";
+import { each, fakeDoor, type Route } from "../bridge/testing.ts";
 import type { FlowCtx } from "../signin.ts";
 import { fakeGate, ticket } from "../testing.ts";
 import { KIND } from "./release.ts";
@@ -23,7 +23,7 @@ const PAIRED: Pairing = {
 const ANA = ticket("t1", { service: "whatsapp", agentId: "ana" });
 
 /** One pairing as main runs it: the bridge answers `first`, then each of `polls`. */
-function pairing(t: TicketRow, first: Pairing, ...polls: Pairing[]) {
+function pairing(t: TicketRow, first: Pairing, ...polls: Route[]) {
   const at = fakeDoor(KIND, {
     "POST /sessions": first,
     "GET /sessions/pending/p1": each(...polls),
@@ -61,8 +61,9 @@ Deno.test("WhatsApp by number: it rides the pairing, and the code to type is the
   ]);
 });
 
-Deno.test("WhatsApp: a restart goes on from the noted pairing, opening none", async () => {
-  const p = pairing({ ...ANA, extra: { pending: "p7" } }, pending(), pending(), PAIRED);
+Deno.test("WhatsApp: a restart goes on from the noted pairing, opening none, its bridge still on its way up", async () => {
+  const none = () => Promise.reject(new Error("connection refused"));
+  const p = pairing({ ...ANA, extra: { pending: "p7" } }, pending(), none, pending(), PAIRED);
   await p.run();
   assertEquals(p.creates(), []);
   assertEquals(p.calls[0].path, "/sessions/pending/p7");

@@ -9,14 +9,7 @@
 
 import type { Mode } from "../../store/connections.ts";
 import type { SignInFlow, Word } from "../signin.ts";
-import {
-  follow,
-  openPairing,
-  type Pairing,
-  PAIRING_TTL_MS,
-  pairingOf,
-  settle,
-} from "../bridge/pairing.ts";
+import { follow, openPairing, type Pairing, PAIRING_TTL_MS, settle } from "../bridge/pairing.ts";
 import { type DoorOptions, doorway } from "../bridge/signin.ts";
 import { SPEC } from "./config.ts";
 import { KIND } from "./release.ts";
@@ -54,7 +47,8 @@ export function createWhatsappSignIn(opts: DoorOptions = {}): SignInFlow {
         opened?: string;
       };
       let pairing: Pairing;
-      if (pending) pairing = await pairingOf(at, pending);
+      // how a noted one stands is what `follow` asks next
+      if (pending) pairing = { pairing: pending, status: "pending" };
       else {
         pairing = await openPairing(at, {
           ...(t.agentId ? { agent: t.agentId } : {}),
