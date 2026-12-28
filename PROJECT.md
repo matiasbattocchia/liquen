@@ -9094,6 +9094,33 @@ only to a bridge that brings one. The run log names no person or chat for a prof
 history that failed. The dispatcher's own lines (`sent →`, `FAILED →`) name the chat as they
 always did.
 
+### A sign-in's history is owed until it is in (2026-12-27) — FIXED
+
+Two ways lost lines for good, both found in review. A second sign-in wrote what was owed anew,
+from the last line heard, so whatever the first one's reading had not reached was forgotten as
+soon as one live line had come. And a session that ended half way through refused every chat
+left, each was passed over as if the platform had refused that chat, and the history was
+marked as read.
+
+- **What is owed is only ever extended.** A sign-in that finds some of it owed keeps its start.
+  The mark says up to where it was read (`read`), which a reading writes in a field of its own,
+  so one that ends behind a new sign-in does not take that one's away.
+- **Only a chat's own refusal passes a chat over** (`ChatRefused`: `unknown_chat`,
+  `unknown_peer`, `refused`). Anything else that is final ends the reading, which starts again
+  within a minute while the account is signed in.
+- **On WhatsApp it stays owed.** Its pairing brings the history by itself and no word says when
+  all of it is in, so each pairing asks from where the first one owed began. The cost is
+  bringing again what the log holds, which merges by its id, at a sign-in and no other time.
+- **A line said while the account was signing in woke nobody**, since a history brought it. The
+  row keeps when the pairing was opened, and a line from then until the row stood is taken as
+  a live one, its file with it, unless the log holds it already. Ending the history at the
+  opening instead would have lost the lines said before the login, where Telegram's live
+  stream begins.
+
+Open: a WhatsApp number signed in again has a live row while its pairing goes on, so a history
+its phone hands over in the second or two before the sign-in lands reads the old mark, and a
+line said during the pairing is history there.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

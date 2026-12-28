@@ -1,22 +1,25 @@
 /**
- * connect/bridge/history.ts — an account's history, read chat by chat, on a bridge whose
- * pairing brings none by itself and that pages it (`readable`). Where the bridge does
- * neither, nothing is owed and nothing is asked.
+ * connect/bridge/history.ts — an account's history: what its row says is still owed, and the
+ * reading of it, chat by chat, on a bridge whose pairing brings none by itself and that pages
+ * it (`readable`). Where the bridge does neither, nothing is owed and nothing is asked.
  *
  * The sign-in writes what is owed on the account's row, `extra.history`: every chat's lines
- * from `since`, where the listening stopped (`connect/history.ts`), until the sign-in, after
- * which the lines come by themselves. The connection's process reads them behind the live
- * ones, a page at a time, and takes the mark off the row once every chat is in. One cut short
- * by a restart begins again, and what it had brought merges by its id. The files are named
- * and left on the platform, as a pairing's are.
+ * from `since`, where the listening stopped (`connect/history.ts`), to the sign-in. It only
+ * ever grows: a sign-in that finds some of it still owed keeps its start. The connection's
+ * process reads it behind the live lines, a page at a time, and writes on the mark that it is
+ * read once every chat is in. One cut short, by a restart or by a session that ends, begins
+ * again, and what it had brought merges by its id. Where the pairing brings the history itself
+ * nobody says when all of it is in, so there it stays owed, and each pairing asks for it from
+ * the same start. The files are named and left on the platform either way.
  *
- * A chat the bridge refuses is said and passed over; any other failure is waited out
- * (`again.ts`), a rate limit for as long as the platform asks.
+ * A chat's own refusal is said and the chat passed over. The session's ends the reading and
+ * leaves it owed; any other failure is waited out (`again.ts`), a rate limit for as long as the
+ * platform asks.
  */
 
-import type { ConnectionRow, Connections } from "../../store/connections.ts";
+import { type ConnectionRow, type Connections, selfOnly } from "../../store/connections.ts";
 import { again } from "./again.ts";
-import { answerOf, type Capabilities, pagesOf, serves, sessionPath } from "./call.ts";
+import { answerOf, type Capabilities, ChatRefused, pagesOf, serves, sessionPath } from "./call.ts";
 import type { Bridge } from "./child.ts";
 import type { BridgeIngest } from "./ingest.ts";
 import type { BridgeBatch } from "./wire.ts";
@@ -26,15 +29,28 @@ import type { BridgeBatch } from "./wire.ts";
 export const readable = (can: Capabilities): boolean =>
   !can.history?.at_pairing && serves(can, "history.read") && serves(can, "chats.list");
 
-/** The lines a sign-in left to be read. */
+/** Whether a bridge hands over an account's history at all, with the pairing or after it. */
+export const imports = (can: Capabilities): boolean => !!can.history?.at_pairing || readable(can);
+
+/** The lines a sign-in left to be brought: from `since` until it landed, those from when it
+ *  was `opened` on being news rather than history (`ingest.ts`). */
 export interface Owed {
   since: string;
+  opened: string;
   until: string;
 }
 
-/** What a row says is still to be read of its account. */
-export const owedOf = (row: Pick<ConnectionRow, "extra">): Owed | undefined =>
-  (row.extra?.history ?? undefined) as Owed | undefined;
+/** What a row says is still owed of its account. A mark says by `read` which `until` was read
+ *  up to, so a reading that ends behind a new sign-in leaves what that one wrote. */
+export function owedOf(row: Pick<ConnectionRow, "extra"> | null | undefined): Owed | undefined {
+  const mark = row?.extra?.history as (Owed & { read?: string }) | null | undefined;
+  return mark && mark.read !== mark.until ? mark : undefined;
+}
+
+/** What is to be read of an account now: nothing through a session that ended, nor of one
+ *  kept to its chat with itself, whose rest is not heard. */
+export const dueOf = (row: ConnectionRow): Owed | undefined =>
+  row.extra?.state === "signed_out" || selfOnly(row) ? undefined : owedOf(row);
 
 /** A page of the account's list of chats, and one of a chat's lines. */
 interface Chats {
@@ -54,7 +70,8 @@ export interface HistoryDeps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** Read what an account's row owes through its session, until `signal`. */
+/** Read what an account's row owes through its session, until `signal`. Throws what the
+ *  bridge refuses of the session itself. */
 export async function readHistory(
   { service, address }: Pick<ConnectionRow, "service" | "address">,
   session: string,
@@ -88,10 +105,10 @@ export async function readHistory(
         await again(() => ingest.take({ session, items: [item] }), tries);
       }
     } catch (err) {
-      const why = err instanceof Error ? err.message : String(err);
-      onError(new Error(`a chat's history is passed over: ${why}`));
+      if (!(err instanceof ChatRefused)) throw err;
+      onError(new Error(`a chat's history is passed over: ${err.message}`));
     }
   }
   if (signal.aborted) return;
-  await deps.store.upsertConnections([{ service, address, extra: { history: null } }]);
+  await deps.store.upsertConnections([{ service, address, extra: { history: { read: until } } }]);
 }

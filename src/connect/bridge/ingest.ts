@@ -23,6 +23,11 @@
  * formatting comes beside it is written as markdown (`entities.ts`). A list's message from
  * somebody else lands in the direct chat with its author, where the phone shows it.
  *
+ * A history is marked as such (`extra.backfill`): it wakes nobody, and its files stay on the
+ * platform. What was said while the account was signing in is news all the same, wherever it
+ * comes from: a platform's live lines may begin only once the account is in, and the history
+ * then brings the ones before (`dated`).
+ *
  * It is a CLASSIFIER (§3): the conversation's kind comes from the platform's facts, and a
  * sender whose own row on the connections map names a mind, or whose phone is a member's
  * declared one, is that member. A room's line carries the room's facts: how many are in it
@@ -77,6 +82,7 @@ import { roomPart } from "../../room.ts";
 import { signedOutLine } from "../health.ts";
 import { withMarkers } from "./entities.ts";
 import type { Files } from "./files.ts";
+import { owedOf } from "./history.ts";
 import type {
   BridgeBatch,
   BridgeContent,
@@ -330,11 +336,34 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
     return drafts;
   };
 
+  /** A history with what was said while its account was signing in taken out of it: those
+   *  lines are news, which the history may be the only one to bring. They go in as any live
+   *  line does, the ones the log holds already left out. */
+  const dated = async (said: BridgeBatch): Promise<BridgeBatch[]> => {
+    const { organization_address, history, messages = [] } = said;
+    const owed = history && owedOf(await deps.store?.connection(service, organization_address));
+    if (!owed) return [said];
+    const [opened, until] = [owed.opened, owed.until].map(Date.parse);
+    const signingIn = (m: BridgeMessage) => {
+      const at = Date.parse(m.timestamp);
+      return at >= opened && at < until;
+    };
+    const news: BridgeMessage[] = [];
+    for (const m of messages.filter(signingIn)) {
+      const id = externalIdOf(service, m.external_id);
+      if (!(await deps.read?.({ externalId: id, limit: 1 }))?.length) news.push(m);
+    }
+    const before = { ...said, messages: messages.filter((m) => !signingIn(m)) };
+    return news.length ? [before, { organization_address, messages: news }] : [before];
+  };
+
   const batch = async (session: string, said: BridgeBatch): Promise<void> => {
     const connection = said.organization_address;
     try {
-      const drafts = await mapped(session, said, connection);
-      if (drafts.length) await deps.publish(drafts); // one transaction: all of it, or none
+      for (const part of await dated(said)) {
+        const drafts = await mapped(session, part, connection);
+        if (drafts.length) await deps.publish(drafts); // one transaction: all of it, or none
+      }
       // the batch's own lines are rows by now, those a receipt speaks for among them
       for (const s of deps.read ? said.statuses ?? [] : []) {
         const covered = await mapCovered(s, deps.read!, { service, connection, now });

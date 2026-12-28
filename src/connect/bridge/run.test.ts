@@ -11,6 +11,11 @@ import type { BridgeBatch } from "./wire.ts";
 
 const ACCOUNT = "700100";
 const SESSION = `${ACCOUNT}@acme`;
+const history = {
+  since: "2026-12-01T00:00:00Z",
+  opened: "2026-12-19T23:58:00Z",
+  until: "2026-12-20T00:00:00Z",
+};
 
 /** A connection of `kind` running over its own log, with ana's account signed in to a bridge
  *  with these routes; `post` hands it a batch, as the bridge would. Answers what the bridge
@@ -92,7 +97,6 @@ const stranger = (i: number) => ({
 });
 
 Deno.test("a bridge that reads no history and tells of nobody is asked for neither, and nothing is said of it", async () => {
-  const history = { since: "2026-12-01T00:00:00Z", until: "2026-12-20T00:00:00Z" };
   for (const kind of BRIDGES) {
     const { calls, said } = await running(
       kind,
@@ -134,7 +138,7 @@ Deno.test("a bridge that does both is asked for the history owed and for who a s
         [`GET /sessions/${SESSION}/people/777000111`]: () =>
           Response.json({ code: "internal", message: "no" }, { status: 500 }),
       },
-      { history: { since: "2026-12-01T00:00:00Z", until: "2026-12-20T00:00:00Z" } },
+      { history },
       async ({ post }) => void await post({ messages: [stranger(1)] }),
     );
     const asked = calls.map((c) => c.path.slice(`/sessions/${SESSION}`.length));

@@ -1,5 +1,5 @@
 import { assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
-import { modeMarks, modeOf, MODES } from "../../store/connections.ts";
+import { type Mode, modeMarks, modeOf, MODES } from "../../store/connections.ts";
 import type { MessageEvent } from "../../types.ts";
 import { BRIDGES } from "../bridges.ts";
 import { fakeGate, ticket } from "../testing.ts";
@@ -7,7 +7,7 @@ import { FloodWait } from "./call.ts";
 import { ingestUrlOf } from "./config.ts";
 import type { BridgeKind } from "./kind.ts";
 import { follow, land, openPairing, type Pairing, settle, type Step } from "./pairing.ts";
-import { type Call, CAN, each, fakeDoor, refusal } from "./testing.ts";
+import { AT_PAIRING, type Call, CAN, each, fakeDoor, refusal } from "./testing.ts";
 
 const [WHATSAPP, TELEGRAM] = BRIDGES;
 
@@ -193,8 +193,13 @@ Deno.test("land: a member's account is one row at its address, theirs, with its 
     assertEquals(asks(w.calls, `PUT /sessions/${session}/filter`), [
       { revision: "all", mode: "all", watch: [], ignore: [] },
     ]);
-    const { connected_at, ...extra } = w.connections[0].extra!;
+    const { connected_at, history, ...extra } = w.connections[0].extra!;
     assertEquals(typeof connected_at, "string");
+    assertEquals(history, {
+      since: new Date(Date.parse(NOW) - 60 * 86_400_000).toISOString(),
+      opened: NOW,
+      until: connected_at,
+    });
     assertEquals([{ ...w.connections[0], extra }], [{
       service: kind.service,
       address,
@@ -208,7 +213,6 @@ Deno.test("land: a member's account is one row at its address, theirs, with its 
         mirrors: { self: address },
         self_only: null,
         unmirrored: null,
-        history: null,
       },
     }]);
     assertEquals(w.connections.slice(1), [
@@ -263,7 +267,7 @@ Deno.test("land: --self hears its chat with itself alone, marks the row and impo
       { revision: "self", mode: "none", watch: ["self"], ignore: [] },
     ]);
     assertEquals(w.connections[0].extra?.self_only, true);
-    assertEquals(w.connections[0].extra?.history, null);
+    assertEquals("history" in w.connections[0].extra!, false);
     const note = w.published[0] as MessageEvent;
     assertStringIncludes(
       note.parts[0].type === "text" ? note.parts[0].text : "",
@@ -282,7 +286,7 @@ Deno.test("land: --others is a whole account in everything but its row's mark an
     assertEquals(others.calls, full.calls); // every chat heard, its history asked
     const said = (w: typeof full) => {
       const { connected_at: _, unmirrored, history, ...extra } = w.connections[0].extra!;
-      return { ...w.connections[0], extra, unmirrored, owed: history !== null };
+      return { ...w.connections[0], extra, unmirrored, owed: history !== undefined };
     };
     assertEquals(said(others), { ...said(full), unmirrored: true });
     const note = others.published[0] as MessageEvent;
@@ -325,14 +329,37 @@ Deno.test("land: a shared account is nobody's: a credentialed row, no membership
   }
 });
 
-Deno.test("land: a platform that hands over no history with the pairing leaves it owed on the row", async () => {
-  const heard = new Date(Date.parse(NOW) - 86_400_000).toISOString();
-  const w = world(TELEGRAM, { "GET /capabilities": CAN }, { heard });
-  const account = { address: "700100", session: "700100@acme" };
-  await land(w.door, account, { agent: "ana" }, NOW);
-  const owed = w.connections[0].extra?.history as { since: string; until: string };
-  assertEquals(owed.since, heard);
-  assertEquals(owed.until, w.connections[0].extra?.connected_at);
+Deno.test("the history owed is only ever extended: a sign-in that finds some of it owed still keeps its start", async () => {
+  const day = (n: number) => new Date(Date.parse(NOW) - n * 86_400_000).toISOString();
+  const heard = day(1);
+  const mark = { since: day(70), opened: day(10), until: day(9) };
+  for (const kind of BRIDGES) {
+    const { address, phone } = ACCOUNT[kind.service];
+    const brings = kind === WHATSAPP;
+    const can = { "GET /capabilities": { ...CAN, ...(brings ? { history: AT_PAIRING } : {}) } };
+    const signIn = async (extra: Record<string, unknown>, mode?: Mode) => {
+      const row = { service: kind.service, address, agentId: "ana", extra };
+      const w = world(kind, can, { heard, phone, rows: [row] });
+      await openPairing(w.door, { agent: "ana", ...(mode ? { mode } : {}) });
+      const [asked] = asks(w.calls, "POST /sessions");
+      const account = { address, session: `${address}@acme` };
+      await land(w.door, account, { agent: "ana", ...(mode ? { mode } : {}) }, NOW);
+      const { history, connected_at } = w.connections[0].extra!;
+      return { asked: asked!.history_since, history, connected_at };
+    };
+    // none owed: from where the listening stopped
+    for (const extra of [{}, { history: { ...mark, read: mark.until } }]) {
+      const { asked, history, connected_at } = await signIn(extra);
+      assertEquals(history, { since: heard, opened: NOW, until: connected_at });
+      assertEquals(asked, brings ? heard : undefined); // where the pairing brings it
+    }
+    // some of it owed: lines heard since say nothing of what was not brought
+    const { asked, history, connected_at } = await signIn({ history: mark }, "others");
+    assertEquals(history, { since: mark.since, opened: NOW, until: connected_at });
+    assertEquals(asked, brings ? mark.since : undefined);
+    // and one that imports none leaves it owed as it was
+    assertEquals((await signIn({ history: mark }, "self")).history, undefined);
+  }
 });
 
 Deno.test("a sign-in to a bridge that hands over no history, whichever way, is asked for none and owes none", async () => {
@@ -345,7 +372,7 @@ Deno.test("a sign-in to a bridge that hands over no history, whichever way, is a
     const [body] = asks(w.calls, "POST /sessions");
     assertEquals([body!.history_since, body!.no_history], [undefined, undefined]);
     await land(w.door, { address, session: `${address}@acme` }, { agent: "ana" }, NOW);
-    assertEquals(w.connections[0].extra?.history, null);
+    assertEquals("history" in w.connections[0].extra!, false);
   }
 });
 

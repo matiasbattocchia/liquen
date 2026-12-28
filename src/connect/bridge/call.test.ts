@@ -6,6 +6,7 @@ import {
   answerOf,
   ask,
   bridgeError,
+  ChatRefused,
   FloodWait,
   OldBridge,
   serves,
@@ -42,11 +43,20 @@ Deno.test("a refusal is an error of the class the retry reads, in the bridge's w
     const err = await bridgeError(res);
     return [err.constructor, err.code, err.message];
   };
-  assertEquals(await of(refusal(422, "refused", "no such chat")), [
+  assertEquals(await of(refusal(422, "invalid", "an empty text")), [
     DispatchError,
     422,
-    "no such chat",
+    "an empty text",
   ]);
+  // what is one chat's, and says nothing of the session
+  assertEquals(await of(refusal(422, "refused", "you were removed")), [
+    ChatRefused,
+    422,
+    "you were removed",
+  ]);
+  for (const code of ["unknown_chat", "unknown_peer"]) {
+    assertEquals((await of(refusal(404, code))).slice(0, 2), [ChatRefused, 404]);
+  }
   assertEquals(await of(refusal(409, "in_flight", "still running")), [
     DispatchError,
     503,

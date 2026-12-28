@@ -363,6 +363,18 @@ for the whole days back to that moment and hands over no message older. Telegram
 history on the server and brings none with the pairing (`history.at_pairing`), so the
 connection's process reads it after, chat by chat (§3).
 
+What a bridged sign-in imports is owed on the account's row until it is in (`extra.history`,
+`bridge/history.ts`), and what is owed is only ever extended: a sign-in that finds some of it
+owed still begins where that began, however recent the last line heard. The reading of
+Telegram's says when it is done. Of what a WhatsApp pairing brings nobody says when all of it
+is in, so it stays owed, and each pairing asks for it from the same start; what the log holds
+already merges by its id.
+
+An import is history: it wakes nobody and brings no files. What was said while the account was
+signing in, from when the pairing was opened until its row stood, is news, whichever way it
+comes. Telegram's live lines begin at the login, and WhatsApp's phone hands over all it held
+until then as history, so on both the history can be the only one to bring those lines.
+
 ### The address book: the service keeps it, the name carries it
 
 A service that keeps an address book — the phone's, behind WhatsApp; Google Contacts —
@@ -1133,9 +1145,9 @@ sends, then the two-step password when the account has one.
 the server and brings none with the pairing. The sign-in writes on the row what is owed
 (`extra.history`: from where the listening stopped, until the sign-in), and the connection's
 process reads it chat by chat behind the live lines, waiting out a rate limit for as long
-as it lasts, as `backfill`. The mark comes off once every chat is in; a read cut short by
-a restart begins again, and what it had brought merges by its id. A chat Telegram refuses is
-said and passed over.
+as it lasts, as `backfill`. The mark says it is read once every chat is in; a read cut short,
+by a restart or by a session that ends, begins again, and what it had brought merges by its
+id. A chat Telegram refuses is said and passed over, and nothing else is.
 
 **Addresses.** The connection is the account's user id. A conversation is its marked id,
 as Telegram's own clients spell it: a user's id, `-<id>` for a basic group, `-100<id>`

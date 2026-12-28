@@ -1216,6 +1216,49 @@ Deno.test("a history batch stamps extra.backfill; the reply ref rides payload", 
   assertEquals(live.extra?.backfill, undefined);
 });
 
+Deno.test("what was said while the account was signing in is news though a history brings it, and the rest of the history is history", async () => {
+  for (const service of ["whatsapp", "telegram"] as const) {
+    const history = {
+      since: "2026-08-01T00:00:00.000Z",
+      opened: "2026-08-11T11:58:00.000Z",
+      until: "2026-08-11T12:02:00.000Z",
+    };
+    const heard: BridgeBatch[] = [];
+    const { handler, published } = harness({
+      store: fakeStore({ service, address: batch().organization_address, extra: { history } })
+        .store,
+      // a live line of that time the log holds already, with its file
+      read: ((q: { externalId?: string }) =>
+        Promise.resolve(
+          q.externalId === externalIdOf(service, "held") ? [{} as Event] : [],
+        )) as Reader["read"],
+      files: (_, said) => {
+        heard.push(said);
+        return Promise.resolve(said);
+      },
+    }, service);
+    const at = (external_id: string, clock: string) =>
+      textMessage({ external_id, timestamp: `2026-08-11T${clock}Z` });
+    const res = await handler(post(batch({
+      history: true,
+      messages: [
+        at("before", "11:57:59"),
+        at("opened", "11:58:00"),
+        at("held", "12:01:00"),
+        at("late", "12:01:59"),
+        at("after", "12:02:00"),
+      ],
+    })));
+    assertEquals(res.status, 204);
+    const said = Object.fromEntries(
+      published.map((e) => [e.envelope.external_id!.split(":")[1], e.extra?.backfill === true]),
+    );
+    assertEquals(said, { before: true, after: true, opened: false, late: false });
+    // its files are brought as a live line's are
+    assertEquals(heard.map((b) => [b.history, b.messages!.length]), [[true, 2], [undefined, 2]]);
+  }
+});
+
 Deno.test("a muted or archived chat stamps its state per message — the silencing marks (§5)", async () => {
   const { handler, published } = harness();
   await handler(

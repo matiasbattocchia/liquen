@@ -13,7 +13,8 @@
  * bridge's status, save where its word says more. A 504 may have been done, so it is
  * `Unconfirmed`. `in_flight` is a call still running under the same key, which clears.
  * What the bridge or the account cannot do (501) it will not do later. A session the bridge
- * does not hold is an account signed out. A flood wait names its seconds (`FloodWait`).
+ * does not hold is an account signed out, and what is refused of one chat (`ChatRefused`) is
+ * that chat's alone. A flood wait names its seconds (`FloodWait`).
  */
 
 import { DispatchError, SignedOut, Unconfirmed } from "../errors.ts";
@@ -40,6 +41,11 @@ export class Unsupported extends DispatchError {
     super(message, 422);
   }
 }
+
+/** What is refused of one chat, or one person, and says nothing of the session: the platform
+ *  has it so, or nobody is there. */
+export class ChatRefused extends DispatchError {}
+const OF_A_CHAT = new Set(["unknown_chat", "unknown_peer", "refused"]);
 
 /** What a bridge says it can do, the keys liquen reads. One it leaves out it does not
  *  serve. */
@@ -143,6 +149,7 @@ export async function bridgeError(res: Response): Promise<DispatchError> {
     const seconds = refusal.retry_after ?? Number(res.headers.get("retry-after"));
     if (seconds > 0) return new FloodWait(words, seconds);
   }
+  if (code && OF_A_CHAT.has(code)) return new ChatRefused(words, res.status);
   return new DispatchError(words, res.status);
 }
 

@@ -35,7 +35,7 @@ import { digits, type FlowCtx, type Gate, type SignInLog } from "../signin.ts";
 import { answerOf, speaking, Unsupported } from "./call.ts";
 import { type Bridge, bridgeReach } from "./child.ts";
 import { type BridgeConfig, bridgeConfig, ingestUrlOf } from "./config.ts";
-import { readable } from "./history.ts";
+import { imports, owedOf } from "./history.ts";
 import type { BridgeKind } from "./kind.ts";
 import { endSession, hear, selfOf } from "./session.ts";
 
@@ -111,15 +111,18 @@ async function guessed({ kind, log }: Door, { agent, phone }: Asked): Promise<st
 }
 
 /** Where the history a sign-in at `at` imports begins (`connect/history.ts`): where the
- *  listening stopped on `account`, no further back than `historyDays`; undefined for none. */
+ *  listening stopped on `account`, no further back than `historyDays`, or where what an
+ *  earlier sign-in left owed begins, if that is before; undefined for none. */
 async function historyFrom(
-  { kind, cfg, log }: Door,
+  { kind: { service }, cfg, log }: Door,
   account: string | undefined,
   at: string,
 ): Promise<string | undefined> {
   if (cfg.historyDays === 0) return undefined;
-  const heard = account ? await heardUntil(log, kind.service, account, at) : undefined;
-  return historySince(at, cfg.historyDays, heard);
+  const heard = account ? await heardUntil(log, service, account, at) : undefined;
+  const owed = account ? owedOf(await log.connection(service, account)) : undefined;
+  const since = historySince(at, cfg.historyDays, heard);
+  return owed && owed.since < since ? owed.since : since;
 }
 
 /** The history a pairing asks for, where it brings the account's by itself: what the log is
@@ -215,8 +218,8 @@ export async function follow(
 
 /** An account that is in, written: its session's rule, the anchor row, the owner's
  *  membership, its name, the note. `opened` is when the pairing was: what the log heard of
- *  the account by then is where its history begins. Answers the account as a person knows
- *  it. */
+ *  the account by then is where its history begins, and what is said of it since is news.
+ *  Answers the account as a person knows it. */
 export async function land(
   door: Door,
   { address, session }: Paired,
@@ -226,8 +229,7 @@ export async function land(
   const { kind, bridge, root, cfg, log } = door;
   const { service, label } = kind;
   const mode = await modeFor(log, service, address, asked);
-  // what the pairing does not bring by itself is read after it (`history.ts`)
-  const since = mode === "self" || !readable(await speaking(bridge, kind))
+  const since = mode === "self" || !imports(await speaking(bridge, kind))
     ? undefined
     : await historyFrom(door, address, opened);
   await hear(bridge, session, mode === "self");
@@ -244,7 +246,8 @@ export async function land(
       delivery: cfg.delivery,
       ...(agent ? { mirrors: { self: address } } : {}),
       ...modeMarks(mode),
-      history: since ? { since, until: now } : null,
+      // one that imports none leaves what an earlier one is owed (`history.ts`)
+      ...(since ? { history: { since, opened, until: now } } : {}),
     },
   }]);
   if (agent) {

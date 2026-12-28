@@ -45,7 +45,7 @@ import { type Bridge, bridgeReach, ingestToken, runBridge } from "./child.ts";
 import { personAt } from "./contact.ts";
 import { createBridgeDispatch, sendThrough } from "./dispatch.ts";
 import { createFiles } from "./files.ts";
-import { owedOf, readable, readHistory } from "./history.ts";
+import { dueOf, readable, readHistory } from "./history.ts";
 import { createBridgeIngest } from "./ingest.ts";
 import type { BridgeKind } from "./kind.ts";
 import { grantSender } from "./pairing.ts";
@@ -147,10 +147,10 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
         const what = `the stream of ${session}`;
         wanted.set(what, (signal) => pullSession(session, deps(what), signal));
       }
-      const owed = owedOf(row);
-      if (owed && readable(await able())) {
-        const what = `the history of ${session} from ${owed.since} to ${owed.until}`;
-        wanted.set(what, (signal) => readHistory(row, session, owed, deps(what), signal));
+      const due = dueOf(row);
+      if (due && readable(await able())) {
+        const what = `the history of ${session} from ${due.since} to ${due.until}`;
+        wanted.set(what, (signal) => readHistory(row, session, due, deps(what), signal));
       }
     }
     return wanted;
