@@ -1478,7 +1478,7 @@ Deno.test("mirror: a Teams account's self-chat and a principal's DM with it both
         service: "microsoft",
         connection_address: "matias@contoso.com",
         conversation: { address: DM, kind: "direct" },
-        sender: { address: "u-matias", name: "Matías Battocchia" },
+        sender: { address: "u-matias", name: "Matías Robledo" },
         external_id: `teams:${DM}:5`,
       },
       parts: [{ type: "text", kind: "text", text: "mandalo" }],
@@ -1630,9 +1630,9 @@ Deno.test("mirror: who a line is crosses on the copies — the wire's email, or 
   await withRoom(async ({ publish, inConv, waitFor }) => {
     // a portal line: its address is the email
     await publish(
-      roomLine("why doma has two deals?", {
+      roomLine("what time do we open?", {
         address: "matias@example.com",
-        name: "Matias Battocchia",
+        name: "Matias Robledo",
       }),
     );
     // a line whose wire knows the email beside an opaque address (Slack, Teams)
@@ -1646,11 +1646,11 @@ Deno.test("mirror: who a line is crosses on the copies — the wire's email, or 
     assertEquals(copies.map((c) => c.extra?.sender_email), [undefined, "matias@example.com"]);
     const ccs = await inConv("D1");
     assertEquals(ccs.map(textOf), [
-      "`[Matias Battocchia via sonar]` why doma has two deals?",
+      "`[Matias Robledo via sonar]` what time do we open?",
       "`[Cabra via sonar]` when is my next call?",
     ]);
     assertEquals(ccs.map((c) => [c.extra?.sender_email, c.extra?.sender_name]), [
-      ["matias@example.com", "Matias Battocchia"],
+      ["matias@example.com", "Matias Robledo"],
       ["matias@example.com", "Cabra"],
     ]);
   });

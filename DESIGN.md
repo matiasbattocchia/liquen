@@ -1670,8 +1670,8 @@ are rarer than `#`/`[` in real message bodies, so honest text seldom needs escap
   model's business; `org` = the account itself is the sender and nobody among us is
   stamped on the row — an org-wide account has companion devices, and which member
   held one is a fact the wire never carries, so the org has spoken and no member is
-  invented for it (`<msg from="Dra. Suarez" org>`; the same account under `self` is
-  `<msg from="Dra. Suarez" self>` — `from` is the wire's, the mark is ours).
+  invented for it (`<msg from="Dra. Acosta" org>`; the same account under `self` is
+  `<msg from="Dra. Acosta" self>` — `from` is the wire's, the mark is ours).
   `principal` and `agent` carry the roster's word for the person,
   `identity.name` or the username, the same string `<principal name>` wears, so the
   model can tie the "Matías" in a room to the one steering it; the value is elided when
@@ -1768,8 +1768,8 @@ are rarer than `#`/`[` in real message bodies, so honest text seldom needs escap
   written, and the book stays the service's. One name rule everywhere a name is looked up
   (`store/names.ts`, and the same three lines in the whatsmeow bridge's lookup): case and
   accents folded, every word of the query found in the name in any order — the calendar's
-  `REVECO EDGARDO` is the phone's `Edgardo Reveco`, and where one person must be picked
-  the name proper beats a relation's parenthesis (`Isabel (Mamá De Yañez Marcos)`). A full
+  `VIDAL EDGARDO` is the phone's `Edgardo Vidal`, and where one person must be picked
+  the name proper beats a relation's parenthesis (`Isabel (Mamá De Ibañez Marcos)`). A full
   name nobody answers to is a send's error, never first contact with a stranger wearing it
   (landed 2026-09-23). Where a send cannot land is refused before the gate, so no card is
   raised for it (`unreachable` in xi.ts): a broadcast the agent receives — nobody answers

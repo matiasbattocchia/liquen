@@ -3,11 +3,11 @@ import { claimMentions, resolveMentions } from "./mentions.ts";
 
 // a swimming group as the log and the roster know it: one address can go by two names
 const GROUP = [
-  { address: "5492615550161", name: "Cristina Natación" },
+  { address: "5492615550161", name: "Cristina Cerámica" },
   { address: "5492615550173", name: "Diego" },
   { address: "5492615550122", name: "Diego Zeta" },
-  { address: "5492615550198", name: "Facundo Díaz Araujo" },
-  { address: "5492615550131", name: "Pablo Las Heras" },
+  { address: "5492615550198", name: "Facundo Díaz Quiroga" },
+  { address: "5492615550131", name: "Pablo Las Rosas" },
   { address: "5492615550131", name: "Pablo" },
   { address: "5492615550110", name: "Ana María López" },
   { address: "5492615550172", name: "Isabel (Mamá de Ana María)" },
@@ -66,7 +66,7 @@ Deno.test("resolve: nobody by that name refuses, offering the near names, else e
   assertEquals(near, [{
     token: "@Cristian",
     many: false,
-    candidates: [{ address: "5492615550161", name: "Cristina Natación" }],
+    candidates: [{ address: "5492615550161", name: "Cristina Cerámica" }],
   }]);
   const none = resolveMentions("hola @Zulema", GROUP).unresolved[0];
   assertEquals(none.candidates.length, 7); // one per named address

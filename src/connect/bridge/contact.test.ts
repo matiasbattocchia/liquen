@@ -10,21 +10,21 @@ const AT = `/sessions/${OWN}@acme`;
 Deno.test("contact: one dispatch of type contact, the person as the chat, on the account's session", async () => {
   const { calls, reach } = fakeBridge({
     [`GET ${AT}/people/5492605550107`]: { address: "5492605550107", on_platform: true },
-    [`POST ${AT}/dispatch`]: { status: "sent", name: "Vivian Rossi" },
+    [`POST ${AT}/dispatch`]: { status: "sent", name: "Vivian Costa" },
   });
   const out = await bridgeContact(reach).write!({
     connection: OWN,
     address: "5492605550107",
-    name: "Vivian Rossi",
+    name: "Vivian Costa",
   });
-  assertEquals(out, { name: "Vivian Rossi" });
+  assertEquals(out, { name: "Vivian Costa" });
   const sent = calls.at(-1)!;
   assertEquals(sent.headers.get("authorization"), "Bearer tok");
   assertEquals(sent.headers.get("bridge-contract"), "2");
   assertEquals(sent.body, {
     type: "contact",
     record: { organization_address: OWN, conversation_address: "5492605550107" },
-    contact: { name: "Vivian Rossi", remove: false },
+    contact: { name: "Vivian Costa", remove: false },
   });
 });
 
@@ -120,13 +120,13 @@ Deno.test("contact: a lookup reads the account's book, and a nameless entry is n
   const { calls, reach } = fakeBridge({
     [`GET ${AT}/contacts`]: {
       contacts: [
-        { address: "5492615550105", name: "Verónica Sesto" },
+        { address: "5492615550105", name: "Verónica Prado" },
         { address: "5491155550145" }, // no name: known to the platform, not saved in the book
       ],
     },
   });
   assertEquals(await bridgeContact(reach).lookup!({ connection: OWN, query: "veró nica" }), [
-    { name: "Verónica Sesto", address: "5492615550105" },
+    { name: "Verónica Prado", address: "5492615550105" },
   ]);
   assertEquals(calls[0].query, { q: "veró nica" });
 });

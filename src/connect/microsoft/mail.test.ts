@@ -153,7 +153,7 @@ const MSG = {
   conversationId: "AAQk42",
   subject: "RV: Invoice 42",
   body: { contentType: "text", content: "Paid today.\r\n\r\nOn Tue Me wrote:\r\n> pay\r\n" },
-  from: { emailAddress: { name: "Bob Ross", address: "Bob@Y.com" } },
+  from: { emailAddress: { name: "Bob Reyes", address: "Bob@Y.com" } },
   toRecipients: [{ emailAddress: { name: "Ana", address: "ana@contoso.com" } }],
   ccRecipients: [{ emailAddress: { address: "carl@z.com" } }],
   replyTo: [{ emailAddress: { name: "Desk", address: "desk@y.com" } }],
@@ -272,7 +272,7 @@ Deno.test("outlook mail: a listed id is read back as text with its headers → t
         connection_address: "ana@contoso.com",
         // the thread: the conversation Exchange files the message in
         conversation: { address: "AAQk42", kind: "group", name: "Invoice 42" },
-        sender: { address: "bob@y.com", name: "Bob Ross" },
+        sender: { address: "bob@y.com", name: "Bob Reyes" },
         external_id: "mail:ana@contoso.com:m1@x.com",
       },
       parts: [

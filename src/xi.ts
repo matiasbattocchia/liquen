@@ -3068,12 +3068,12 @@ interface Named {
  *  before it is taken for a stranger — in the log, by the name rule (`store/names.ts`),
  *  and in the address books of the agent's accounts, the way `search from:` and `contact`
  *  ask them: a person the account saved is reachable before they have ever written, and
- *  the calendar's `REVECO EDGARDO` reaches the phone's `Edgardo Reveco`. A name several
+ *  the calendar's `VIDAL EDGARDO` reaches the phone's `Edgardo Vidal`. A name several
  *  people answer to comes back as `candidates` rather than a guess, because the wrong
  *  recipient is the one send that cannot be taken back. Resolution reads through the
  *  SCOPED log, so a name only ever reaches conversations the agent can already see.
  *
- *  A name nobody answers to is not an address: `Edgardo Reveco` unknown everywhere is an
+ *  A name nobody answers to is not an address: `Edgardo Vidal` unknown everywhere is an
  *  error to raise, where a bare handle (`5491100000000`, `wa:x`) is first contact (§5). The
  *  line between them is the space — no address has one. */
 async function namesTo(
@@ -3101,7 +3101,7 @@ async function namesTo(
   // stranger wearing the name is worse than one asked again later
   const saved = await booked(self, ports, to);
   for (const h of saved?.hits ?? []) if (!people.has(h.address)) people.set(h.address, h);
-  // `Isabel (Mamá De Yañez Marcos)` answers to YAÑEZ MARCOS too: the name proper wins
+  // `Isabel (Mamá De Ibañez Marcos)` answers to IBAÑEZ MARCOS too: the name proper wins
   const found = preferProper(to, [...people.values()]);
   if (found.length === 1) {
     const [one] = found;
@@ -5386,8 +5386,8 @@ const NAME_REACH = 200;
  * `in` / `from` → the addresses they mean (§6). The model points with the handle it was
  * SHOWN, and what it is shown is a name; the log keys on addresses. So a filter takes
  * either: an address matches itself, and anything else is looked up against the names
- * rows carry — case-insensitively, on a substring, because "Gianvito" should find
- * "Gianvito Rossi".
+ * rows carry — case-insensitively, on a substring, because "Renata" should find
+ * "Renata Costa".
  *
  * Where `send` REFUSES an ambiguous handle, a search WIDENS on one: two people named Ana
  * cost a reader nothing but a longer result, and picking one for them would silently hide

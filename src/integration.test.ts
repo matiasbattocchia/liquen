@@ -427,13 +427,13 @@ Deno.test("send: a name no conversation is addressed by lands on the one it name
   await scenario(
     [
       ok(
-        [{ kind: "tool_use", name: "send", input: { to: "Verónica Sesto", text: "hola!" } }],
+        [{ kind: "tool_use", name: "send", input: { to: "Verónica Prado", text: "hola!" } }],
         "tool_use",
       ),
       ok([{ kind: "assistant", text: "le escribí" }], "end_turn"),
     ],
     async ({ publish, read }) => {
-      await publish(namedChat("5492615550105", "Verónica Sesto", "¡Hola! Quiero más información"));
+      await publish(namedChat("5492615550105", "Verónica Prado", "¡Hola! Quiero más información"));
       await publish(principalMsg("saludá a verónica"));
       await waitFor(async () => (await read("tool_result")).length === 1);
 
@@ -450,13 +450,13 @@ Deno.test("send: a name reaches its conversation by the name rule — case, acce
   await scenario(
     [
       ok(
-        [{ kind: "tool_use", name: "send", input: { to: "SESTO VERONICA", text: "hola!" } }],
+        [{ kind: "tool_use", name: "send", input: { to: "PRADO VERONICA", text: "hola!" } }],
         "tool_use",
       ),
       ok([{ kind: "assistant", text: "le escribí" }], "end_turn"),
     ],
     async ({ publish, read }) => {
-      await publish(namedChat("5492615550105", "Verónica Sesto", "¡Hola! Quiero más información"));
+      await publish(namedChat("5492615550105", "Verónica Prado", "¡Hola! Quiero más información"));
       await publish(principalMsg("recordale el turno a verónica"));
       await waitFor(async () => (await read("tool_result")).length === 1);
 
@@ -477,8 +477,8 @@ Deno.test("send: a name the log never saw is asked of the address books, and rid
       lookup: ({ query }: { query: string }) => {
         asked.push(query);
         return Promise.resolve(
-          query.toLowerCase().includes("reveco")
-            ? [{ name: "Edgardo Reveco", address: "5492615550100" }]
+          query.toLowerCase().includes("vidal")
+            ? [{ name: "Edgardo Vidal", address: "5492615550100" }]
             : [],
         );
       },
@@ -487,7 +487,7 @@ Deno.test("send: a name the log never saw is asked of the address books, and rid
   await scenario(
     [
       ok(
-        [{ kind: "tool_use", name: "send", input: { to: "REVECO EDGARDO", text: "recordatorio" } }],
+        [{ kind: "tool_use", name: "send", input: { to: "VIDAL EDGARDO", text: "recordatorio" } }],
         "tool_use",
       ),
       ok(
@@ -501,7 +501,7 @@ Deno.test("send: a name the log never saw is asked of the address books, and rid
       await waitFor(async () => (await read("tool_result")).length === 2);
 
       // the gate scoped the call and the act resolved it: each asked the book once
-      assertEquals([...new Set(asked)], ["REVECO EDGARDO", "Nadie Conocido"]);
+      assertEquals([...new Set(asked)], ["VIDAL EDGARDO", "Nadie Conocido"]);
       // the book's entry became the address, on the account whose book holds him — never
       // a local room wearing his name
       const [sent] = (await read("message")).filter((e) =>
@@ -530,16 +530,16 @@ Deno.test("send: the name proper wins over a relation's parenthesis", async () =
   await scenario(
     [
       ok(
-        [{ kind: "tool_use", name: "send", input: { to: "YAÑEZ MARCOS", text: "recordatorio" } }],
+        [{ kind: "tool_use", name: "send", input: { to: "IBAÑEZ MARCOS", text: "recordatorio" } }],
         "tool_use",
       ),
       ok([{ kind: "assistant", text: "le escribí" }], "end_turn"),
     ],
     async ({ publish, read }) => {
       await publish(
-        namedChat("5492605550120", "Isabel (Mamá De Yañez Marcos)", "hola, soy la mamá"),
+        namedChat("5492605550120", "Isabel (Mamá De Ibañez Marcos)", "hola, soy la mamá"),
       );
-      await publish(namedChat("5492605550116", "Marcos Alberto Yañez", "buenas"));
+      await publish(namedChat("5492605550116", "Marcos Alberto Ibañez", "buenas"));
       await publish(principalMsg("recordale el turno a marcos"));
       await waitFor(async () => (await read("tool_result")).length === 1);
 
@@ -561,8 +561,8 @@ Deno.test("send: a name two conversations answer to is handed back, never guesse
       ok([{ kind: "assistant", text: "¿cuál de las dos?" }], "end_turn"),
     ],
     async ({ publish, read }) => {
-      await publish(namedChat("5492615550105", "Verónica Sesto", "quiero información"));
-      await publish(namedChat("5492615550112", "Verónica Mori", "buenas"));
+      await publish(namedChat("5492615550105", "Verónica Prado", "quiero información"));
+      await publish(namedChat("5492615550112", "Verónica Luna", "buenas"));
       await publish(principalMsg("saludá a verónica"));
       await waitFor(async () => (await read("tool_result")).length === 1);
 
@@ -968,7 +968,7 @@ Deno.test("a gated send carries its preview: where it lands, the conversation's 
         text: "hola Carlos!\n\nlunes o miércoles",
         files: ["fotos/fachada.jpg", "horarios.pdf"],
         location: { latitude: -32.9, longitude: -68.8, name: "Consultorio" },
-        contacts: [{ name: "Dra. Suarez", phones: ["+54 9 261 555-0103", "5550120"] }],
+        contacts: [{ name: "Dra. Acosta", phones: ["+54 9 261 555-0103", "5550120"] }],
       },
     }, {
       // a first contact: the card says who the number reaches, asked of the wire
@@ -1059,7 +1059,7 @@ Deno.test("a gated send carries its preview: where it lands, the conversation's 
       text: "hola Carlos!\n\nlunes o miércoles",
       files: [{ kind: "image", name: "fachada.jpg" }, { kind: "document", name: "horarios.pdf" }],
       location: "Consultorio",
-      contacts: ["Dra. Suarez (+54 9 261 555-0103, 5550120)"],
+      contacts: ["Dra. Acosta (+54 9 261 555-0103, 5550120)"],
     });
     assertEquals(stranger.parts[0].data.send, {
       conversation: { address: "5492615550103" },
@@ -1500,7 +1500,7 @@ Deno.test("send `contacts`: the harness shapes the cards, on a messenger alone",
   await log.upsertConnections([
     { service: "whatsapp", address: "5491100000000", agentId: "a1", extra: { name: "Sole" } },
   ]);
-  const card = { name: "  Carlos\n Maglione ", phones: ["+54 9 261 555-0101", "5550120"] };
+  const card = { name: "  Carlos\n Mendieta ", phones: ["+54 9 261 555-0101", "5550120"] };
   const { transport } = scripted([
     ok([{
       kind: "tool_use",
@@ -1542,7 +1542,7 @@ Deno.test("send `contacts`: the harness shapes the cards, on a messenger alone",
         type: "data",
         kind: "contacts",
         data: [{
-          name: { formatted_name: "Carlos Maglione" },
+          name: { formatted_name: "Carlos Mendieta" },
           phones: [{ phone: "+54 9 261 555-0101", wa_id: "5492615550101" }, { phone: "5550120" }],
         }],
       },
@@ -1717,7 +1717,7 @@ Deno.test("contact: `who` resolves like a send, the write rides the person's own
   const { transport } = scripted([
     // by the name she goes by here — saved under the model's name
     ok(
-      [{ kind: "tool_use", name: "contact", input: { who: "vero", name: "Verónica Sesto" } }],
+      [{ kind: "tool_use", name: "contact", input: { who: "vero", name: "Verónica Prado" } }],
       "tool_use",
     ),
     // by a bare number nobody has heard from: the one whatsapp account saves them, under
@@ -1761,7 +1761,7 @@ Deno.test("contact: `who` resolves like a send, the write rides the person's own
     await log.publish(principalMsg("agendá a verónica"));
     for (let i = 0; i < 16; i++) await xi(config, ports);
     assertEquals(wrote, [
-      { connection: "5491100000000", address: "5492615550105", name: "Verónica Sesto" },
+      { connection: "5491100000000", address: "5492615550105", name: "Verónica Prado" },
       { connection: "5491100000000", address: "5491155550177" },
       { connection: "5491100000000", address: "5492615550105", remove: true },
     ]);
@@ -1769,7 +1769,7 @@ Deno.test("contact: `who` resolves like a send, the write rides the person's own
       JSON.stringify(e.parts)
     );
     assertStringIncludes(results[0], '"saved":"5492615550105"');
-    assertStringIncludes(results[0], '"as":"Verónica Sesto"');
+    assertStringIncludes(results[0], '"as":"Verónica Prado"');
     assertStringIncludes(results[1], '"as":"vero 🌻"');
     assertStringIncludes(results[2], "`forget` takes no `name`");
     assertStringIncludes(results[3], '"forgot":"5492615550105"');
@@ -1799,8 +1799,8 @@ Deno.test("search `from` asks the address books too: someone saved and never hea
         return Promise.resolve(
           String(req.query).toLowerCase().includes("ver")
             ? [
-              { name: "Verónica Sesto", address: "5492615550105" },
-              { name: "Vera Halim", address: "5491155550132" },
+              { name: "Verónica Prado", address: "5492615550105" },
+              { name: "Vera Molina", address: "5491155550132" },
             ]
             : [],
         );
@@ -1845,8 +1845,8 @@ Deno.test("search `from` asks the address books too: someone saved and never hea
     assertStringIncludes(
       page,
       '<conn service="whatsapp" name="Sole" address="5491100000000">\n' +
-        '<contact name="Verónica Sesto" address="5492615550105"/>\n' +
-        '<contact name="Vera Halim" address="5491155550132"/>\n' +
+        '<contact name="Verónica Prado" address="5492615550105"/>\n' +
+        '<contact name="Vera Molina" address="5491155550132"/>\n' +
         "</conn>\n",
     );
     // and the book's address reached her one nameless row — a hit the log's own name
@@ -2210,8 +2210,8 @@ Deno.test("contact: a `who` that names several people is refused before it is ev
       write: () => Promise.resolve({}),
       lookup: () =>
         Promise.resolve([
-          { name: "Ariana Antón", address: "5492615550115" },
-          { name: "Ariel Chang", address: "5492945550117" },
+          { name: "Ariana Solís", address: "5492615550115" },
+          { name: "Ariel Costa", address: "5492945550117" },
         ]),
     },
   };
@@ -2229,7 +2229,7 @@ Deno.test("contact: a `who` that names several people is refused before it is ev
       JSON.stringify(e.parts)
     );
     assertStringIncludes(result, '\\"Ari\\" names 2 people');
-    assertStringIncludes(result, "Ariana Antón (5492615550115)");
+    assertStringIncludes(result, "Ariana Solís (5492615550115)");
   } finally {
     await log.close();
     await Deno.remove(dir, { recursive: true });
@@ -2429,7 +2429,7 @@ Deno.test("send: an @ resolves among the room's people — the log's and the ros
     let n = 0;
     for (
       const [address, name] of [
-        ["5492615550161", "Cristina Natación"],
+        ["5492615550161", "Cristina Cerámica"],
         ["5492615550173", "Diego"],
         ["5492615550122", "Diego Zeta"],
       ]
@@ -3938,8 +3938,8 @@ Deno.test("search by a name several people wear: a line says whose the lines are
         `conversations: [whatsapp:${address}]\n---\n- ${name}\n`,
     );
   await profile("lautaro-etios", "5492610000001", "Lauti, Lautaro");
-  await profile("lautaro-estrada", "5492610000002", "Lautaro Estrada");
-  await profile("lucas", "5492610000004", "Lucas Manu");
+  await profile("lautaro-correa", "5492610000002", "Lautaro Correa");
+  await profile("lucas", "5492610000004", "Lucas Taller");
   const said = (hours: number, address: string, room: string, name: string, text: string) => ({
     ts: new Date(Date.now() - hours * 3_600_000).toISOString(),
     type: "message" as const,
@@ -3953,16 +3953,16 @@ Deno.test("search by a name several people wear: a line says whose the lines are
   });
   const old: Draft<MessageEvent>[] = [
     said(43, "5492610000001", "Lautaro", "Lauti", "la escribanía el jueves"),
-    said(42, "5492610000002", "Lautaro Estrada", "Lautaro Estrada", "los cheques"),
-    said(41, "5492610000003", "🇦🇷 Lautaro Motta", "Lautaro Motta", "el set del sábado"),
-    // his profile knows him as Lucas Manu; the wire also calls him by his full name
-    said(40, "5492610000004", "Lucas Manu", "Lucas Fallet La Rocca", "probé el buscador"),
+    said(42, "5492610000002", "Lautaro Correa", "Lautaro Correa", "los cheques"),
+    said(41, "5492610000003", "🇦🇷 Lautaro Vega", "Lautaro Vega", "el set del sábado"),
+    // his profile knows him as Lucas Taller; the wire also calls him by his full name
+    said(40, "5492610000004", "Lucas Taller", "Lucas Duarte La Fuente", "probé el buscador"),
   ];
   try {
     await scenario(
       [
         ok([{ kind: "tool_use", name: "search", input: { in: "lautaro" } }], "tool_use"),
-        ok([{ kind: "tool_use", name: "search", input: { from: "Fallet" } }], "tool_use"),
+        ok([{ kind: "tool_use", name: "search", input: { from: "Duarte" } }], "tool_use"),
         ok([{ kind: "assistant", text: "listo" }], "end_turn"),
       ],
       async ({ publish, read }) => {
@@ -3976,8 +3976,8 @@ Deno.test("search by a name several people wear: a line says whose the lines are
         assertEquals(
           lautaro.split("\n")[0],
           `"lautaro" names 3 conversations here, and the lines below are all of theirs: ` +
-            `🇦🇷 Lautaro Motta (5492610000003, no profile) · ` +
-            `Lautaro Estrada (5492610000002, profile ${at("lautaro-estrada")}) · ` +
+            `🇦🇷 Lautaro Vega (5492610000003, no profile) · ` +
+            `Lautaro Correa (5492610000002, profile ${at("lautaro-correa")}) · ` +
             `Lautaro (5492610000001, profile ${at("lautaro-etios")}). ` +
             "To read one alone, search again with its address as `in`.",
         );
@@ -3988,7 +3988,7 @@ Deno.test("search by a name several people wear: a line says whose the lines are
         const lucas = at("lucas");
         assertEquals(
           fallet.split("\n")[0],
-          `<doc handle="${lucas}" keywords="Lucas Manu" conversations="whatsapp:5492610000004"/>`,
+          `<doc handle="${lucas}" keywords="Lucas Taller" conversations="whatsapp:5492610000004"/>`,
         );
         assertStringIncludes(fallet, "probé el buscador");
       },

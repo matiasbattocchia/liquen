@@ -1,12 +1,12 @@
 /**
  * store/names.ts — how a NAME is looked up, everywhere one is (§6, §9).
  *
- * A person is named loosely: the calendar says `REVECO EDGARDO`, the phone saved
- * `Edgardo Reveco`, the model types `edgardo reveco`, and a pushname carries `Álvaro` where
+ * A person is named loosely: the calendar says `VIDAL EDGARDO`, the phone saved
+ * `Edgardo Vidal`, the model types `edgardo vidal`, and a pushname carries `Álvaro` where
  * the address book has `Alvaro`. They are one person, so one rule matches them all: fold
  * case and accents, and every word of the query has to appear somewhere in the name, in
- * any order. `Reveco` still finds Edgardo (one word, substring — the way a person searches
- * their own phone), and `REVECO EDGARDO` finds him too, because the order of two names was
+ * any order. `Vidal` still finds Edgardo (one word, substring — the way a person searches
+ * their own phone), and `VIDAL EDGARDO` finds him too, because the order of two names was
  * never information.
  *
  * The rule lives here as words and is applied in two places that never meet: the log's
@@ -14,8 +14,8 @@
  * the whatsmeow bridge's address book, which is the wire's and answers in Go — the same
  * three lines, so a name resolves the same whichever side holds it.
  *
- * A book also says who people are to each other: `Isabel (Mamá De Yañez Marcos)` is saved
- * next to `Marcos Alberto Yañez`, and both answer to `YAÑEZ MARCOS`. The parenthesis
+ * A book also says who people are to each other: `Isabel (Mamá De Ibañez Marcos)` is saved
+ * next to `Marcos Alberto Ibañez`, and both answer to `IBAÑEZ MARCOS`. The parenthesis
  * names somebody else, so where one person has to be picked (`send`, `contact`) the
  * hits whose name PROPER carries the query stand, and the ones that only carry it in a
  * parenthesis step aside — unless nobody's proper name has it, when the parenthesis is

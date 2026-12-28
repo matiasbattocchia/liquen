@@ -52,7 +52,7 @@ const MAX_WORDS = 5;
 const OPENS = /[\s(\[{"'“‘«¿¡,;:*_~​]/u;
 const ALNUM = /[\p{L}\p{N}]/u;
 // a name's word as typed: letters and digits with the marks a decomposed accent keeps, and
-// an apostrophe or hyphen inside it (O'Brien, Díaz-Araujo)
+// an apostrophe or hyphen inside it (O'Brien, Díaz-Quiroga)
 const NAME_WORD = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:['’-][\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/uy;
 // a handle as typed, past the sigil: what a wire's native mention would read
 const HANDLE = /[\p{L}\p{N}_]+(?:[.-][\p{L}\p{N}_]+)*/uy;

@@ -194,7 +194,7 @@ Deno.test("a reminder is due at the minute it names, once per line, never for a 
   const wall = (iso: string) => wallOf(iso, zone)!;
   const body = [
     "## Agendado",
-    "- @5 Nov 10:00 remind 1 hour before Ale Castro",
+    "- @5 Nov 10:00 remind 1 hour before Ale Rivera",
     "- [ ] @7 Nov remind 2 days before at 9:30 Greta: falta el horario",
     "- [x] @5 Nov 9:30 remind ya está",
     "- @3 Nov 2026 18:00 every Tue remind 15 minutes before Clase de inglés",
@@ -203,7 +203,7 @@ Deno.test("a reminder is due at the minute it names, once per line, never for a 
     remindersDue("playas", body, wall(from), wall(to), NOV4).map((d) => d.text);
   // 5 Nov 9:00 on the agent's clock is 12:00Z
   assertEquals(due("2026-11-05T11:59:00Z", "2026-11-05T12:00:00Z"), [
-    "5 Nov 10:00 Ale Castro — playas › Agendado, remind 1 hour before",
+    "5 Nov 10:00 Ale Rivera — playas › Agendado, remind 1 hour before",
   ]);
   assertEquals(due("2026-11-05T12:29:00Z", "2026-11-05T12:30:00Z"), [
     "7 Nov Greta: falta el horario — playas › Agendado, remind 2 days before at 9:30",

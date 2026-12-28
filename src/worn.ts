@@ -40,7 +40,7 @@ const caches = new WeakMap<object, Cache>();
 const keyOf = (w: Where): string => `${w.service}:${w.address}`;
 
 /** A name's comparable form: its words, folded. An emoji, a `:::` or a case is no word, so
- *  `🇦🇷 Lautaro Motta` and `LAUTARO MOTTA` are one name. */
+ *  `🇦🇷 Lautaro Vega` and `LAUTARO VEGA` are one name. */
 export function nameKey(name: string): string {
   return nameWords(name).join(" ");
 }

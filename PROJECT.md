@@ -2395,7 +2395,7 @@ by row (`ref_id`) as well as by wire id, since the copy's wire id is its own.
 
 Seen in the same window, not fixed here: a group message landed one second after it was
 sent as "…el domingo@" — 43 bytes, no hidden characters, no mention in its payload — while
-the phone's export of the same chat shows "…el domingo @Megavalo ?", and the principal's
+the phone's export of the same chat shows "…el domingo @Cometa ?", and the principal's
 later forward carried "@5492615550186" with a mentions entry. Nothing on the way cuts
 text: the bridge's mention rewrite and markdown pass return that string verbatim in a
 probe, mu's ingest only renames tokens, and the store keeps bytes. What fits is a message
@@ -2771,8 +2771,8 @@ the classifier's stamp (`connections.agent_id` or an `identity` handle), a princ
 **`org`** = the account itself is the sender (its own address, or none) and nobody among
 us is stamped — an org-wide account has companion devices, and which member held one the
 wire never says, so no member is invented. `from` stays the wire's word throughout, which
-is why the same account reads `<msg from="Dra. Soledad Suarez" self>` when laura sent it
-and `<msg from="Dra. Soledad Suarez" org>` when a phone did.
+is why the same account reads `<msg from="Dra. Soledad Acosta" self>` when laura sent it
+and `<msg from="Dra. Soledad Acosta" org>` when a phone did.
 
 Checked on the way: GitHub already names our side (`sender.name = login`); Slack resolves
 the bot's user id through `users.info` like any other and its dispatcher stamps `sender`
@@ -2883,7 +2883,7 @@ Read out of sole-bot's own window: the model had concluded the doctor was answer
 patients, all day, from her companion device. The classifier was never wrong — every
 own-side row carries `agent_id = laura`. Render was. `fromOf` put the wire's pushname in a
 loud `from=` while the true author sat in a terse, undocumented `principal="laura"`, so the
-account's profile name ("Dra. Soledad Suarez") signed the lines Laura wrote as the doctor,
+account's profile name ("Dra. Soledad Acosta") signed the lines Laura wrote as the doctor,
 and the agent's own sends read as a bare phone number. Four things compounded: no legend
 anywhere for the marks, a null `identity.name` rendering the slug, `principalsOf` collapsing
 a human and her agent into one entry, and legibility exactly inverted.
@@ -3007,7 +3007,7 @@ followed by a wait for that lock to come free, so the shape the operator types,
 
 The pushname leak was closed at one source and stayed open at the other. A line typed on the
 companion device at 15:17, ingested by the fixed build, still arrived carrying "Dra. Soledad
-Suarez": the contacts cache was no longer filling it, but the bridge stamps `sender_name` on
+Acosta": the contacts cache was no longer filling it, but the bridge stamps `sender_name` on
 the account's own messages itself — which the type's own docstring says it does not do. Both
 sources were offering the same wrong answer from opposite directions.
 
@@ -3156,7 +3156,7 @@ phone honours `SaveOnPrimaryAddressbook` for one is the wire's to show.
 Reversed the entry two above. Dropping the account's own name from its own-side rows was
 fixing the log to solve a rendering problem the window had already solved: `authorOf` never
 reads `sender.name` once `agent_id` is stamped, and an own-side row with nobody stamped wears
-`org` — both pinned in `render.test.ts` with a row that CARRIES "Dra. Suarez" and a window
+`org` — both pinned in `render.test.ts` with a row that CARRIES "Dra. Acosta" and a window
 that shows it nowhere. The ingest, meanwhile, had thrown away a true thing the wire said
 (§5 has always read: every wire names its own side too), and `search` showed the cost in one
 line — a hit on the principal's message answered with a bare phone number where the row
@@ -3446,8 +3446,8 @@ window tells them apart by the `address` every outsider's line wears.
 
 ### One name rule, and `send(to:)` asks the books (2026-09-23) — LANDED
 
-A person is named loosely — the calendar says `REVECO EDGARDO`, the phone saved `Edgardo
-Reveco`, a pushname carries `Álvaro` where the book has `Alvaro` — so one rule now matches
+A person is named loosely — the calendar says `VIDAL EDGARDO`, the phone saved `Edgardo
+Vidal`, a pushname carries `Álvaro` where the book has `Alvaro` — so one rule now matches
 a name wherever one is looked up (`store/names.ts`): case and accents folded, every word
 of the query found in the name, in any order. The log's name columns filter through it in
 the engine (a bound `fold` SQL function, one `LIKE` per word), which is what `search
@@ -3463,8 +3463,8 @@ before, it became a local room wearing the name, which nobody reads. The gate's 
 authority.
 
 Same day, from the first live batch: a book also says who people are to each other —
-`Isabel (Mamá De Yañez Marcos)` sits next to `Marcos Alberto Yañez`, and both answer to
-`YAÑEZ MARCOS`. Where one person has to be picked (`send`, `contact`), the hits whose name
+`Isabel (Mamá De Ibañez Marcos)` sits next to `Marcos Alberto Ibañez`, and both answer to
+`IBAÑEZ MARCOS`. Where one person has to be picked (`send`, `contact`), the hits whose name
 PROPER carries the query stand and the parenthesis steps aside (`preferProper`); when no
 proper name has it, every hit stands and the call says it is ambiguous. Search keeps
 every hit.
@@ -5175,7 +5175,7 @@ Still not drawn, here or there:
 
 ### A refusal is its `/n`; a cut is its `/cancel` (2026-10-03) — LANDED
 
-A refused call reached WhatsApp as the model's sentence, `send(to: Emiliano Serú, …) —
+A refused call reached WhatsApp as the model's sentence, `send(to: Emiliano Soto, …) —
 refused by your principal: en este caso Emi…`, and the REPL drew it twice: the verdict row
 with the reason, then that sentence. The verdict rows that crossed as `[sistema] aprobado
 para esta conversación` repeated the line that gave them.
@@ -7330,7 +7330,7 @@ reason and a color, and the answer is a `light` row in the mind's room (DESIGN �
 
 Live on Haiku 5.5, through the branch's code with the seed prompt: "estoy abajo" came back
 green, "nos hablamos" after the agent's own goodbye red, and a request for a quote yellow.
-With matias's own docs, Carlos Rossi asking about the property records came back yellow,
+With matias's own docs, Carlos Varela asking about the property records came back yellow,
 its reason naming him as a friend from his profile.
 
 Its first live quarter hour on new judged two rooms nine times, all yellow or red, and woke
@@ -7667,7 +7667,7 @@ wanting an answer.
 
 On new the mind asked Cristina in the Travesía group whether there was still room, and told
 the principal it could not tag her: `send.md` never said how. The dispatchers did claim
-`@Name`, but only on a name spelled whole as the log had it (`@Cristina Natación`), so
+`@Name`, but only on a name spelled whole as the log had it (`@Cristina Cerámica`), so
 the `@Cristina` a person types went out as text, and nothing told the agent. Now the send
 resolves each `@` among the room's people, the wire's roster and whoever wrote there, the
 way `conversation` resolves `who`: a name one person wears is the mention, one several
@@ -7744,10 +7744,10 @@ description and keywords back.
 ### A person is their address, and a name only reaches it (2026-11-25) — LANDED
 
 Reorganizing matias's memory on new showed names doing the work addresses should: three
-Lautaros, two of them in one car sale, whose facts the mind had merged under one; Lucas
-Manu, the saved contact, filed in a profile while his lines as Lucas Fallet La Rocca, his
-pushname, went to the memory that loads always; a "Leonardo Sobisch" the wire calls
-Leonardo Lazarte. The log already held every name each address wore. Now:
+Lautaros, two of them in one car sale, whose facts the mind had merged under one; a
+saved contact filed in a profile while his lines under his pushname, another name, went to
+the memory that loads always; and a contact the wire calls by another surname. The log
+already held every name each address wore. Now:
 
 - the log answers `names(query)`, each distinct set of service, addresses and names its
   rows wear with their first and last id, under the reader's law (SQLite and Postgres,
@@ -7759,8 +7759,8 @@ Leonardo Lazarte. The log already held every name each address wore. Now:
 - a name that reached several conversations or people opens the page with a line naming
   each, with its address and its profile or none.
 
-On new, the first pass found thirteen profiles with names they never wrote: Papá is "claudio
-dario Battocchia", Luciano goes by "Huevo", Carlos Rossi is saved as "Nuevo Carlos Rossi".
+On new, the first pass found thirteen profiles with names they never wrote: a parent under
+their full name, a friend under a nickname, a contact saved with a word before the name.
 
 ### A meeting the principal moved in a chat stayed at its old time (2026-11-26) — FIXED
 
@@ -8946,11 +8946,19 @@ device out, so the phone lists one (read in the code of v0.5.0, not run). Two ca
 old one in the phone's list, to be taken out by hand: WhatsApp was not reached within 30
 seconds, or the old session's keys could not be opened.
 
-On Telegram the address is the user id as it was. The old session is ended by hand (Settings
-→ Devices), and message ids are the bridge's from then on (`telegram:tgd.…`), so an edit or
+On Telegram the address is the user id as it was. The old session, the one liquen held
+itself, is nobody's from here on and still open: its login stays in the vault and in
+`data/telegram`, and it works until its owner ends it on the phone (Settings → Devices).
+Message ids are the bridge's from then on (`telegram:tgd.…`), so an edit or
 a reaction to an older line does not find it, and a line around the sign-in can be there
 twice. A forum's topics are one conversation, since the
 contract names none, and a supergroup is not made from here.
+
+**Whoever may want to go back to 0.1.87** copies `data/whatsapp/bridge.db` before upgrading,
+with liquen stopped: the new bridge adds to that store as it opens it. The copy serves until
+the number is signed in again. From then on the old device is logged out, and going back is
+one more sign-in. And 0.1.87 does not know `--others`: an account connected with it is
+mirrored again there, so it is disconnected first.
 
 Checked by hand, with no network and no account: open-bsp-gotd built from source and started
 as liquen starts it, on its socket and with its environment. It answered its capabilities and

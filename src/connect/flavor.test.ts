@@ -61,7 +61,7 @@ Deno.test("toSlack: a marker touching a word gets the edge Slack needs; a link o
   );
   assertEquals(toSlack("x**b**y ~~s~~!"), "x\u200b*b*\u200by ~s~\u200b!");
   assertEquals(toSlack("a **b** c"), "a *b* c");
-  assertEquals(toSlack("see [Doma](org:571c22bb)"), "see Doma");
+  assertEquals(toSlack("see [Acme](org:0a1b2c3d)"), "see Acme");
   // and the space never comes back in
   assertEquals(fromSlack(toSlack("**bash**(sonar batch)")), "**bash**(sonar batch)");
 });

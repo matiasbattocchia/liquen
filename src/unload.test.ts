@@ -26,7 +26,7 @@ Deno.test("lapsedIn: a dated line whose day is over, a done item and a closed ra
 Deno.test("lapsedIn: today's line, a future one, a repeat and an open range are not over", () => {
   const body = [
     "- [ ] @25 Nov 11:30 Call con Juani (24 Nov, 3c2455)",
-    "- @2 Dec 9:00 Consulta con Majo Caprio (25 Nov, 004bdd)",
+    "- @2 Dec 9:00 Consulta con Majo Campos (25 Nov, 004bdd)",
     "- @10 Oct every year Cumple de Matías (1 Oct, aa11bb)",
     "- @3 Nov 2026 18:00 every Tue Clase de inglés (28 Oct, e52aa0)",
     "- @1 Nov every Mon until 30 Dec Natación (1 Nov, ab12cd)",

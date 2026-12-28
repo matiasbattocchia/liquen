@@ -237,7 +237,7 @@ function whereOf(
     params.push(...q.senders);
   }
   // a name column answers to the name rule (`store/names.ts`): every word of the query, in
-  // any order, folded — `REVECO EDGARDO` reaches the row that says `Edgardo Reveco`. A
+  // any order, folded — `VIDAL EDGARDO` reaches the row that says `Edgardo Vidal`. A
   // query with no word at all names nobody.
   const like = (column: string, value?: string) => {
     if (value === undefined) return;

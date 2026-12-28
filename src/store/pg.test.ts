@@ -77,8 +77,8 @@ if (url === undefined) {
       for (
         const s of [
           "Álvaro",
-          "VERÓNICA  Sesto",
-          " Yañez\tMarcos ",
+          "VERÓNICA  Prado",
+          " Ibañez\tMarcos ",
           "Ünal Çelik",
           "Nguyễn Đức",
           "ÅSA",

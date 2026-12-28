@@ -113,18 +113,18 @@ export function logSuite(s: Substrate): void {
           sender: { address, name },
         },
       });
-      await log.publish(named("01", "5492615550105", "Verónica Sesto"));
+      await log.publish(named("01", "5492615550105", "Verónica Prado"));
       await log.publish(named("02", "5491155550145", "Verónica Paz"));
-      await log.publish(named("03", "5492615550100", "Álvaro Manzur"));
+      await log.publish(named("03", "5492615550100", "Álvaro Salas"));
 
       const rooms = async (conversationName: string) =>
         (await log.read({ conversationName })).map((e) => e.id);
-      assertEquals(await rooms("SESTO VERONICA"), ["01"]); // the calendar's order, uppercase
+      assertEquals(await rooms("PRADO VERONICA"), ["01"]); // the calendar's order, uppercase
       assertEquals(await rooms("verónica"), ["01", "02"]); // one word: every Verónica
       assertEquals(await rooms("ALVARO"), ["03"]); // the accent the query has not
       assertEquals(await rooms("Verónica Paz"), ["02"]);
       assertEquals(await rooms(" - "), []); // no word names nobody
-      assertEquals((await log.read({ senderName: "manzur alvaro" })).map((e) => e.id), ["03"]);
+      assertEquals((await log.read({ senderName: "salas alvaro" })).map((e) => e.id), ["03"]);
     });
   });
 
@@ -145,29 +145,29 @@ export function logSuite(s: Substrate): void {
           sender: { address: sender, name },
         },
       });
-      await log.publish(worn("01", "549261", "Lucas Manu", "549261", "Lucas Fallet La Rocca"));
-      await log.publish(worn("02", "549261", "Lucas Manu", "549261", "Lucas Manu"));
-      await log.publish(worn("03", "549261", "Lucas Manu", "549261", "Lucas Fallet La Rocca"));
-      await log.publish(worn("04", "549262", "Megavalo", "549262", "Osvaldo Herrera"));
+      await log.publish(worn("01", "549261", "Lucas Taller", "549261", "Lucas Duarte La Fuente"));
+      await log.publish(worn("02", "549261", "Lucas Taller", "549261", "Lucas Taller"));
+      await log.publish(worn("03", "549261", "Lucas Taller", "549261", "Lucas Duarte La Fuente"));
+      await log.publish(worn("04", "549262", "Cometa", "549262", "Osvaldo Peralta"));
       if (!log.names) throw new Error("the log reads no names");
 
       const lucas = await log.names({ conversations: ["549261"] });
       assertEquals(lucas.map((r) => [r.senderName, r.first, r.last]), [
-        ["Lucas Fallet La Rocca", "01", "03"], // worn twice, one set, from its first row to its last
-        ["Lucas Manu", "02", "02"],
+        ["Lucas Duarte La Fuente", "01", "03"], // worn twice, one set, from its first row to its last
+        ["Lucas Taller", "02", "02"],
       ]);
-      assertEquals(lucas[0].conversationName, "Lucas Manu");
+      assertEquals(lucas[0].conversationName, "Lucas Taller");
       assertEquals(lucas[0].conversation, "549261");
       assertEquals(lucas[0].service, "local");
       assertEquals((await log.names({ senders: ["549262"] })).map((r) => r.senderName), [
-        "Osvaldo Herrera",
+        "Osvaldo Peralta",
       ]);
       assertEquals((await log.names({ afterId: "03" })).map((r) => r.senderName), [
-        "Osvaldo Herrera",
+        "Osvaldo Peralta",
       ]);
       // what the law hides, its names hide
       const only = { sql: "events.conversation_address = $c", params: { c: "549262" } };
-      assertEquals((await log.names({ law: only })).map((r) => r.conversationName), ["Megavalo"]);
+      assertEquals((await log.names({ law: only })).map((r) => r.conversationName), ["Cometa"]);
       await assertRejects(() => log.names!({ filter: () => true }), Error, "cannot narrow names");
     });
   });

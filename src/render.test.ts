@@ -1565,21 +1565,21 @@ Deno.test("the names a doc's party also goes by show on its heading and on its i
   const docs: DocEntry[] = [
     {
       ...doc("agent", "memory", "papa", { load: "always" }, "- Vive en San Rafael."),
-      names: ["claudio dario Battocchia"],
+      names: ["claudio dario Robledo"],
     },
     {
       ...doc("agent", "memory", "lucas", { description: "Lucas, amigo abogado" }),
-      names: ["Lucas Fallet La Rocca", "Batto"],
+      names: ["Lucas Duarte La Fuente", "Luqui"],
     },
   ];
   const text = systemSections(docs).map((s) => s.text).join("\n\n");
   assertStringIncludes(
     text,
-    "[/org/data/agents/a1/papa.md] also: claudio dario Battocchia\n- Vive en San Rafael.",
+    "[/org/data/agents/a1/papa.md] also: claudio dario Robledo\n- Vive en San Rafael.",
   );
   assertStringIncludes(
     text,
-    "- [/org/data/agents/a1/lucas.md] Lucas, amigo abogado · also: Lucas Fallet La Rocca, Batto",
+    "- [/org/data/agents/a1/lucas.md] Lucas, amigo abogado · also: Lucas Duarte La Fuente, Luqui",
   );
 });
 
@@ -2096,7 +2096,7 @@ Deno.test("one account, two marks: `self` is our send, `org` is the account with
       service: "whatsapp",
       connection_address: "org",
       conversation: { address: "wa:sol", kind: "direct" },
-      sender: { address: "org", name: "Dra. Suarez" },
+      sender: { address: "org", name: "Dra. Acosta" },
     },
     parts: [{ type: "text", kind: "text", text: "disculpá, te respondí muy rápido" }],
   };
@@ -2128,7 +2128,7 @@ Deno.test("one account, two marks: `self` is our send, `org` is the account with
   // attribute
   assertStringIncludes(dump, '<msg id=\\"e2\\" org at=\\"12 Aug 9:00\\">disculpá');
   assertStringIncludes(dump, '<msg id=\\"e3\\" org at=\\"12 Aug 9:00\\">ahí va');
-  assertEquals(dump.includes("Dra. Suarez"), false);
+  assertEquals(dump.includes("Dra. Acosta"), false);
   // a customer: the wire's name AND the address — the one line whose name is theirs to choose
   assertStringIncludes(dump, 'external=\\"Sol\\" address=\\"5491\\" at=\\"12 Aug 9:00\\">gracias!');
   assertEquals(dump.includes("principal"), false); // nobody was named who was not there

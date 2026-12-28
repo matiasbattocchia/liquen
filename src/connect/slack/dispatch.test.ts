@@ -524,18 +524,18 @@ Deno.test("slack dispatch: a principal's line from another surface wears the nam
   };
   await withDispatch(async ({ publish, posts, waitFor }) => {
     const crossing = (id: string, tagged: string, email: string) => {
-      const e = agentMsg(id, `\`[${tagged} via sonar]\` why **doma** has two deals?`);
+      const e = agentMsg(id, `\`[${tagged} via sonar]\` what **time** do we open?`);
       e.extra = { sender_email: email, sender_name: tagged };
       return e;
     };
-    await publish(crossing("01", "Matias Battocchia", "matias@example.com"));
+    await publish(crossing("01", "Matias Robledo", "matias@example.com"));
     await publish(crossing("02", "Bertie", "bertie@else.io")); // nobody here by that email
-    await publish(agentMsg("03", "`[Matias Battocchia via sonar]` untouched")); // no facts
+    await publish(agentMsg("03", "`[Matias Robledo via sonar]` untouched")); // no facts
     await waitFor(() => posts.length === 3);
     assertEquals(posts.map((p) => p.text), [
-      "`[Cabra via sonar]` why *doma* has two deals?",
-      "`[Bertie via sonar]` why *doma* has two deals?",
-      "`[Matias Battocchia via sonar]` untouched",
+      "`[Cabra via sonar]` what *time* do we open?",
+      "`[Bertie via sonar]` what *time* do we open?",
+      "`[Matias Robledo via sonar]` untouched",
     ]);
     assertEquals(asked, ["matias@example.com", "bertie@else.io"]);
   }, { nameByEmail });

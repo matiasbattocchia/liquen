@@ -86,22 +86,22 @@ Deno.test("describeCall: send says WHO — the name, with the address as the fal
 });
 
 Deno.test("describeCall: contact says WHO is being saved — `who` is an address too", () => {
-  const call = { name: "contact", input: { who: "5492605550107", name: "Vivian Rossi" } };
+  const call = { name: "contact", input: { who: "5492605550107", name: "Vivian Costa" } };
   const vivian = (a: string) => a === "5492605550107" ? { name: "vivi 🌸", address: a } : undefined;
   assertEquals(
     describeCall(call, { resolve: (a) => vivian(a) }),
-    "contact(who: vivi 🌸, name: Vivian Rossi)",
+    "contact(who: vivi 🌸, name: Vivian Costa)",
   );
   assertEquals(
     describeCall(call, { resolve: (a) => vivian(a), full: true }),
-    "contact(who: vivi 🌸 (5492605550107), name: Vivian Rossi)",
+    "contact(who: vivi 🌸 (5492605550107), name: Vivian Costa)",
   );
 });
 
 Deno.test("describeCall: search says WHERE and WHO — `in`/`from` are addresses too", () => {
   const names: Record<string, string> = {
     "120363000000000481@g.us": "Sprinters Friends",
-    "5492605550107": "Vivian Sobisch",
+    "5492605550107": "Vivian Torres",
   };
   const resolve = (a: string) => names[a] ? { name: names[a], address: a } : undefined;
   assertEquals(
@@ -113,7 +113,7 @@ Deno.test("describeCall: search says WHERE and WHO — `in`/`from` are addresses
   // the bare form resolves too — one addressed argument still IS the call
   assertEquals(
     describeCall({ name: "search", input: { in: "5492605550107" } }, { resolve }),
-    "search(Vivian Sobisch)",
+    "search(Vivian Torres)",
   );
   // these keys take a name as readily as an address, and a name resolves to nothing
   assertEquals(
@@ -168,7 +168,7 @@ Deno.test("nameResolver: the directory shows both halves — who, and which", as
     parts: [{ type: "text", kind: "text", text: "hola" }],
   } as unknown as Event);
 
-  const rows = [chat("5492615550105", "Verónica Sesto"), chat("5492615550112", "Verónica Mori")];
+  const rows = [chat("5492615550105", "Verónica Prado"), chat("5492615550112", "Verónica Luna")];
   const read = (q: { conversation?: string; conversationName?: string }) =>
     Promise.resolve(
       q.conversation !== undefined
@@ -185,17 +185,17 @@ Deno.test("nameResolver: the directory shows both halves — who, and which", as
     { name: "send", input: { to: "5492615550105" } },
   ]);
   assertEquals(byAddress("5492615550105"), {
-    name: "Verónica Sesto",
+    name: "Verónica Prado",
     address: "5492615550105",
     kind: "direct",
   });
 
   // …and a NAME renders the same, so the card says where the send will LAND, not what was typed
   const byName = await nameResolver(read as never, [
-    { name: "send", input: { to: "Verónica Sesto" } },
+    { name: "send", input: { to: "Verónica Prado" } },
   ]);
-  assertEquals(byName("Verónica Sesto"), {
-    name: "Verónica Sesto",
+  assertEquals(byName("Verónica Prado"), {
+    name: "Verónica Prado",
     address: "5492615550105",
     kind: "direct",
   });
@@ -228,11 +228,11 @@ Deno.test("nameResolver: the newest name speaks, not the first one the log kept"
     parts: [{ type: "text", kind: "text", text: "hola" }],
   } as unknown as Event);
   // read() hands rows oldest first; the push name was "." before it was a name
-  const rows = [at("01-a", "."), at("01-b", "Gasti Manglar")];
+  const rows = [at("01-a", "."), at("01-b", "Gasti Ramos")];
   const resolve = await nameResolver(() => Promise.resolve(rows) as never, [
     { name: "send", input: { to: "5492615550159" } },
   ]);
-  assertEquals(resolve("5492615550159")?.name, "Gasti Manglar");
+  assertEquals(resolve("5492615550159")?.name, "Gasti Ramos");
 });
 
 Deno.test("describeSendCard: rows a person judges — where, what it answers, what it says", () => {
@@ -265,7 +265,7 @@ Deno.test("describeSendCard: rows a person judges — where, what it answers, wh
   };
   assertEquals(
     describeSendCard({
-      conversation: { name: "Carlos Maglione", address: "5492615550101" },
+      conversation: { name: "Carlos Mendieta", address: "5492615550101" },
       last: { from: "Carlos", text: "Hola, ¿tienen turno esta semana?", at: "23 Sep 16:42" },
       text: "Hola Carlos!\n\nLa doctora atiende **lunes y miércoles**.",
       // each file by what it is and its name; a photo kept under its hash has none
@@ -274,14 +274,14 @@ Deno.test("describeSendCard: rows a person judges — where, what it answers, wh
         { kind: "image", name: "consultorio.jpg" },
         { kind: "document", name: "horarios.pdf" },
       ],
-      location: "Dra. Soledad Suarez",
+      location: "Dra. Soledad Acosta",
     }, labels),
-    "**Conversación**: Carlos Maglione (5492615550101)\n\n" +
+    "**Conversación**: Carlos Mendieta (5492615550101)\n\n" +
       "**Último mensaje** (Carlos, 23 Sep 16:42):\nHola, ¿tienen turno esta semana?\n\n" +
       "**Adjuntos**:\n[imagen]\n[imagen] consultorio.jpg\n[documento] horarios.pdf\n\n" +
       // the reply keeps its rows: the judgment is over them as they will arrive
       "**Respuesta**:\nHola Carlos!\n\nLa doctora atiende **lunes y miércoles**.\n\n" +
-      "**Ubicación**: Dra. Soledad Suarez",
+      "**Ubicación**: Dra. Soledad Acosta",
   );
   // nothing known but the address, and nothing but text: the card says only that
   assertEquals(
@@ -398,21 +398,21 @@ Deno.test("describeSendCard: rows a person judges — where, what it answers, wh
   assertEquals(
     describeSendCard(
       {
-        conversation: { name: "José Nicotra", address: "5492615550169", kind: "direct" },
+        conversation: { name: "José Quinteros", address: "5492615550169", kind: "direct" },
         last: { text: "Gracias Matias.", at: "19 Nov 12:14" },
         forward: [
-          { from: "Carlos Rossi", text: "", carries: ["image"], at: "12 Nov 9:17" },
-          { from: "Carlos Rossi", text: "el de ATM", carries: ["image"], at: "12 Nov 9:22" },
+          { from: "Carlos Varela", text: "", carries: ["image"], at: "12 Nov 9:17" },
+          { from: "Carlos Varela", text: "el de ATM", carries: ["image"], at: "12 Nov 9:22" },
           { text: "San Lorenzo 440", at: "12 Nov 9:30" },
         ],
         text: "Ahí van los padrones",
       },
       labels,
     ),
-    "**Conversación**: José Nicotra (5492615550169)\n\n" +
+    "**Conversación**: José Quinteros (5492615550169)\n\n" +
       "**Último mensaje** (19 Nov 12:14):\nGracias Matias.\n\n" +
-      "**Reenviar**:\n[imagen] (Carlos Rossi, 12 Nov 9:17)\n" +
-      "[imagen] el de ATM (Carlos Rossi, 12 Nov 9:22)\nSan Lorenzo 440 (12 Nov 9:30)\n\n" +
+      "**Reenviar**:\n[imagen] (Carlos Varela, 12 Nov 9:17)\n" +
+      "[imagen] el de ATM (Carlos Varela, 12 Nov 9:22)\nSan Lorenzo 440 (12 Nov 9:30)\n\n" +
       "**Respuesta**:\nAhí van los padrones",
   );
   // a line that is not words says what it carried, ahead of whatever words it has

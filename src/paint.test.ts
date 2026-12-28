@@ -488,12 +488,12 @@ Deno.test("a recap prints exactly what the live screen printed", () => {
   // the principal's own lines are the screen's to echo, not the painter's: they stand
   // outside the comparison, as does the blank row a live screen stands ready on
   const history: Event[] = [
-    at("u1", "tool_use", { name: "send", input: { to: "Roxi", text: "Terrada 1439" } }),
+    at("u1", "tool_use", { name: "send", input: { to: "Roxi", text: "a las diez" } }),
     at("g1", "permission_request", {
       tool: "send",
       call: "send(to: Roxi)",
-      detail: "send(to: Roxana Casol (5492615550111), text: Terrada 1439)",
-      lands: ["Roxana Casol (5492615550111)"],
+      detail: "send(to: Roxana Campo (5492615550111), text: a las diez)",
+      lands: ["Roxana Campo (5492615550111)"],
     }, { ref_id: "u1" }),
     at("r1", "tool_result", { is_error: false, output: { status: "pending_approval" } }, {
       ref_id: "u1",
@@ -532,8 +532,8 @@ Deno.test("a recap prints exactly what the live screen printed", () => {
   assertEquals(plain(again.screen()).trimEnd(), seen.trimEnd());
   assertEquals(
     seen.includes(
-      "⚙ send(to: Roxi, text: Terrada 1439)\n" +
-        "? approve u1 → Roxana Casol (5492615550111)\n" +
+      "⚙ send(to: Roxi, text: a las diez)\n" +
+        "? approve u1 → Roxana Campo (5492615550111)\n" +
         "— u1 allowed for this conversation\n\n" +
         "⚙ bash(date)\n✗ Command exited with code 1\n",
     ),
@@ -670,7 +670,7 @@ Deno.test("a /n and a /cancel read as the principal's lines, live and reopened a
       parts: [{
         type: "data",
         kind: "tool_result",
-        text: "send(to: Emiliano Serú, …)",
+        text: "send(to: Emiliano Soto, …)",
         data: { output: "refused by your principal: …", is_error: true, refused: true },
       }],
     },

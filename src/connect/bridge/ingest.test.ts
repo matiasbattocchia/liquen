@@ -1038,10 +1038,10 @@ Deno.test("an edit carries the @name it adds: payload mentions + the token named
   await handler(
     post(
       batch({
-        contacts: [{ address: "5491100000001", extra: { name: "Megavalo" } }],
+        contacts: [{ address: "5491100000001", extra: { name: "Cometa" } }],
         edits: [{
           original_message_id: "wmw.orig.1",
-          text: "asado en tu casa el domingo @5491100000001 ?",
+          text: "¿abrimos el sábado @5491100000001 ?",
           mentions: [{ address: "5491100000001" }],
           timestamp: "2026-08-11T12:05:00Z",
         }],
@@ -1054,7 +1054,7 @@ Deno.test("an edit carries the @name it adds: payload mentions + the token named
   assertEquals(e.parts, [{
     type: "text",
     kind: "text",
-    text: "asado en tu casa el domingo @Megavalo ?",
+    text: "¿abrimos el sábado @Cometa ?",
   }]);
 });
 
@@ -1586,7 +1586,7 @@ Deno.test("the account's own lines keep its name, from the feed or the wire — 
   const feed = batch({
     // the contacts feed carries the account itself, under its public name
     contacts: [
-      { address: account, extra: { name: "Dra. Suarez" } },
+      { address: account, extra: { name: "Dra. Acosta" } },
       { address: "5491155550177", extra: { name: "Ana" } },
     ],
     messages: [
@@ -1602,7 +1602,7 @@ Deno.test("the account's own lines keep its name, from the feed or the wire — 
       textMessage({
         external_id: "wmw.own.2",
         sender_address: account,
-        sender_name: "Dra. Suarez",
+        sender_name: "Dra. Acosta",
         conversation_address: "5491155550177",
       }),
       textMessage({
@@ -1619,7 +1619,7 @@ Deno.test("the account's own lines keep its name, from the feed or the wire — 
   // what it heard, and the window is where an author is decided (§5, render.test.ts)
   const own = published.filter((e) => (e as MessageEvent).envelope.sender?.address === account);
   assertEquals(own.length, 4); // two lines, and a live bridge repeats its batch
-  for (const e of own) assertEquals((e as MessageEvent).envelope.sender?.name, "Dra. Suarez");
+  for (const e of own) assertEquals((e as MessageEvent).envelope.sender?.name, "Dra. Acosta");
   // a customer is still named off the feed
   const ana = published.find((e) =>
     (e as MessageEvent).envelope.sender?.address === "5491155550177"
@@ -1629,7 +1629,7 @@ Deno.test("the account's own lines keep its name, from the feed or the wire — 
   assertEquals(upserts, [{
     service: "whatsapp",
     address: account,
-    extra: { name: "Dra. Suarez" },
+    extra: { name: "Dra. Acosta" },
   }]);
 });
 
@@ -1643,16 +1643,16 @@ Deno.test("the account's own name on its own message reaches the row and the con
       messages: [textMessage({
         external_id: "wmw.own.1",
         sender_address: account,
-        sender_name: "Dra. Suarez", // the bridge's stamp: the ACCOUNT's own name
+        sender_name: "Dra. Acosta", // the bridge's stamp: the ACCOUNT's own name
         conversation_address: "5491155550177",
       })],
     }),
   ));
-  assertEquals((published[0] as MessageEvent).envelope.sender?.name, "Dra. Suarez"); // said
+  assertEquals((published[0] as MessageEvent).envelope.sender?.name, "Dra. Acosta"); // said
   assertEquals(upserts, [{ // and a fact of the connection, whose row remembers it
     service: "whatsapp",
     address: account,
-    extra: { name: "Dra. Suarez" },
+    extra: { name: "Dra. Acosta" },
   }]);
 });
 
@@ -1661,7 +1661,7 @@ Deno.test("an account the map does not know gets no row written for its name", a
   const { handler } = harness({ store });
   await handler(
     post(
-      batch({ contacts: [{ address: "5491100000000", extra: { name: "Dra. Suarez" } }] }),
+      batch({ contacts: [{ address: "5491100000000", extra: { name: "Dra. Acosta" } }] }),
     ),
   );
   assertEquals(upserts, []); // a name is not a grant — the row is the session route's to create
