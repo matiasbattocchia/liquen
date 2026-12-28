@@ -9328,9 +9328,8 @@ Three more on the words that tell a copy whose answer was lost (2026-12-27):
   them, so an owner who says the same in other marks was taken for the copy. There the words
   are compared as they are.
 
-Open: a copy with several files goes out as a message for each. When its answer is lost, the
-first is known by its words, and the others, which say nothing of whose they are, are read as
-the owner's.
+A copy with several files goes out as a message for each, and each is known by its tag ("A row
+is one message of the platform", below).
 
 ### A send is judged by the room it lands in, whatever address is typed (2026-12-28) — FIXED
 
@@ -9464,6 +9463,56 @@ to be run again. The next sign-in lands the account in the same session's place,
 someone who stops there leaves such a session. In `follow`, an answer that is neither a refusal
 (`refused`) nor of the session (`ofSession`) can set the pairing back to `pending`, so the next
 poll asks the bridge whether the code was taken.
+
+### A row is one message of the platform (2026-12-28) — FIXED
+
+A send with three files was one row and three messages. The row held the first one's id, and
+the other two came back as strangers with the account's name on them. In the owner's chat with
+the agent they were read as the owner's lines, so the agent woke to its own second file as
+something it was sent. In anybody else's chat they took the floor from the agent, as a line the
+owner types does. A bridge that hands back what its own session sent does it every time, and
+Telegram's does. Where nothing comes back, as on WhatsApp, a reply to the second file found no
+message and its receipts landed nowhere.
+
+What was considered and left: a row written for each later message as it is answered. It leaves
+the time between the post and the answer uncovered, which is when most echoes land, and gives
+the log two ways to write a send.
+
+The rule is one: a message on the platform is one row, one key and one answer.
+
+- **The connector says how many messages a send makes** (`messagesOf`, handed to core as
+  `XiPorts.messages`): on a bridge each file, a pin, and the contact cards, together or one
+  each. `send` and the mirror write a row for each before any is posted. Slack and mail take
+  several files in one message and hand core nothing, so there a send stays one row.
+- **They go out in their order.** The dispatcher holds a row whose elder of the same send has
+  failed and is to be offered again: it fails with it, on the same ladder, and goes once the
+  elder is out or given up. So a second file never passes a first that is slow.
+- **A send is approved once.** The gate judges the call, before any row is written: three files
+  are one card, and a refusal writes none.
+- **Each file of a copy opens with the tag**, one with no words too. It says whose the file is,
+  and it is what tells an echo whose answer was lost.
+- **A line waits for a post that began before it, and no other.** With a row for each file, one
+  of them is on its way for as long as the send lasts, and an owner's line would have waited
+  for all of them. An append is dated by its id.
+- **What did not go out is named.** An update on a send that carried more than words says which
+  message it is about, by its handle and what it holds. So when a first file fails the agent
+  reads that its words stayed too.
+- **"Not confirmed" says what is true on every platform**: the message may have gone out and the
+  log may not show it, so the agent is told to ask its principal or look at the phone.
+
+A row that holds several messages, written before this and still waiting, is refused and not
+split, since its one id could name only the first. The agent that sent it is told to send it
+again. A mirror's copy is dropped, its line being in the mind, and the run log names the line
+and the chat.
+
+Known limits, read in the code and not tested:
+
+- On WhatsApp the words sent with a voice note or a sticker go nowhere, and nobody is told: the
+  platform has no caption for either. The bridge's next version says in its answer that they
+  were left out (`left_out`), and liquen can tell the agent then.
+- In the owner's own chat, a file that takes over a minute to upload, and whose echo arrives
+  before its answer, is read as the owner's: a post is looked for up to a minute back
+  (`CLAIM_MS`). One file is enough for it.
 
 ### What is open (2026-10-20)
 

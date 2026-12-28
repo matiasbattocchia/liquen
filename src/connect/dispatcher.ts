@@ -17,7 +17,9 @@
  * `queued` rows — every offer made while no process was there to take it — and then rides
  * the stream for the rest; a row can arrive by both roads, so an offer (the row plus its
  * `queued_at`) is posted once per process however often it is seen. Its turn come, the row
- * is read once more: one the agent took back meanwhile (`withdrawn`) is not posted.
+ * is read once more: one the agent took back meanwhile (`withdrawn`) is not posted. A send of
+ * several messages is a row for each, and they keep their order when one is tried again: those
+ * after it fail with it, for the same ladder, until it goes out or is given up.
  *
  * A post refused because the service ended the account's access (`SignedOut`) says so of
  * the account too: its row reads `signed_out` (§5) — the grant the refusal names, else the
@@ -27,8 +29,9 @@
  * null — nothing to send), `post` puts it on the wire and answers with what to stamp.
  */
 
-import { failedStatus, SignedOut } from "./errors.ts";
+import { DispatchError, failedStatus, SignedOut } from "./errors.ts";
 import { rowsOf, setState, type StateStore } from "./health.ts";
+import { retried } from "../store/sweep.ts";
 import type { DeliveryPatch, Reader, Subscriber } from "../store/log.ts";
 import type { Event, EventId, MessageEvent, Service } from "../types.ts";
 
@@ -95,12 +98,13 @@ export function createDispatcher<W>(deps: DispatcherDeps<W>): () => Promise<void
       // waited behind others is not posted
       const [now] = await deps.read({ beforeId: `${event.id}0`, limit: 1 }).catch(() => []);
       if (now?.id === event.id && now.envelope.status !== "queued") return;
-      // in flight from here: what tells an echo that beats the id home from a person's line
-      // (the mirror reads it). A stamp the store refuses costs that only, never the post
-      await deps.setDelivery?.(event.id, {
-        status: { posting_at: new Date().toISOString() },
-      }).catch(() => {});
       try {
+        await inTurn(event);
+        // in flight from here: what tells an echo that beats the id home from a person's line
+        // (the mirror reads it). A stamp the store refuses costs that only, never the post
+        await deps.setDelivery?.(event.id, {
+          status: { posting_at: new Date().toISOString() },
+        }).catch(() => {});
         const posted = await deps.post(work, event);
         await deps.setDelivery?.(event.id, {
           ...(posted.external_id !== undefined ? { external_id: posted.external_id } : {}),
@@ -120,6 +124,24 @@ export function createDispatcher<W>(deps: DispatcherDeps<W>): () => Promise<void
         }
       }
     });
+  };
+  // the messages of one send (`ref_id`) go out in their order: one whose elder is still to be
+  // offered again waits its rung out with it
+  const inTurn = async (event: MessageEvent) => {
+    const send = event.payload?.ref_id;
+    if (send === undefined) return;
+    const elders = await deps.read({
+      service: deps.service,
+      conversation: event.envelope.conversation.address,
+      types: ["message"],
+      state: "failed",
+      beforeId: event.id,
+      filter: (x) => x.payload?.ref_id === send && retried(x),
+      limit: 1,
+    });
+    if (elders.length) {
+      throw new DispatchError("it waits for the message before it, which has yet to go out", 503);
+    }
   };
   // the account a post spoke for: signed out by a refusal, back up by the next post that
   // lands — and only from signed_out, the one word a post is the judge of

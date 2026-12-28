@@ -1,7 +1,17 @@
 import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
 import type { DeliveryPatch, Subscriber } from "../../store/log.ts";
 import { newId } from "../../store/id.ts";
-import type { Draft, Event, EventId, MessageEvent } from "../../types.ts";
+import type {
+  ContactsPart,
+  Draft,
+  Event,
+  EventId,
+  FilePart,
+  LocationPart,
+  MessageEvent,
+  TextPart,
+} from "../../types.ts";
+import { shortId } from "../../render.ts";
 import { BRIDGES } from "../bridges.ts";
 import { DispatchError, SignedOut, Unconfirmed } from "../errors.ts";
 import { Unreached } from "../http.ts";
@@ -11,9 +21,9 @@ import {
   type BridgeDispatchDeps,
   createBridgeDispatch,
   FILE_SEND_MS,
+  messagesOf,
   type SendCall,
   sendThrough,
-  type Sent,
 } from "./dispatch.ts";
 import { CAN, fakeBridge, refusal } from "./testing.ts";
 
@@ -124,125 +134,94 @@ Deno.test("the answered id names our side: the sender rides the backfill (§4)",
   assertEquals(patches[0].sender, { address: "5491100000000" });
 });
 
-Deno.test("a first contact's row moves to the chat the platform files it under, and the rest go there", async () => {
-  const { envelope } = outbound();
+const image = (name: string): FilePart => ({
+  type: "file",
+  kind: "image",
+  file: { mime_type: "image/jpeg", uri: `file:///${name}.jpg` },
+});
+const saying = (text: string): TextPart => ({ type: "text", kind: "text", text });
+const PIN = { latitude: -32.946186, longitude: -68.823082, name: "Consultorio" };
+const pin: LocationPart = { type: "data", kind: "location", data: PIN };
+
+Deno.test("a first contact's row moves to the chat the platform files it under, and each row of a send by itself", async () => {
+  const envelope: MessageEvent["envelope"] = {
+    ...outbound().envelope,
+    service: "telegram",
+    connection_address: "700100",
+    conversation: { address: "@nora_diaz", kind: "direct" },
+  };
+  let n = 8;
   const { calls, patches } = await dispatched([
-    outbound({
-      envelope: {
-        ...envelope,
-        service: "telegram",
-        connection_address: "700100",
-        conversation: { address: "@nora_diaz", kind: "direct" },
-      },
-      parts: [
-        { type: "text", kind: "text", text: "acá estamos" },
-        { type: "data", kind: "location", data: { latitude: -32.9, longitude: -68.8 } },
-      ],
-    }),
+    outbound({ envelope, parts: [saying("acá estamos")] }),
+    outbound({ envelope, parts: [pin] }),
   ], {
     kind: TELEGRAM,
     send: () =>
-      Promise.resolve({ external_id: "tgd.700100.700200.9", conversation_address: "700200" }),
+      Promise.resolve({ external_id: `tgd.700100.700200.${++n}`, conversation_address: "700200" }),
   });
-  assertEquals(calls.map((c) => c.record.conversation_address), ["@nora_diaz", "700200"]);
-  assertEquals(patches[0].external_id, "telegram:tgd.700100.700200.9");
-  assertEquals(patches[0].conversation, { address: "700200", kind: "direct" });
-});
-
-Deno.test("files: one call each under a key of its own, the caption on the first, whose id is the row's", async () => {
-  const { calls, patches } = await dispatched([outbound({
-    id: ID,
-    parts: [
-      { type: "text", kind: "text", text: "las fotos" },
-      { type: "file", kind: "image", file: { mime_type: "image/jpeg", uri: "file:///a.jpg" } },
-      { type: "file", kind: "image", file: { mime_type: "image/jpeg", uri: "file:///b.jpg" } },
-    ],
-  })]);
-  assertEquals(calls.map((c) => [c.key, c.record.content.type, c.record.content.text]), [
-    [ID, "file", "las fotos"],
-    [`${ID}.1`, "file", undefined],
+  assertEquals(calls.map((c) => c.record.conversation_address), ["@nora_diaz", "@nora_diaz"]);
+  const conversation = { address: "700200", kind: "direct" as const };
+  assertEquals(patches.map((p) => [p.external_id, p.conversation]), [
+    ["telegram:tgd.700100.700200.9", conversation],
+    ["telegram:tgd.700100.700200.10", conversation],
   ]);
-  assertEquals(patches[0].external_id, "whatsapp:wmw.out.1");
 });
 
-Deno.test("a send cut short goes on where it stopped when it is offered again: the same keys, the same bodies", async () => {
-  const row = outbound({
-    id: ID,
-    parts: [
-      { type: "file", kind: "image", file: { mime_type: "image/jpeg", uri: "file:///a.jpg" } },
-      { type: "file", kind: "image", file: { mime_type: "image/jpeg", uri: "file:///b.jpg" } },
-    ],
+Deno.test("a send's parts are a message each: the words with the first file, then the pin, then the cards as the platform takes them", () => {
+  const cards = ["Carlos", "Ana"].map((formatted_name) => ({ name: { formatted_name } }));
+  const contacts = (data: typeof cards) =>
+    ({ type: "data", kind: "contacts", data }) as ContactsPart;
+  const parts = [saying("las fotos"), contacts(cards), pin, image("a"), image("b")];
+  assertEquals(messagesOf(WHATSAPP, parts), [
+    [saying("las fotos"), image("a")],
+    [image("b")],
+    [pin],
+    [contacts(cards)],
+  ]);
+  assertEquals(messagesOf(TELEGRAM, parts).slice(3), cards.map((card) => [contacts([card])]));
+  // with no file the words are a message, and a message alone stays as it is
+  assertEquals(messagesOf(TELEGRAM, [saying("acá"), pin]), [[saying("acá")], [pin]]);
+  assertEquals(messagesOf(TELEGRAM, [image("a")]), [[image("a")]]);
+});
+
+Deno.test("a row offered again goes under the same key with the same body", async () => {
+  const row = outbound({ id: ID, parts: [saying("la foto"), image("a")] });
+  const away = await dispatched([row], {
+    send: () => Promise.reject(new DispatchError("away", 503)),
   });
-  // the bridge keeps what it sent by its key, and is away for the second
-  const sent = new Map<string, Sent>();
-  let away = true;
-  const send = ({ key }: SendCall): Promise<Sent> => {
-    if (away && key.endsWith(".1")) return Promise.reject(new DispatchError("away", 503));
-    const as = sent.get(key) ?? { external_id: `wmw.${key}` };
-    sent.set(key, as);
-    return Promise.resolve(as);
-  };
-  const first = await dispatched([row], { send });
-  assertEquals(first.patches[0].status?.state, "failed");
-  away = false;
-  const second = await dispatched([row], { send });
-  assertEquals(second.patches[0].external_id, `whatsapp:wmw.${ID}`);
-  assertEquals([...sent.keys()], [ID, `${ID}.1`]);
-  assertEquals(second.calls, first.calls);
+  assertEquals(away.patches[0].status?.state, "failed");
+  const back = await dispatched([row]);
+  assertEquals(back.patches[0].external_id, "whatsapp:wmw.out.1");
+  assertEquals(back.calls, away.calls);
+  assertEquals([back.calls[0].key, back.contents[0].text], [ID, "la foto"]);
 });
 
-Deno.test("a send that stops at a later content says how many went out, whatever stopped it", async () => {
+Deno.test("a row that holds several messages is refused whole, and what the run log says names it", async () => {
   for (const kind of BRIDGES) {
-    const { envelope } = outbound();
-    const row = outbound({
+    const { calls, failed, patches } = await dispatched([outbound({
       id: ID,
-      envelope: { ...envelope, service: kind.service },
-      parts: ["a", "b", "c"].map((name) => ({
-        type: "file",
-        kind: "image",
-        file: { mime_type: "image/jpeg", uri: `file:///${name}.jpg` },
-      })),
-    });
-    for (
-      const [err, code] of [
-        [new DispatchError("over the limit", 413), 413],
-        [new DispatchError("away", 503), 503],
-        [new Unconfirmed("no answer"), 504],
-        [new SignedOut("the session ended"), 401],
-        [new Error("cannot reach the bridge"), null],
-      ] as const
-    ) {
-      const said = err.message;
-      const { patches, calls } = await dispatched([row], {
-        kind,
-        send: ({ key }) =>
-          key.endsWith(".2")
-            ? Promise.reject(err)
-            : Promise.resolve({ external_id: `wmw.out.${key}` }),
-      });
-      assertEquals(calls.length, 3);
-      const { external_id, status } = patches[0];
-      assertEquals([external_id, status?.state, status?.error_code], [undefined, "failed", code]);
-      assertEquals("unconfirmed_at" in status!, err instanceof Unconfirmed);
-      assertStringIncludes(
-        String(status!.error),
-        `only 2 of the 3 messages it makes went out: ${said}`,
-      );
-    }
+      envelope: { ...outbound().envelope, service: kind.service },
+      parts: [saying("las fotos"), image("a"), image("b"), image("c")],
+    })], { kind });
+    assertEquals(calls, []);
+    assertEquals([patches[0].status?.state, patches[0].status?.error_code], ["failed", 422]);
+    const said = `line ${shortId(ID)} holds 3 messages, and a line goes out as one: send it again`;
+    assertStringIncludes(String(patches[0].status?.error), said);
+    assertEquals(failed.map((err) => (err as Error).message), [said]);
   }
 });
 
 Deno.test("a kept file rides the url minted for it; an external link passes through", async () => {
-  const { calls } = await dispatched([outbound({
-    parts: [
-      { type: "file", kind: "image", file: { mime_type: "image/jpeg", uri: "file:///a.jpg" } },
-      {
+  const { calls } = await dispatched([
+    outbound({ parts: [image("a")] }),
+    outbound({
+      parts: [{
         type: "file",
         kind: "document",
         file: { mime_type: "application/pdf", uri: "https://x.com/doc.pdf" },
-      },
-    ],
-  })], { mediaUrl: (f) => Promise.resolve(`http://localhost:8792/m/${f.file.uri.slice(-5)}`) });
+      }],
+    }),
+  ], { mediaUrl: (f) => Promise.resolve(`http://localhost:8792/m/${f.file.uri.slice(-5)}`) });
   assertEquals(calls.map((c) => c.mediaUrl), [
     "http://localhost:8792/m/a.jpg",
     "https://x.com/doc.pdf",
@@ -305,58 +284,20 @@ Deno.test("a forward is its original's content marked forwarded, naming the mess
   assertEquals(contents[2].forwarded, undefined);
 });
 
-const PIN = { latitude: -32.946186, longitude: -68.823082, name: "Consultorio" };
-
-Deno.test("a location is its own content, last, and the pin goes as it is", async () => {
+Deno.test("a pin and a contact card go as they are, and answer the message their row points at", async () => {
+  const cards = [{
+    name: { formatted_name: "Carlos" },
+    phones: [{ phone: "+54 9 261 555-0101", wa_id: "5492615550101" }],
+  }];
+  const contacts: ContactsPart = { type: "data", kind: "contacts", data: cards };
   const { contents, patches } = await dispatched([
-    outbound({
-      parts: [
-        { type: "text", kind: "text", text: "acá estamos" },
-        { type: "data", kind: "location", data: PIN },
-      ],
-    }),
-    // a pin alone, as a reply: the reference lands on it, since nothing stands before it
-    outbound({
-      parts: [{ type: "data", kind: "location", data: PIN }],
-      payload: { action: "reply", ...REFERENT },
-    }),
+    outbound({ parts: [pin] }),
+    outbound({ parts: [pin], payload: { action: "reply", ...REFERENT } }),
+    outbound({ parts: [contacts], payload: { action: "reply", ...REFERENT } }),
   ]);
-  assertEquals<unknown>(contents, [
-    { type: "text", kind: "text", text: "acá estamos" },
-    { type: "data", kind: "location", data: PIN },
-    { type: "data", kind: "location", data: PIN, re_message_id: "wmw.orig.7" },
-  ]);
+  const re_message_id = "wmw.orig.7";
+  assertEquals<unknown>(contents, [pin, { ...pin, re_message_id }, { ...contacts, re_message_id }]);
   assertEquals(patches[0].external_id, "whatsapp:wmw.out.1");
-});
-
-Deno.test("contact cards come after the pin, in one message or one each, as the platform takes them", async () => {
-  const cards = [
-    {
-      name: { formatted_name: "Carlos" },
-      phones: [{ phone: "+54 9 261 555-0101", wa_id: "5492615550101" }],
-    },
-    { name: { formatted_name: "Ana" }, phones: [{ phone: "5550120" }] },
-  ];
-  const { envelope } = outbound();
-  const of = async (kind: typeof WHATSAPP) =>
-    (await dispatched([outbound({
-      envelope: { ...envelope, service: kind.service },
-      parts: [
-        { type: "data", kind: "contacts", data: cards },
-        { type: "data", kind: "location", data: PIN },
-      ],
-      payload: { action: "reply", ref_external_id: `${kind.service}:orig.7` },
-    })], { kind })).contents;
-  const pin = { type: "data", kind: "location", data: PIN, re_message_id: "orig.7" };
-  assertEquals<unknown>(await of(WHATSAPP), [
-    pin,
-    { type: "data", kind: "contacts", data: cards },
-  ]);
-  assertEquals<unknown>(await of(TELEGRAM), [
-    pin,
-    { type: "data", kind: "contacts", data: [cards[0]] },
-    { type: "data", kind: "contacts", data: [cards[1]] },
-  ]);
 });
 
 Deno.test("an edit and a delete act on their referent, and carry nothing else", async () => {
@@ -439,7 +380,7 @@ const CALL: SendCall = {
     conversation_address: "5491155550199",
     content: { type: "text", kind: "text", text: "hola" },
   },
-  key: `${ID}.1`,
+  key: ID,
 };
 const AT = "POST /sessions/549@acme/dispatch";
 
@@ -447,7 +388,7 @@ Deno.test("sendThrough: one post on the account's session, under its key, with w
   const { bridge, calls } = fakeBridge({ [AT]: { external_id: "wmw.549.X" } });
   assertEquals(await sendThrough(bridge, "549@acme", CALL), { external_id: "wmw.549.X" });
   await sendThrough(bridge, "549@acme", { ...CALL, mediaUrl: "http://m/a", engagedUntil: "T" });
-  assertEquals(calls[0].headers.get("idempotency-key"), `${ID}.1`);
+  assertEquals(calls[0].headers.get("idempotency-key"), ID);
   assertEquals(calls.map((c) => c.body), [
     { type: "message", record: CALL.record },
     { type: "message", record: CALL.record, media_url: "http://m/a", engaged_until: "T" },

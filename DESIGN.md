@@ -670,7 +670,10 @@ presence line have no turn to tell):
   one the wire reported failed after naming the message. The final update on the send
   call, the reason as its output (`status.reported_at`). A send one of whose tries left and
   was never answered (`status.unconfirmed_at`) is said **not confirmed**: it may have gone
-  out, whatever the tries after it met.
+  out, whatever the tries after it met, and the log may not show it, since a platform may
+  hand back nothing of what an account sends from here. A send that carried more than words
+  may be several messages (§3), so the call names the one it is, by its handle and what it
+  holds.
 - **stalled** — the send is still not out fifteen minutes after it was made, queued or
   failed and waiting for the ladder: past the blips its first rungs absorb, soon enough to
   change course. Not final: the update says why (the wire's refusal, or no connector there
@@ -1039,6 +1042,11 @@ ownership) only if double-answers show up.
   transaction **absorbs** it — merges its payload/status into our row and drops it (§9).
   The log converges to one row per artifact either way; the wake the echo fired finds a
   quiescent window and no-ops.
+- **One row per message, from the start**: both of the above match by id, and a row holds
+  one. So where a service takes a send as several messages, a file each, its connector says
+  how the parts divide (`XiPorts.messages`), and whoever writes the send, `send` or the
+  mirror (§4), writes a row for each before any is posted. A service that takes them all in
+  one message says nothing, and the send is one row.
 - `sender` is the wire's fact, both fields: `address` — if we know it, we stamp it (the
   whatsmeow bridge knows its own number and says so; a Cloud-API-shaped service can't name
   its own side in the contact space, and only there absence remains) — and `name`, the
@@ -1259,6 +1267,8 @@ cli/ui: native local conversations, through the door (§9) — the socket proves
     `/y` and `/n` are commands, a tool's detail is API surface, an error is upstream's
     words. Model-facing render (§5 stamps) stays English on purpose. A CC is an ordinary
     outbound event on its service — the dispatchers post it, the platform echo merges into it (§4 echo-dedup).
+    One that makes several messages there is a CC for each, every one under the tag, and a
+    quote of the line is a quote of the first.
     A **raw** surface (`extra.raw` on its connection) is one whose dispatcher renders a
     crossing itself — a UI the org owns, where a tool call is a card and presence a status
     line. Its CC carries what the event is instead of the tagged line: the event's own
@@ -1269,8 +1279,8 @@ cli/ui: native local conversations, through the door (§9) — the socket proves
     Fan-in guards that echo twice, because in an alias conversation an unmerged one reads
     as the principal speaking and cross-broadcasts to the other surfaces, which echo in
     turn: a dispatcher stamps a row `posting_at` before it posts, so an echo can only be a
-    post the store shows in flight, and fan-in waits for those alone — none, and a person's
-    line copies at once; some, and it lets them land and re-reads, so an early echo the
+    post the store shows in flight since before it, and fan-in waits for those alone — none,
+    and a person's line copies at once; some, and it lets them land and re-reads, so an early echo the
     backfill absorbs copies nothing (the 小-window, one layer up); and since an inbound
     always carries the platform's id, a CC of the same words, posted and still holding NONE, is
     that post returning unrecognized — the mirror stamps it, absorbing the echo the way the
@@ -1864,6 +1874,8 @@ before plus new rows, until a checkpoint moves the floor:
   dispatcher, and it never learns a row is a retry. The rungs wait 1m, 5m, 15m, 1h, 4h and
   12h, each from the last failure, so the ladder gives up about seventeen hours after the
   first. A row that has spent every rung stays `failed`, and its sending session is told.
+  The rows of one send (`ref_id`) keep their order across it: one whose elder has failed and
+  is to be offered again fails with it, and goes once the elder is out or given up.
 - The log stays **lossless**; `search` re-fetches what scrolled out. Crashproof for free:
   recovery re-renders the same window and gets the same request.
 - Two parts: the **window** (faithful, from the floor) · the **checkpoint** (`summary`) and

@@ -638,16 +638,21 @@ they last. A history's files are named and left on the platform. So a line's fil
 store keeps or a link (`http(s)`), and any other address a bridge writes is read as no file at
 all.
 
-**A send is said once.** Each content is one `POST /sessions/{session}/dispatch` under an
-`Idempotency-Key`, the row's id and the content's place in it, and the bridge derives the
-platform's own message id from it. A row offered again is answered as it was, and a send cut
-short between two files goes on from there. So everything but a refusal is offered again, on
+**A row is one message**, so what comes back of it, an echo, a receipt or a reply, finds its
+line. A send of several is a row for each, written before any goes out: each file, the first
+with the words for its caption, then a pin, then the contact cards, together where the
+platform takes them so (`messagesOf`). A row that holds several is refused. They go out in
+their order: one whose elder has failed and is to be offered again waits for it, until it is
+out or given up.
+
+**A send is said once.** Each row is one `POST /sessions/{session}/dispatch` under an
+`Idempotency-Key`, the row's id, and the bridge derives the platform's own message id from it.
+A row offered again is answered as it was. So everything but a refusal is offered again, on
 the sweeper's steps and under the same key: what the bridge says it did not send, and what
 nobody can say went out, a 504 or an answer that never came, which asking again settles. A
 bridge keeps a key for 24 hours, and the last step comes at seventeen. Until a try lands,
 the row of such a send says it may have gone out (`status.unconfirmed_at`), and its agent is
-told `not confirmed`, never `not delivered`. A send that stops at a later content has failed,
-and its error says how many messages of it went out.
+told `not confirmed`, never `not delivered`.
 
 **The sign-in** (`pairing.ts`). `POST /sessions` opens a pairing with the tenant, where the
 traffic goes, the history it asks for and, when the sign-in says how the account is connected,

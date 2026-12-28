@@ -49,6 +49,7 @@ export interface Host {
   artifacts?: (agentId: string) => NonNullable<XiPorts["artifacts"]>;
   contact?: XiPorts["contact"];
   rooms?: XiPorts["rooms"];
+  messages?: XiPorts["messages"];
   media?: MediaLoader;
   onDelta?: (agentId: string, sessionId: string, delta: Delta) => void;
   onDecision?: (
@@ -157,6 +158,7 @@ export function runnerFor(
       ...(box?.bins ? { bins: box.bins } : {}),
       ...(host.contact ? { contact: host.contact } : {}),
       ...(host.rooms ? { rooms: host.rooms } : {}),
+      ...(host.messages ? { messages: host.messages } : {}),
       ...(host.artifacts ? { artifacts: host.artifacts(agentId) } : {}),
       ...(host.media ? { media: host.media } : {}),
       ...(host.onDelta ? { onDelta: (d: Delta) => host.onDelta!(agentId, sessionId, d) } : {}),

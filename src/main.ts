@@ -81,7 +81,7 @@ import { openCloudflareSandbox, openLocalSandbox, type SessionUpdate } from "./s
 import { BRIDGES, reachBridges } from "./connect/bridges.ts";
 import { bridgeContact } from "./connect/bridge/contact.ts";
 import { bridgeRooms } from "./connect/bridge/rooms.ts";
-import { sendThrough } from "./connect/bridge/dispatch.ts";
+import { messagesOf, sendThrough } from "./connect/bridge/dispatch.ts";
 import type { BridgeKind } from "./connect/bridge/kind.ts";
 import type { Reach } from "./connect/bridge/session.ts";
 import { machine } from "./awake.ts";
@@ -527,6 +527,11 @@ export async function start(
     microsoft: on("microsoft", teamsRooms({ broker: createGrantBroker({ creds }), creds })),
     ...bridged(bridgeRooms),
   };
+  // the messages a send makes on a bridged service (§3): the agent's `send` and the mirror's
+  // copies write a row for each
+  const messages: XiPorts["messages"] = Object.fromEntries(
+    BRIDGES.map((k) => [k.service, (parts) => messagesOf(k, parts)]),
+  );
 
   let stopped = false;
   // the fan-outs' late half: ports close over `cast`/`castStatus` before the doors exist,
@@ -707,6 +712,7 @@ export async function start(
     sandbox,
     ...(contact ? { contact } : {}),
     ...(rooms ? { rooms } : {}),
+    messages,
     onDelta: (agentId, sessionId, d) => cast(agentId, sessionId, d),
     onDecision: (agentId, sessionId, v, cursor, cause) => {
       disclose(agentId, sessionId, v, cursor);
@@ -1190,6 +1196,7 @@ export async function start(
     read: (q) => log.read(q),
     gates: (scope) => log.gates(scope),
     aliases: () => log.aliases(),
+    messages,
     nameOf: async (id) => (await log.agents()).find((a) => a.agentId === id)?.name ?? id,
     // `"*"` is the row's own word: the view derives no principal from it
     principalsOf: async (id) =>

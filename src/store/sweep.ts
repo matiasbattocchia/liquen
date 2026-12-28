@@ -30,7 +30,7 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import type { EventId } from "../types.ts";
+import type { Event, EventId } from "../types.ts";
 import { SELF_ONLY } from "./connections.ts";
 
 /** The wait before re-offer number N+1, by N re-offers so far. Length = the ceiling. */
@@ -95,6 +95,13 @@ export const TRANSIENT = `(json_extract(status, '$.error_code') IS NULL
   OR (json_type(status, '$.error_code') IN ('integer', 'real')
       AND (json_extract(status, '$.error_code') = 429
            OR json_extract(status, '$.error_code') >= 500)))`;
+
+/** Whether a failed send is still to be offered again: what the sweep will do with its row. */
+export function retried({ envelope, status = {} }: Event): boolean {
+  const { withdrawn_at, error_code: code, attempts = 0 } = status;
+  return envelope.external_id === undefined && withdrawn_at === undefined &&
+    attempts < RETRY_BACKOFF_MS.length && (code === undefined || code === 429 || code >= 500);
+}
 
 /** A move's stamp, which orders the update stream: the moment the row is written, once the
  *  write lock is held. The caller's `now` may be older, its beat long or the lock awaited. */

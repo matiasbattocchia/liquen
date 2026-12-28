@@ -9,13 +9,14 @@
  * `<prefix>.<account>.<chat>…`, which lands as the row's sender, so sender-presence means
  * "on the wire" without waiting for the echo.
  *
- * One event, N parts → N calls (the bridge takes ONE content each): the first file carries
- * the text as its caption, a location and contact cards are contents of their own after
- * them. The FIRST answer's id is the row's; the later parts' echoes land as rows of their
- * own (they ARE messages of their own). An edit, a delete and a reaction act on the message
- * the row points at and carry nothing else. A forward's contents are its original's, each
- * marked forwarded, and the first names the message they copy: a platform that marks what
- * it is given sends them, one that forwards by itself forwards that message.
+ * A ROW IS ONE MESSAGE, one call and one id. What a send makes of its parts on the platform is
+ * said here (`messagesOf`), and whoever writes the send in the log, `send` or the mirror,
+ * writes a row for each, so every message the platform holds is a line of its own: an echo
+ * merges into it, a receipt lands on it, a reply finds it. A row that holds more is refused,
+ * since its one id could name only the first. An edit, a delete and a reaction act on the
+ * message the row points at and carry nothing else. A forward's content is its original's,
+ * marked forwarded, and it names the message it copies: a platform that marks what it is
+ * given sends it, one that forwards by itself forwards that message.
  *
  * Text goes as common markdown, which every bridge writes in its platform's own form, with
  * the people it names beside it. A first contact is addressed as the agent wrote them, a
@@ -27,28 +28,27 @@
  * a signed, expiring path our own ingest serves (`store/media.ts`). An external `http(s)`
  * part passes through as it is. The token and the files stay broker-side (§9).
  *
- * A SEND IS SAID ONCE. Each call carries an `Idempotency-Key`, the row's id and the content's
- * place in it, the same however often the row is offered (`store/sweep.ts`), and the bridge
- * makes the platform's own message id out of it. So a row offered again says nothing twice:
- * what went out is answered as it was, and the rest goes on from there. A call that fails is
- * offered again unless the bridge refused it (4xx): one it says it did not send (429, 503),
- * one that never reached it, and one whose outcome nobody knows, which asking again settles
- * (`Unconfirmed`: a 504, or a call it took and never answered). A bridge keeps a key for 24
- * hours, and the sweeper's last offer comes well inside them. A send of several contents that
- * stops at a later one has failed, and its error says how many went out: those are in the
- * chat, each a line of its own when it comes back.
+ * A SEND IS SAID ONCE. Each call carries an `Idempotency-Key`, the row's id, the same however
+ * often the row is offered (`store/sweep.ts`), and the bridge makes the platform's own
+ * message id out of it. So a row offered again says nothing twice: what went out is answered
+ * as it was. A call that fails is offered again unless the bridge refused it (4xx): one it
+ * says it did not send (429, 503), one that never reached it, and one whose outcome nobody
+ * knows, which asking again settles (`Unconfirmed`: a 504, or a call it took and never
+ * answered). A bridge keeps a key for 24 hours, and the sweeper's last offer comes well
+ * inside them.
  */
 
+import { shortId } from "../../render.ts";
 import { isExternal } from "../../store/media.ts";
-import { Unconfirmed } from "../errors.ts";
+import { DispatchError, Unconfirmed } from "../errors.ts";
 import { createDispatcher, type DispatcherDeps } from "../dispatcher.ts";
 import type { DeliveryPatch, Reader, Subscriber } from "../../store/log.ts";
 import type {
   ContactsPart,
   EventId,
   FilePart,
-  LocationPart,
   MessageEvent,
+  Part,
   ReactionPart,
   TextPart,
 } from "../../types.ts";
@@ -122,38 +122,29 @@ export function createBridgeDispatch(
     store: deps.store,
     onError: deps.onError,
     onSent: deps.onSent,
-    post: async (contents, event) => {
+    post: async ([content, ...more], event) => {
+      if (more.length) {
+        // the run log says it with the chat, and nobody else does of a mirror's copy
+        const line = `line ${shortId(event.id)} holds ${more.length + 1} messages`;
+        throw new DispatchError(`${line}, and a line goes out as one: send it again`, 422);
+      }
       const written = event.envelope.conversation.address;
       const minutes = event.agent && await deps.engagedMinutes?.(event.agent.id);
       const engagedUntil = minutes === undefined
         ? undefined
         : new Date((deps.now ?? Date.now)() + minutes * 60_000).toISOString();
-      let first: Sent = {};
-      for (const [i, content] of contents.entries()) {
-        try {
-          const mediaUrl = await urlFor(content, deps.mediaUrl);
-          const sent = await deps.send({
-            record: {
-              id: event.id,
-              organization_address: event.envelope.connection_address,
-              // the ones after the first go to the chat the platform filed it under
-              conversation_address: first.conversation_address ?? written,
-              content,
-            },
-            key: i === 0 ? event.id : `${event.id}.${i}`,
-            ...(mediaUrl !== undefined ? { mediaUrl } : {}),
-            ...(engagedUntil !== undefined ? { engagedUntil } : {}),
-          });
-          if (i === 0) first = sent;
-        } catch (err) {
-          if (i > 0 && err instanceof Error) {
-            const out = `only ${i} of the ${contents.length} messages it makes went out`;
-            err.message = `${out}: ${err.message}`;
-          }
-          throw err;
-        }
-      }
-      const { external_id: id, conversation_address: filed } = first;
+      const mediaUrl = await urlFor(content, deps.mediaUrl);
+      const { external_id: id, conversation_address: filed } = await deps.send({
+        record: {
+          id: event.id,
+          organization_address: event.envelope.connection_address,
+          conversation_address: written,
+          content,
+        },
+        key: event.id,
+        ...(mediaUrl !== undefined ? { mediaUrl } : {}),
+        ...(engagedUntil !== undefined ? { engagedUntil } : {}),
+      });
       const own = id?.split(".")[1];
       return {
         ...(id !== undefined ? { id, external_id: externalIdOf(service, id) } : {}),
@@ -166,39 +157,50 @@ export function createBridgeDispatch(
   });
 }
 
-/** liquen parts → the bridge's one-content-per-call shape. Text joins into one; a reaction
- *  is its own content (kind + re_message_id); the first file carries the text as its
- *  caption, and every file its own caption, the one a received file came with; a location,
- *  then the contact cards, close the send as contents of their own. The first content takes
- *  the row's referent, `ref_external_id` with its service prefix off. */
+/** A send's parts, a message at a time, as the platform takes them: each file is a message,
+ *  the first with the text for its caption; then the location; then the contact cards, in one
+ *  message or one each. */
+export function messagesOf(
+  { cardsTogether }: Pick<BridgeKind, "cardsTogether">,
+  parts: Part[],
+): Part[][] {
+  const texts = parts.filter((p) => p.type === "text");
+  const [first, ...files] = parts.filter((p) => p.type === "file");
+  const pins = parts.filter((p) => p.type === "data" && p.kind === "location");
+  const cards = parts.filter((p): p is ContactsPart => p.type === "data" && p.kind === "contacts");
+  const each = cards.flatMap((p) => p.data.map((card) => ({ ...p, data: [card] })));
+  return [
+    first ? [...texts, first] : texts,
+    ...[...files, ...pins, ...(cardsTogether ? cards : each)].map((p) => [p]),
+  ].filter((message) => message.length > 0);
+}
+
+/** liquen parts → the bridge's one-content-per-call shape, a content for each message they
+ *  make (`messagesOf`), which is one. Text joins into one, the caption where there is a file,
+ *  whose own caption follows, the one a received file came with; a reaction is its own content
+ *  (kind + re_message_id). The content takes the row's referent, `ref_external_id` with its
+ *  service prefix off. */
 function outbound(
   event: MessageEvent,
-  { written, cardsTogether }: Pick<BridgeKind, "written" | "cardsTogether">,
+  kind: Pick<BridgeKind, "written" | "cardsTogether">,
 ): BridgeContent[] | null {
   if (!event.envelope.connection_address || !event.envelope.conversation.address) return null;
 
   const action = event.payload?.action;
   const re = refOf(event);
   const texts = event.parts.filter((p): p is TextPart => p.type === "text");
-  const files = event.parts.filter((p): p is FilePart => p.type === "file");
   // the canonical reaction is the DataPart (§3: what was added/removed rides the part,
   // add vs remove is the event's action); a text-kind reaction is tolerated on input
   const reactData = event.parts.find((p): p is ReactionPart =>
     p.type === "data" && p.kind === "reaction"
   );
   const reactText = texts.find((p) => p.kind === "reaction");
-  const location = event.parts.find((p): p is LocationPart =>
-    p.type === "data" && p.kind === "location"
-  );
-  const contacts = event.parts.find((p): p is ContactsPart =>
-    p.type === "data" && p.kind === "contacts"
-  );
   const markdown = texts.filter((p) => p.kind !== "reaction").map((p) => p.text).join("\n");
-  const text = written?.(markdown) ?? markdown;
+  const text = kind.written?.(markdown) ?? markdown;
 
   const contents: BridgeContent[] = [];
-  const data = (kind: string, value?: unknown) =>
-    contents.push({ type: "data", kind, ...(value !== undefined ? { data: value } : {}) });
+  const data = (what: string, value?: unknown) =>
+    contents.push({ type: "data", kind: what, ...(value !== undefined ? { data: value } : {}) });
 
   if (action === "edit" || action === "delete") {
     // a mutation acts on its referent and carries nothing else
@@ -213,27 +215,26 @@ function outbound(
       ...(glyph.startsWith("custom:") ? {} : { unicode: glyph }),
     });
   } else {
-    files.forEach((f, i) => {
-      // the caption seat: the send's text on the first file, then the file's own
-      const caption = [i === 0 ? text : "", f.text ?? ""].filter((s) => s !== "").join("\n");
-      const { mime_type, uri, name, size } = f.file;
-      contents.push({
-        type: "file",
-        kind: f.kind,
-        file: {
-          mime_type,
-          uri,
-          ...(name ? { name } : {}),
-          ...(size !== undefined ? { size } : {}),
-        },
-        ...(caption ? { text: caption } : {}),
-      });
-    });
-    if (!files.length && text) contents.push({ type: "text", kind: "text", text });
-    if (location) data("location", location.data);
-    const cards = contacts?.data ?? [];
-    if (cardsTogether && cards.length) data("contacts", cards);
-    else for (const card of cards) data("contacts", [card]);
+    for (const message of messagesOf(kind, event.parts)) {
+      const thing = message.find((p) => p.type !== "text");
+      if (thing?.type === "data") data(thing.kind, thing.data);
+      else if (thing?.type === "file") {
+        // the caption seat: the send's text, then the file's own
+        const caption = [text, thing.text ?? ""].filter((s) => s !== "").join("\n");
+        const { mime_type, uri, name, size } = thing.file;
+        contents.push({
+          type: "file",
+          kind: thing.kind,
+          file: {
+            mime_type,
+            uri,
+            ...(name ? { name } : {}),
+            ...(size !== undefined ? { size } : {}),
+          },
+          ...(caption ? { text: caption } : {}),
+        });
+      } else if (text) contents.push({ type: "text", kind: "text", text });
+    }
   }
 
   for (const c of contents) {

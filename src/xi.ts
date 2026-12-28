@@ -1264,6 +1264,10 @@ export interface XiPorts {
    *  room on a wire through it, and `conversation` reaches a wire conversation through
    *  it; a service with none keeps its rooms to itself. */
   rooms?: Record<string, RoomsPort>;
+  /** What a send's parts are on a wire, a message at a time (§3), one port per service that
+   *  takes them as several: `send` writes a row for each. A service with none takes them all
+   *  in one. */
+  messages?: Record<string, (parts: Part[]) => Part[][]>;
   /** The files port (§9): what `send({files})` and a tool's attachments resolve through —
    *  the sandbox's, naming what the agent may attach. Absent (a test): the process's own
    *  filesystem, unscoped. */
@@ -4180,8 +4184,22 @@ async function execute(
       parts: forwardable(o),
     }));
     const drafts = originals.length > 0 ? [...forwards, ...(body ? [msg] : [])] : [msg];
+    // a row is one message there: where the service takes these parts as several, a row for
+    // each, and what the send answers and mentions is the first's
+    const messages = (d: Draft<MessageEvent>): Draft<MessageEvent>[] => {
+      const { ref_external_id: _, mentions: __, action, ...call } = d.payload!;
+      if (glyph || action === "edit" || action === "delete") return [d];
+      const each = ports.messages?.[envelope.service]?.(d.parts) ?? [d.parts];
+      return each.map((parts, i) =>
+        i === 0 ? { ...d, parts } : {
+          ...d,
+          parts,
+          payload: action === "forward" ? { ...call, action } : call,
+        }
+      );
+    };
     const ids: string[] = [];
-    for (const d of drafts) {
+    for (const d of drafts.flatMap(messages)) {
       // stamped as each is recorded, so the rows' times keep the order they go out in
       const sent = await ports.log.publish({ ...d, ts: new Date().toISOString() });
       ids.push(shortId(sent!.id)); // a full draft (parts present) always stores

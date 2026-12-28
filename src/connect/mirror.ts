@@ -93,6 +93,7 @@ import {
 } from "../verdict.ts";
 import type { Gates } from "../store/gates.ts";
 import type { Appender, DeliveryPatch, Reader, Subscriber } from "../store/log.ts";
+import { timeOf } from "../store/id.ts";
 import { RETRY_BACKOFF_MS } from "../store/sweep.ts";
 import type {
   AlarmEvent,
@@ -123,6 +124,9 @@ export interface MirrorDeps {
   gates: Gates["gates"];
   /** The live bindings (§4): connect flows write them, the mirror reads through. */
   aliases: () => Promise<AliasRow[]>;
+  /** What a copy's parts are on a surface, a message at a time (`XiPorts.messages`): a service
+   *  with none takes them all in one. */
+  messages?: Record<string, (parts: Part[]) => Part[][]>;
   /** The roster's word for a member (§4) — what a principal's copy is signed with, and
    *  what the replayed-input tag names. Absent ⇒ the username. */
   nameOf?: (agentId: string) => Promise<string>;
@@ -427,13 +431,14 @@ async function quotedOrigin(
   return theirs[0]?.id;
 }
 
-/** Is a post of ours in flight in the conversation `e` landed in — written before it, taken
- *  to the wire by a dispatcher (`posting_at`, stamped before the post goes out, so before
- *  any echo of it) for the offer it stands at, and not answered yet? Only such a post can
- *  come back as `e` without the row that sent it holding its id. One that has been in
- *  flight past `postingMs` is a dispatcher that died mid-post: no longer waited on. */
+/** Is a post of ours in flight in the conversation `e` landed in — taken to the wire before
+ *  it by a dispatcher (`posting_at`, stamped before the post goes out, so before any echo of
+ *  it) for the offer it stands at, and not answered yet? Only such a post can come back as
+ *  `e` without the row that sent it holding its id. One that has been in flight past
+ *  `postingMs` is a dispatcher that died mid-post: no longer waited on. */
 async function posting(deps: MirrorDeps, e: MessageEvent, postingMs: number): Promise<boolean> {
   const since = new Date(Date.now() - postingMs).toISOString();
+  const landed = new Date(timeOf(e.id)).toISOString();
   const rows = await deps.read({
     conversation: e.envelope.conversation.address,
     types: ["message"],
@@ -443,7 +448,7 @@ async function posting(deps: MirrorDeps, e: MessageEvent, postingMs: number): Pr
     filter: (x) => {
       const at = x.status?.posting_at;
       return x.agent !== undefined && x.envelope.external_id === undefined &&
-        at !== undefined && at >= (x.status?.queued_at ?? "") && at > since;
+        at !== undefined && at >= (x.status?.queued_at ?? "") && at > since && at <= landed;
     },
   });
   return rows.length > 0;
@@ -454,8 +459,7 @@ async function posting(deps: MirrorDeps, e: MessageEvent, postingMs: number): Pr
  *  row in milliseconds, so an unstamped one means the claim never landed — the state is
  *  otherwise unobservable, which is what makes the match safe. How far back it lies is counted
  *  from the post, since a CC that waited goes out long after it was written. Newest first: the
- *  last thing we said is what just came back. A CC goes out as a message for each file of it,
- *  and the ones after the first say nothing of whose they are. */
+ *  last thing we said is what just came back. */
 async function unclaimed(
   deps: MirrorDeps,
   e: MessageEvent,
@@ -513,17 +517,31 @@ async function fanOut(
     : e.type === "tool_use"
     ? await withdrawnBy(deps, e as ToolUseEvent)
     : undefined;
-  const crossings = targets.map((a) => cc(a));
   // the email they are known by: the wire's, or the address itself where it is one (the
   // portal's) — on the CC either way, where a dispatcher looks
   const email = senderEmail(e);
   const quotes = await Promise.all(
     targets.map((a) => pointed ? crossingOf(deps, a.conversation, pointed) : undefined),
   );
-  await deps.publish(targets.map((a, i): Draft<MessageEvent> => ({
+  // a copy is a row for each message it makes there, the first with the quote and all of them
+  // under the tag: a file with no words of its own still says whose it is, there and when it
+  // comes back. A raw surface's dispatcher renders the crossing itself, so its copy carries
+  // what the event is — its own parts, and on `via` the facts the tagged line would have
+  // spelled. What crosses is decided above, the same for every surface
+  const copies = targets.flatMap((a, i) => {
+    const { parts, tag, tagged } = cc(a);
+    const each = a.raw ? [(e.parts ?? []) as Part[]] : deps.messages?.[a.service]?.(parts);
+    return (each ?? [parts]).map((message, n) => ({
+      a,
+      tagged,
+      quote: n === 0 ? quotes[i] : undefined,
+      parts: n === 0 ? message : [{ type: "text", kind: "text", text: tag! } as Part, ...message],
+    }));
+  });
+  await deps.publish(copies.map(({ a, tagged, quote, parts }): Draft<MessageEvent> => ({
     ts: now(),
     type: "message",
-    payload: { ref_id: e.id, ...(quotes[i] ? { ref_external_id: quotes[i] } : {}) },
+    payload: { ref_id: e.id, ...(quote ? { ref_external_id: quote } : {}) },
     // the CC is the agent's leg speaking on that surface (dispatch resolves the author's
     // alter-ego token off `agent.id`) — mind content, so the MIND session's row (§4)
     agent: { id: agentId, session_id: MIND },
@@ -532,18 +550,14 @@ async function fanOut(
       connection_address: a.connection,
       conversation: { address: a.conversation },
     },
-    // a raw surface's dispatcher renders the crossing itself, so the copy carries what the
-    // event is — its own parts, and on `via` the facts the tagged line would have spelled —
-    // and the log holds exactly what that dispatcher sends. What crosses is decided above,
-    // the same for every surface.
-    parts: a.raw ? (e.parts ?? []) as Part[] : crossings[i].parts,
+    parts,
     extra: {
       // who a principal's line is, for a dispatcher that knows people its own way: the
       // email they are known by, and the name the tag says — which it may write in its
       // place (`sender.ts`)
       ...senderFacts(e),
       ...(email ? { [SENDER_EMAIL]: email } : {}),
-      ...(crossings[i].tagged ? { [SENDER_NAME]: crossings[i].tagged } : {}),
+      ...(tagged ? { [SENDER_NAME]: tagged } : {}),
       via: {
         event: e.id,
         service: "local",
@@ -612,8 +626,9 @@ async function cardOf(
   return card;
 }
 
-/** The wire id a mind row's crossing landed under on one surface — what a quote of that
- *  row names there. Undefined until the dispatcher stamps it, or where it never crossed. */
+/** The wire id a mind row's crossing landed under on one surface, its first message's: what a
+ *  quote of that row names there. Undefined until the dispatcher stamps it, or where it never
+ *  crossed. */
 async function crossingOf(
   deps: Pick<MirrorDeps, "read">,
   conversation: string,
@@ -621,17 +636,26 @@ async function crossingOf(
 ): Promise<string | undefined> {
   const [cc] = await deps.read({
     conversation,
-    limit: 1,
+    afterId: event,
+    first: 1,
     filter: (x) => viaOf(x)?.event === event,
   });
   return cc?.envelope.external_id;
 }
 
-/** A crossing's parts for one surface: most read the same everywhere, but a principal's
- *  line names its author only where the surface is somebody else's — and says by `tagged`
- *  which name its tag wears there. */
-type CC = (target: AliasRow) => { parts: Part[]; tagged?: string };
+/** A crossing's parts for one surface, under the `tag` they open with where they may go out as
+ *  several messages: most read the same everywhere, but a principal's line names its author
+ *  only where the surface is somebody else's — and says by `tagged` which name its tag wears
+ *  there. */
+type CC = (target: AliasRow) => { parts: Part[]; tag?: string; tagged?: string };
 const same = (parts: Part[]): CC => () => ({ parts });
+
+/** What was said and the files sent with it, under a tag, which stands alone over files with
+ *  no words. */
+const under = (tag: string, said: string, files: Part[]) => ({
+  tag,
+  parts: [{ type: "text", kind: "text", text: said ? `${tag} ${said}` : tag } as Part, ...files],
+});
 
 /** What a mind event looks like on a surface — exactly what the REPL shows (§4). Every
  *  line opens with WHO, because a self-conversation renders both speakers as the same
@@ -757,11 +781,9 @@ async function ccParts(
     // presence alone can't tell the halves). Tagged: in a self-conversation BOTH speakers
     // are the same account on the surface (everything renders as the principal), so the
     // tag is the only thing that tells output from input there.
-    if (!text && parts.length === 0) return null;
-    return same([
-      ...(text ? [{ type: "text", kind: "text", text: `\`[${w.agent}]\` ${text}` } as const] : []),
-      ...parts.filter((p) => p.type === "file"),
-    ]);
+    const files = parts.filter((p) => p.type === "file");
+    if (!text && files.length === 0) return null;
+    return () => under(`\`[${w.agent}]\``, text, files);
   }
   // a principal's own line, coming back as output on another surface: what they said — a
   // reaction says its glyph — and whatever they sent with it
@@ -826,14 +848,7 @@ function principalLine(e: Event, words: string, files: Part[], w: Words, room: b
   return (a) => {
     const tagged = by && by !== a.principal ? named : undefined;
     return {
-      parts: [
-        {
-          type: "text",
-          kind: "text",
-          text: `\`[${w.via(where, tagged)}]\`${words ? ` ${words}` : ""}`,
-        },
-        ...files,
-      ],
+      ...under(`\`[${w.via(where, tagged)}]\``, words, files),
       ...(tagged ? { tagged } : {}),
     };
   };

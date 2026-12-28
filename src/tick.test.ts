@@ -417,7 +417,8 @@ Deno.test("a send that may have gone out is never told undelivered: still tried,
     );
     assertStringIncludes(
       told.get(uses[0].id)!,
-      "— not confirmed: it may have gone out, so look before sending it again; still failing " +
+      "— not confirmed: it may have gone out, and the log may not show it, so ask your " +
+        "principal, or look at the phone, before sending it again; still failing " +
         `after ${RETRY_BACKOFF_MS.length} retries: session not connected`,
     );
     assertStringIncludes(told.get(uses[1].id)!, "— not confirmed yet, 16m after it was sent");

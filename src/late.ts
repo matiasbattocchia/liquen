@@ -17,10 +17,11 @@ import type { Draft, Event, EventId, ToolResultEvent, ToolUseEvent } from "./typ
 import type { CallRef } from "./xi.ts";
 import type { Log } from "./store/log.ts";
 import { LOCAL_CONNECTION, MIND, sessionAddress } from "./session.ts";
-import { describeCall, nameResolver } from "./describe.ts";
+import { describeCall, lineOf, nameResolver } from "./describe.ts";
 import type { SessionUpdate } from "./sandbox.ts";
 import { RETRY_BACKOFF_MS } from "./store/sweep.ts";
 import { took } from "./exec/jobs.ts";
+import { clipEnd } from "./exec/truncate.ts";
 import { shortId } from "./render.ts";
 
 export interface Update {
@@ -88,8 +89,9 @@ function takerOf(e: Event): string {
 
 /** The update of a send that will not go out: failed for good, the call that sent it and
  *  why, or withdrawn, and by whom. One that may have gone out (`unconfirmed_at`) is said so,
- *  never undelivered. Final: a message that will not be delivered has nothing left to
- *  tell. */
+ *  never undelivered, and the log is no proof that it did not: a platform may hand nothing
+ *  back of what its own account sends. Final: a message that will not be delivered has
+ *  nothing left to tell. */
 export function undeliveredUpdate(e: Event, use: CallRef, call: string): Update | undefined {
   if (!e.agent) return undefined;
   const unsure = e.status?.unconfirmed_at !== undefined;
@@ -111,7 +113,8 @@ export function undeliveredUpdate(e: Event, use: CallRef, call: string): Update 
     call,
     output:
       (unsure
-        ? "not confirmed: it may have gone out, so look before sending it again; "
+        ? "not confirmed: it may have gone out, and the log may not show it, so ask your " +
+          "principal, or look at the phone, before sending it again; "
         : "not delivered: ") + whyUndelivered(e),
     is_error: true,
     final: true,
@@ -274,13 +277,19 @@ async function tellOf(
     const ref = row?.payload?.ref_id;
     const use = ref ? await rowOf(log, ref) : undefined;
     if (!row || use?.type !== "tool_use") continue;
-    // the card's rendering, addresses named: the line says who it did or did not reach
+    // the card's rendering, addresses named: the line says who it did or did not reach. One
+    // that carried more than words may be several messages, so it says which: its handle and
+    // what it holds, the caption that went or did not go with it among it
     const call = use.parts[0].data;
     const resolve = await nameResolver(log.read, [call]);
+    const { files, forward, location, contacts } = call.input as Record<string, unknown>;
+    const which = files || forward || location || contacts
+      ? ` · ${shortId(row.id)} ${clipEnd(lineOf(row).replace(/\s+/g, " "), 60)}`
+      : "";
     const update = compose(
       row,
       { id: use.id, turn_id: use.payload.turn_id },
-      describeCall(call, { resolve }),
+      describeCall(call, { resolve }) + which,
     );
     if (!update) continue;
     await log.publish(updateDraft({ ...update, quiet: true }, nowIso));

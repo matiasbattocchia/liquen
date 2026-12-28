@@ -1,6 +1,6 @@
 import { assertEquals } from "@std/assert";
 import type { Log } from "../log.ts";
-import { ABANDONED, RETRY_BACKOFF_MS, STALLED_AFTER_MS } from "../sweep.ts";
+import { ABANDONED, retried, RETRY_BACKOFF_MS, STALLED_AFTER_MS } from "../sweep.ts";
 import { modeMarks, MODES } from "../connections.ts";
 import type { Draft, Event, MessageEvent, Service } from "../../types.ts";
 import { cast, type Substrate, withStore } from "./mod.ts";
@@ -90,6 +90,10 @@ export function sweepSuite(s: Substrate): void {
       const unreached = await failed(log, undefined, 5 * MIN);
       // a code that is not a number is no class the ladder knows: it stands as written
       const odd = await failed(log, "ECONNRESET" as unknown as number, 5 * MIN);
+      // what waits behind a send reads the same word off its row (`retried`)
+      const again = [];
+      for (const id of [refused, limited, unreached, odd]) again.push(retried(await row(log, id)));
+      assertEquals(again, [false, true, true, false]);
       assertEquals(await log.sweep(iso(T0)), 2);
       assertEquals((await row(log, refused)).envelope.status, "failed");
       assertEquals((await row(log, limited)).envelope.status, "queued");
@@ -105,6 +109,7 @@ export function sweepSuite(s: Substrate): void {
       const due = await failed(log, 503, 6 * MIN, 1);
       // every rung spent ⇒ never again, however old
       const spent = await failed(log, 503, 48 * 60 * MIN, RETRY_BACKOFF_MS.length);
+      assertEquals([retried(await row(log, early)), retried(await row(log, spent))], [true, false]);
       assertEquals(await log.sweep(iso(T0)), 1);
       assertEquals((await row(log, early)).envelope.status, "failed");
       assertEquals((await row(log, due)).status?.attempts, 2);
@@ -124,6 +129,7 @@ export function sweepSuite(s: Substrate): void {
           error_code: null,
         },
       });
+      assertEquals(retried(await row(log, e.id)), false);
       assertEquals(await log.sweep(iso(T0)), 0);
     });
   });
