@@ -1076,18 +1076,15 @@ function cancel(mind: string): Draft<Event> {
 
 Deno.test("a cancel mid-act kills the running tool: its result says so and the turn stops", async () => {
   const dir = await Deno.makeTempDir();
+  const command = `echo started; touch ${dir}/started; sleep 10`;
   const { transport, calls } = scripted([
-    canned(
-      [{ kind: "tool_use", name: "bash", input: { command: "echo started; sleep 10" } }],
-      "tool_use",
-    ),
+    canned([{ kind: "tool_use", name: "bash", input: { command } }], "tool_use"),
     reply("never"),
   ]);
   const main = await start({ dir, debounceMs: 0, principals: [agent("1")] }, { transport });
   try {
     await main.log.publish(principalMsg("mind@a1", "hacé algo largo"));
-    await waitFor(async () => (await main.log.read({ types: ["tool_use"] })).length === 1);
-    await new Promise((r) => setTimeout(r, 200)); // the shell is in its sleep
+    await waitFor(() => Deno.stat(`${dir}/started`).then(() => true, () => false), 20_000);
     await main.log.publish(cancel("mind@a1"));
     await waitFor(async () => (await main.log.read({ types: ["tool_result"] })).length === 1);
     const [result] = await main.log.read({ types: ["tool_result"] }) as ToolResultEvent[];

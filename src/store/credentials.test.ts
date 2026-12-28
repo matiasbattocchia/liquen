@@ -54,7 +54,7 @@ function writer(dir: string, field: string, n: number): { go: () => Promise<void
 Deno.test("two processes merging different fields of one credential both survive", async () => {
   const dir = await Deno.makeTempDir();
   try {
-    const n = 300;
+    const n = 60; // enough to overlap, and few enough that neither waits out the lock
     const [a, b] = [writer(dir, "token", n), writer(dir, "app_token", n)];
     await Promise.all([a.go(), b.go()]);
     const creds = await openCredentials(dir);

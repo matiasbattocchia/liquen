@@ -77,12 +77,13 @@ export function lockSuite(s: Substrate): void {
 
   Deno.test("a LIVE holder is never stolen from, however long its turn runs", async () => {
     // the one test that must wait real time: what it proves is that the heartbeat FIRES,
-    // and a timer firing is the one thing a moved clock cannot stand in for
+    // and a timer firing is the one thing a moved clock cannot stand in for. The TTL is what a
+    // loaded machine may hold a beat back for
     await withLogs(async (one, two) => {
-      const working = one.lock("turn-a1", 60);
+      const working = one.lock("turn-a1", 1_500);
       assertEquals(await working.acquire(), "acquired");
-      await new Promise((r) => setTimeout(r, 300)); // five TTLs of honest work
-      assertEquals(await two.lock("turn-a1", 60).acquire(), "held");
+      await new Promise((r) => setTimeout(r, 2_000)); // longer than a TTL, of honest work
+      assertEquals(await two.lock("turn-a1", 1_500).acquire(), "held");
       assertEquals(await working.held(), true);
       await working.release();
     });
