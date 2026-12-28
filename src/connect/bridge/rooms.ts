@@ -74,7 +74,15 @@ export function bridgeRooms(
       });
       return { address: made.address, kind, ...(made.name ? { name: made.name } : {}) };
     },
-    direct: async ({ connection, member }) => (await personAt(reach, connection, member))?.address,
+    direct: async ({ connection, member }) => {
+      try {
+        return (await personAt(reach, connection, member))?.address;
+      } catch (err) {
+        // the platform's word that the address is no person's: a group's, say
+        if (err instanceof DispatchError && err.code === 400) return undefined;
+        throw err;
+      }
+    },
     members: async ({ connection, conversation }) => {
       const seats: Seat[] = [];
       const pages = pagesOf((cursor) =>

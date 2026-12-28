@@ -189,6 +189,9 @@ export interface Target {
   service?: string;
   connection?: string;
   conversation?: string;
+  /** The wire could not be asked which room it is: `conversation` is the address as typed,
+   *  and a rule for that room may not know it. */
+  unsure?: true;
 }
 
 /** The default table (`config.ts` catalog, org/agent-overridable) — and it IS a table, not
@@ -852,8 +855,8 @@ function harness(error: string, hereEnv: Envelope, use: EventId): Draft<ErrorEve
 /** A scoped verdict is STANDING (§9): it writes the remembered half of the table, pinned
  *  to where the call landed — `conv` the conversation, `conn` the whole connection, `all`
  *  the tool everywhere. Upserted, so the same verdict read again writes the same row. A
- *  conv/conn word on a call that lands nowhere cannot pin: the harness's word on it comes
- *  back, rather than a rule silently widened. */
+ *  conv/conn word on a call that lands nowhere, or in a room nobody can name now, cannot pin:
+ *  the harness's word on it comes back, rather than a rule silently widened or for no room. */
 async function remembered(
   use: ToolUseEvent,
   v: PermissionVerdict,
@@ -867,10 +870,13 @@ async function remembered(
     return undefined;
   }
   const target = await targetOf(use, self, ports);
-  const pin = v.scope === "connection" ? target?.connection : target?.conversation;
+  const room = target?.unsure ? undefined : target?.conversation;
+  const pin = v.scope === "connection" ? target?.connection : room;
   if (!pin) {
-    return `cannot pin a ${v.scope} rule for ${tool} — the call lands nowhere; ` +
-      "`all` makes it tool-wide";
+    const why = target?.unsure
+      ? "the platform cannot say now which room that is"
+      : "the call lands nowhere";
+    return `cannot pin a ${v.scope} rule for ${tool} — ${why}; \`all\` makes it tool-wide`;
   }
   await ports.log.remember({
     agentId: self.id,
@@ -1148,7 +1154,8 @@ export interface RoomsPort {
   ) => Promise<{ address: string; kind?: "direct" | "group" | "channel"; name?: string }>;
   /** The address of the direct room with one person, by any address of theirs the wire
    *  takes: asked, and never opened, since it is what a send is judged by. Undefined where
-   *  there is none. A wire with no such leg files a person's room under the address given. */
+   *  there is none, and a throw where the wire could not be asked. A wire with no such leg
+   *  files a person's room under the address given. */
   direct?: (req: RoomsActor & { member: string }) => Promise<string | undefined>;
   /** Who is in a room, with the names the wire gives them. */
   members?: (
@@ -2415,8 +2422,10 @@ async function answerer(
     const verdict = verdictOf(events, use.id);
     if (verdict) await standing(use, verdict);
     // the ruling (§9): where a send lands is part of the call, so the table can scope by
-    // it. A verdict already given supersedes the table — the principal outranks policy.
-    const ruling = verdict ? undefined : gate(name, input, target);
+    // it. A verdict already given supersedes the table — the principal outranks policy. What
+    // it allows in a room nobody can name now is asked: a rule for that room may deny it
+    const ruled = verdict ? undefined : gate(name, input, target);
+    const ruling = ruled === "allow" && target?.unsure ? "ask" : ruled;
     if (ruling === "deny") {
       out.push(
         await resultOf(use, "refused by policy — a standing rule denies this call", {
@@ -3680,15 +3689,15 @@ async function targetOf(
     : aim.local
     ? { service: "local", connection: LOCAL_CONNECTION }
     : {};
-  // a wire that cannot be asked now is no verdict: the address stands as it was typed
-  const room = ride && !prior && !aim.local
-    ? await ports.rooms?.[ride.service]?.direct?.({
-      connection: ride.address,
-      agent: self.id,
-      member: to,
-    }).catch(() => undefined)
-    : undefined;
-  return { ...where, conversation: room ?? to };
+  const typed = { ...where, conversation: to };
+  if (!ride || prior || aim.local) return typed;
+  const at = { connection: ride.address, agent: self.id, member: to };
+  try {
+    const room = await ports.rooms?.[ride.service]?.direct?.(at);
+    return { ...typed, conversation: room ?? to };
+  } catch {
+    return { ...typed, unsure: true };
+  }
 }
 
 /**

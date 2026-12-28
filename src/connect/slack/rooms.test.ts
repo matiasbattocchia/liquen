@@ -112,19 +112,28 @@ Deno.test("slack rooms: members pages through the roster; the verbs are one call
 });
 
 Deno.test("slack rooms: direct — the DM with a person where there is one, asked in a way that opens none", async () => {
-  const { calls, fetch } = fakeSlack((_, { users }) =>
-    users === "U1" ? { ok: true, channel: { id: "D1" } } : { ok: true, no_op: true }
-  );
+  const said: Record<string, Record<string, unknown>> = {
+    U1: { ok: true, channel: { id: "D1" } },
+    U2: { ok: true, no_op: true },
+    C1: { ok: false, error: "user_not_found" }, // a channel's id is nobody's
+    U3: { ok: false, error: "missing_scope", needed: "im:write" },
+  };
+  const { calls, fetch } = fakeSlack((_, { users }) => said[users]);
   const port = slackRooms({ tokenFor, fetch });
-  const at = { connection: "T1", agent: "a1" };
-  assertEquals(await port.direct!({ ...at, member: "U1" }), "D1");
-  assertEquals(await port.direct!({ ...at, member: "U2" }), undefined);
-  const asked = (users: string) => ({
-    method: "conversations.open",
-    token: "xoxp-a1",
-    params: { users, prevent_creation: "true" },
-  });
-  assertEquals(calls, [asked("U1"), asked("U2")]);
+  const direct = (member: string) => port.direct!({ connection: "T1", agent: "a1", member });
+  assertEquals(await direct("U1"), "D1");
+  assertEquals(await direct("U2"), undefined);
+  assertEquals(await direct("C1"), undefined);
+  // what keeps the question from being asked is no answer to it
+  await assertRejects(() => direct("U3"), DispatchError, "missing_scope");
+  assertEquals(
+    calls,
+    Object.keys(said).map((users) => ({
+      method: "conversations.open",
+      token: "xoxp-a1",
+      params: { users, prevent_creation: "true" },
+    })),
+  );
 });
 
 Deno.test("slack rooms: a leg the grant cannot do refuses by naming the scope; the wire's other answers pass through", async () => {

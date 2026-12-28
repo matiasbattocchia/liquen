@@ -50,11 +50,13 @@ export function slackRooms(deps: SlackRoomsDeps): RoomsPort {
   const fetchApi = deps.fetch ?? timedFetch;
   const { tokenFor } = deps;
 
-  // one form-encoded Web-API call, as the dispatcher makes them
+  // one form-encoded Web-API call, as the dispatcher makes them; an error in `settled` is
+  // an answer like any other
   const api = async <T extends Answer>(
     method: string,
     token: string,
     params: Record<string, string>,
+    settled: readonly string[] = [],
   ): Promise<T> => {
     const res = await fetchApi(`https://slack.com/api/${method}`, {
       method: "POST",
@@ -66,7 +68,7 @@ export function slackRooms(deps: SlackRoomsDeps): RoomsPort {
       throw new DispatchError(`${method}: HTTP ${res.status}`, res.status);
     }
     const out = await res.json() as T;
-    if (!out.ok) {
+    if (!out.ok && !settled.includes(out.error ?? "")) {
       const why = out.error === "missing_scope" && out.needed
         ? `missing_scope — the grant lacks ${out.needed}; it gains the scope by signing in again`
         : out.error;
@@ -108,6 +110,7 @@ export function slackRooms(deps: SlackRoomsDeps): RoomsPort {
         "conversations.open",
         await tokenFor(connection, agent),
         { users: member, prevent_creation: "true" },
+        ["user_not_found"], // a channel's id, or nobody's
       );
       return out.channel?.id;
     },

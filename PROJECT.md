@@ -8952,11 +8952,11 @@ the network was away. liquen cannot wait for it by itself: it is 0.1.87 that sto
 bridge. The new one keeps that queue in its store, and no later restart needs the wait.
 
 On WhatsApp the bridge takes the number's new session in the old one's place and logs the old
-device out, so the phone lists one (read in the code of v0.5.0, not run). Two cases leave the
-old one in the phone's list, to be taken out by hand: WhatsApp was not reached within 30
-seconds, or the old session's keys could not be opened. Until the sign-in the old session goes
-on hearing, and what it posts in the older contract is refused, which the run log says
-(`Receiver refused batch …, dropping it`).
+device out, so the phone lists one (read in the code of v0.5.0, not run). When WhatsApp is not
+reached within 30 seconds, the bridge writes the old device down and logs it out at its next
+start. Only one whose keys could not be opened is taken out of the phone's list by hand. Until
+the sign-in the old session goes on hearing, and what it posts in the older contract is
+refused, which the run log says (`Receiver refused batch …, dropping it`).
 
 On Telegram the address is the user id as it was. The old session, the one liquen held
 itself, is nobody's from here on and still open: its login stays in the vault and in
@@ -9313,7 +9313,7 @@ type would let the first file through too.
 What an earlier sign-in left owed was asked for from where it began, however long ago, and on
 WhatsApp it stays owed: a year later a sign-in asked for 425 days, with `historyDays` at 7 too.
 The floor holds for what is owed as for the rest. And an account that was removed is owed
-nothing: it comes back as a new one.
+nothing: signed in again, its history starts at the last line heard, as any does.
 
 ### The mirror takes back only what it sent (2026-12-28) — FIXED
 
@@ -9429,6 +9429,19 @@ Open: contract 2.1 says `503 not_connected` both when the bridge has no line and
 platform failed on this call with the session connected, so liquen asks how the session stands
 at each failure. From 2.2 on the second is `503 upstream`. Once both bridges speak it, the code
 tells the two apart and that question goes (`connectedNow`).
+
+### A rule for one chat is not missed while the platform cannot be asked (2026-12-28) — FIXED
+
+A send to an address the log has no line under is judged by the room the platform says it is
+(above). When it could not be asked, the address stood as typed. An org that denies one chat
+and allows the rest had its rule passed over then, and the send was queued to that chat. What
+the rules allow is asked of the principal in that case, on every channel. A verdict given
+there for that room alone (`/y conv`, `/n conv`) is not written, since nobody can name the
+room, and the answer says so.
+
+Each wire says apart what it answered from what it could not be asked: a person with no room
+there, or an address that is nobody's, a group's or a channel's, stands as typed as before. On
+Slack a grant with no scope for the question could not ask it, so its principal is asked.
 
 ### What is open (2026-10-20)
 

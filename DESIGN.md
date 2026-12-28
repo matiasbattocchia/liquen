@@ -2705,7 +2705,8 @@ addresses on some wires, and the log files their lines under one. So for an addr
 line under, the wire is asked which room that is (`RoomsPort.direct`), and everything before
 the send judges that one, on every service alike: whether it is the agent's own mind (§4),
 whether it was read, what the standing rules say, and what the card shows the principal. A
-wire that cannot be asked now leaves the address as it was typed.
+wire that cannot be asked leaves the address as it was typed, which a rule for that one room
+may not know: what the rules allow there is asked of the principal.
 
 **One discovery rule, every scope** (2026-08-04): walk the scope directory recursively; a
 file is a doc **iff it is `.md` and opens with a `--- … ---` header** — *a doc declares

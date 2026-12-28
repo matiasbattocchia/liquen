@@ -2912,7 +2912,9 @@ Deno.test("send at a person: read, judged and shown to the principal as the room
         // the room had lines past the window: they are read before anything is asked
         const unread = "not sent: read @elbosque88 first";
         assertEquals(String(first.parts[0].data.output).includes(unread), room === "800");
-        assertEquals(gated, [{ service: "telegram", connection: "700", conversation: room }]);
+        const unsure = port === away ? { unsure: true as const } : {};
+        const lands = { service: "telegram", connection: "700", conversation: room, ...unsure };
+        assertEquals(gated, [lands]);
         const [card] = await read("permission_request") as PermissionRequestEvent[];
         assertEquals(
           card.parts[0].data.send?.conversation,
@@ -2932,6 +2934,69 @@ Deno.test("send at a person: read, judged and shown to the principal as the room
       { rooms: { telegram: port } },
       [{ agentId: "a1", mind: "mind@a1" }],
       [account],
+    );
+  }
+});
+
+Deno.test("send at a person: a rule for one room holds by any address of theirs, and what the rules allow is asked while the wire cannot say which room it is", async () => {
+  const gate = gateOf([
+    { tool: "send", conversation: "800", action: "deny" },
+    { tool: "send", action: "allow" },
+  ]);
+  const cases: [Pick<RoomsPort, "direct">, string][] = [
+    [filedIn({ "@elbosque88": "800" }), "denied"],
+    [filedIn({ "@elbosque88": "900" }), "sent"],
+    [filedIn({}), "sent"],
+    [{ direct: () => Promise.reject(new Error("the bridge is away")) }, "asked"],
+    [{}, "sent"], // a wire that files a person's room under the address typed
+  ];
+  for (const [port, came] of cases) {
+    await scenario(
+      [
+        ok(
+          [{ kind: "tool_use", name: "send", input: { to: "@elbosque88", text: "dale" } }],
+          "tool_use",
+        ),
+        ok([{ kind: "assistant", text: "listo" }]),
+      ],
+      async ({ publish, read }) => {
+        const sent = async () =>
+          (await read("message")).filter((e) => e.status?.state === "queued");
+        await publish(principalMsg("decile a Vivi que sí"));
+        await waitFor(async () =>
+          (await read("permission_request")).length + (await read("tool_result")).length > 0
+        );
+        const [card] = await read("permission_request") as PermissionRequestEvent[];
+        const [result] = await read("tool_result") as ToolResultEvent[];
+        const denied = String(result?.parts[0].data.output).startsWith("refused by policy");
+        assertEquals(card ? "asked" : denied ? "denied" : "sent", came);
+        assertEquals((await sent()).length, came === "sent" ? 1 : 0);
+        if (!card) return;
+        // a rule for that room cannot be written either, since nobody can name it
+        await publish({
+          ts: new Date().toISOString(),
+          type: "permission_response",
+          payload: { ref_id: card.payload.ref_id },
+          envelope: {
+            service: "local",
+            connection_address: "default",
+            conversation: { address: "mind@a1" },
+          },
+          parts: [{
+            type: "data",
+            kind: "permission_response",
+            data: { behavior: "deny", scope: "conversation" },
+          }],
+        });
+        await waitFor(async () => (await read("error")).length === 1);
+        assertStringIncludes(JSON.stringify(await read("error")), "cannot say now which room");
+        assertEquals(await sent(), []);
+      },
+      { gate },
+      [],
+      { rooms: { telegram: port } },
+      [{ agentId: "a1", mind: "mind@a1" }],
+      [{ service: "telegram", address: "700", agentId: "a1" }],
     );
   }
 });

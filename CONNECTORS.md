@@ -370,7 +370,7 @@ where that began, however recent the last line heard, so `historyDays` bounds it
 other. The reading of Telegram's says when it is done. Of what a WhatsApp pairing brings nobody
 says when all of it is in, so it stays owed, and each pairing asks for it again; what the log
 holds already merges by its id. An account that was removed is owed nothing: signed in again,
-it comes in as a new one.
+its import starts at the last line heard, as any does.
 
 An import is history: it wakes nobody and brings no files. What was said while the account was
 signing in, from when the pairing was opened until its row stood, is news, whichever way it

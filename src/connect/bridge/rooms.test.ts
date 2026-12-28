@@ -42,11 +42,16 @@ Deno.test("rooms: direct — the chat of whoever an address is, asked and never 
       [`GET ${AT}/people/5492605550107`]: refusal(404, "unknown_peer"),
       [`GET ${AT}/people/+5492605550107`]: vivi,
       [`GET ${AT}/people/@nadie`]: refusal(404, "unknown_peer"),
+      [`GET ${AT}/people/${GROUP}`]: refusal(400, "bad_request", "it is no person"),
+      [`GET ${AT}/people/@luego`]: refusal(503, "not_connected", "the line is down"),
     });
-    const { direct } = bridgeRooms(kind, reach);
-    assertEquals(await direct!({ ...actor, member: "@vivi_costa" }), "800");
-    assertEquals(await direct!({ ...actor, member: "5492605550107" }), "800");
-    assertEquals(await direct!({ ...actor, member: "@nadie" }), undefined);
+    const direct = (member: string) => bridgeRooms(kind, reach).direct!({ ...actor, member });
+    assertEquals(await direct("@vivi_costa"), "800");
+    assertEquals(await direct("5492605550107"), "800");
+    assertEquals(await direct("@nadie"), undefined);
+    assertEquals(await direct(GROUP), undefined);
+    // what keeps the question from being asked is no answer to it
+    await assertRejects(() => direct("@luego"), DispatchError, "the line is down");
     assertEquals(new Set(calls.map((c) => c.method)), new Set(["GET"]));
   }
 });
