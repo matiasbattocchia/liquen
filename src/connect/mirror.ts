@@ -116,6 +116,8 @@ import type {
 
 export interface MirrorDeps {
   subscribe: Subscriber["subscribe"];
+  /** The row it takes up after: where the last run left off (main's `left`). Absent ⇒ live. */
+  from?: EventId;
   /** → the EventLog: copies and CCs are ordinary published events (§4 frontier rule). */
   publish: Appender["publish"];
   /** The echo re-read (小-window): is a post still in flight, is the origin row still
@@ -153,10 +155,15 @@ export interface MirrorDeps {
   onError?: (event: Event, err: unknown) => void;
 }
 
-/** Wire the mirror to the log. Returns unsubscribe. Serialized: copies keep log order.
- *  `postingMs` is `POSTING_MS` — a waited constant, so the value is the seam (§9): a test
- *  passes a smaller one rather than sitting out a dead post's bound. */
-export function createMirror(deps: MirrorDeps, postingMs: number = POSTING_MS): () => void {
+/** Wire the mirror to the log. Returns its end, which copies what the log holds by then: the
+ *  next start takes up after the last row of the org's own, so nothing before it may be left.
+ *  Serialized: copies keep log order. `postingMs` is `POSTING_MS` — a waited constant, so the
+ *  value is the seam (§9): a test passes a smaller one rather than sitting out a dead post's
+ *  bound. */
+export function createMirror(
+  deps: MirrorDeps,
+  postingMs: number = POSTING_MS,
+): () => Promise<void> {
   const now = deps.now ?? (() => new Date().toISOString());
   let chain: Promise<void> = Promise.resolve();
   const enqueue = (e: Event, work: () => Promise<void>) => {
@@ -168,7 +175,9 @@ export function createMirror(deps: MirrorDeps, postingMs: number = POSTING_MS): 
   // chat with it
   const told = new Map<string, string>();
 
-  return deps.subscribe((e) => {
+  let at = deps.from; // the newest row it has been handed
+  const hear = (e: Event) => {
+    if (at === undefined || e.id > at) at = e.id;
     if (silenced(e)) return; // silenced rows are not news (§5) — history never mirrors,
     //   and a muted chat's traffic never reaches a surface the principal silenced it from
     const mind = mindOf(e);
@@ -205,7 +214,19 @@ export function createMirror(deps: MirrorDeps, postingMs: number = POSTING_MS): 
       );
       if (binding) await fanIn(deps, e as MessageEvent, binding, postingMs, now);
     });
-  });
+  };
+  const close = deps.subscribe(hear, { from: deps.from });
+  return async () => {
+    close();
+    for (;;) {
+      await chain;
+      // what the tail had not handed over yet, and then the copies those made: a line in the
+      // mind goes on to the other surfaces
+      const rest = at === undefined ? [] : await deps.read({ afterId: at });
+      if (rest.length === 0) return;
+      rest.forEach(hear);
+    }
+  };
 }
 
 /* ── fan-in: alias surface → the mind ─────────────────────────────────── */
@@ -355,7 +376,7 @@ async function fanIn(
   }
 
   await deps.publish({
-    ts: now(),
+    ts: e.ts, // when it was written: the copy of a line from a stop may land days after
     type: "message",
     // `ref_external_id` still rides along as the mark that they quoted AT ALL — a quote
     // that resolves to nothing falls back to provenance, not to silence. The action rides

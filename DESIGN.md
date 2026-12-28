@@ -1312,7 +1312,10 @@ cli/ui: native local conversations, through the door (§9) — the socket proves
   written before their agent runs, reaches that agent from its first line after. A stop is
   no gap, though: at a start the mirror's tail opens at the newest row in the org's own
   rooms, the last thing the run before wrote, so a line that landed after it is copied then,
-  and one already copied is not, since its copy is such a row.
+  and one already copied is not, since its copy is such a row. The mirror is therefore the
+  last to end at a stop, once the turns have: it copies what the log holds by then, a turn's
+  answer to the surfaces and a line that landed meanwhile to the mind. A copy keeps the time
+  its line was written.
   Per-service identification of a mind surface (`aliases()`): **derived where platform structure gives it away, recorded where
   the id is opaque**, every record on the connection under `extra.mirrors` — WA, the
   self-chat is addressed by the connection's own number, so an owned connection IS the

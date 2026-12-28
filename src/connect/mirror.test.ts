@@ -77,7 +77,7 @@ async function withMirror(
       log,
     });
   } finally {
-    stop();
+    await stop();
     await log.close();
     await Deno.remove(dir, { recursive: true });
   }
@@ -153,6 +153,15 @@ Deno.test("mirror fan-in: an alias inbound copies to the mind and cross-CCs the 
     // …and never back to the origin surface
     await new Promise((r) => setTimeout(r, 150));
     assertEquals((await inConv("D1")).length, 1);
+  });
+});
+
+Deno.test("mirror fan-in: a line reaches the mind with the time it was written, however late it is copied", async () => {
+  await withMirror(async ({ publish, inConv, waitFor }) => {
+    const ts = new Date(Date.now() - 48 * 3_600_000).toISOString(); // written during a stop
+    await publish({ ...aliasInbound("pick up milk", { external_id: "slack:T1:D1:1.1" }), ts });
+    await waitFor(async () => (await inConv("mind@ana")).length === 1);
+    assertEquals((await inConv("mind@ana"))[0].ts, ts);
   });
 });
 
@@ -1482,7 +1491,7 @@ Deno.test("mirror fan-in: a principal's DM with the agent's own number copies to
     // the number's own self-chat is a surface too: the account is the agent's (§4)
     await waitFor(async () => (await inConv("549117770000")).length === 1);
   } finally {
-    stop();
+    await stop();
     await log.close();
     await Deno.remove(dir, { recursive: true });
   }
@@ -1574,7 +1583,7 @@ Deno.test("mirror: a Teams account's self-chat and a principal's DM with it both
     assertEquals(textOf((await inConv(SELF))[1]), "`[matias via microsoft]` mandalo");
     assertEquals((await inConv(DM)).length, 2);
   } finally {
-    stop();
+    await stop();
     await log.close();
     await Deno.remove(dir, { recursive: true });
   }
@@ -1673,7 +1682,7 @@ async function withRoom(
       waitFor,
     });
   } finally {
-    stop();
+    await stop();
     await log.close();
     await Deno.remove(dir, { recursive: true });
   }

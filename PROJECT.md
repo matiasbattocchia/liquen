@@ -9589,17 +9589,26 @@ reads what the log owes it.
 
 The mirror's tail opens now where the last run left off: at the newest row in a room of the
 org's own, read as main starts, before it writes one. Everything a surface took in after that
-row was never copied, and everything it took in before was, since its copy is such a row.
-Nothing is stored for it. An org that never ran has no such row and starts mid-stream, as
-before.
+row was never copied. Nothing is stored for it. An org that never ran has no such row and
+starts mid-stream, at the newest row of any.
+
+What a surface took in before that row has been copied when the run before ended as it should.
+The mirror ended first at a stop, and the turns after it: an answer that came in those seconds
+was a row of the org's own, so it never reached the chat, and a line that landed before it
+never reached the agent. The mirror ends last now, and copies what the log holds by then.
+
+A copy carries the time its line was written. It was stamped as it was made, so an agent read a
+line from two days before as one just said.
 
 Open:
 
-- A line that lands while a post is in flight on its surface waits for it, up to five seconds,
-  to be copied. A process killed inside that wait, with the agent writing meanwhile, still
-  loses the line.
-- The transcriber listens from the moment it is up, so a voice note taken in before that gets
-  no words.
+- A process killed while it copies, at a start or while the agent writes, loses what it had not
+  copied by the last row it wrote: the rest of a stop's lines, or a line that waited for a post
+  in flight on its surface, up to five seconds.
+- A turn that outlasts the seconds a stop gives it is cut there, as it was, and is asked again
+  at the next start.
+- The transcriber listens from the moment it is up, and ends first at a stop, so a voice note
+  taken in outside of that gets no words.
 
 ### A look back starts at what was heard, not at what was said (2026-12-28) — FIXED
 

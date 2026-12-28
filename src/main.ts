@@ -294,8 +294,10 @@ export async function start(
   }
   const running = () => [...rows.values()].filter((row) => row.runs !== false);
   // where the last run left off: the newest row in a room of the org's own, read before this
-  // run writes one. A line a surface took in after it was never mirrored (§4)
-  const left = (await log.read({ service: "local", limit: 1 })).at(-1)?.id;
+  // run writes one. A line a surface took in after it was never mirrored (§4). An org that
+  // never ran has none, and starts mid-stream, at the newest row of any
+  const left = ((await log.read({ service: "local", limit: 1 })).at(-1) ??
+    (await log.read({ limit: 1 })).at(-1))?.id ?? "";
   if (config.connections) await log.upsertConnections(config.connections);
   // the org's docs: its scaffolds laid where missing, the release's words brought (§9).
   // What only a person can settle is left as the org has it, and named at every boot
@@ -1194,8 +1196,9 @@ export async function start(
   // join has to happen where visibility isn't filtered. Inert until a surface is bound, so
   // it costs nothing in an org that has none. It takes up where the last run left off, as a
   // mind's first look does.
-  unsubs.push(createMirror({
-    subscribe: (l, o) => log.subscribe(l, { ...o, from: left }),
+  const endMirror = createMirror({
+    from: left,
+    subscribe: (l, o) => log.subscribe(l, o),
     publish: log.publish,
     read: (q) => log.read(q),
     gates: (scope) => log.gates(scope),
@@ -1212,7 +1215,7 @@ export async function start(
     asked: (id) => presence.asked(id),
     setDelivery: (id, patch) => log.setDelivery(id, patch),
     onError: (e, err) => console.error(`mirror FAILED on ${e.envelope.conversation.address}:`, err),
-  }));
+  });
   // the transcriber rides the RAW log too (§5): connector-neutral — an audio message is an
   // audio message whatever surface it landed on, including alias conversations the scoped
   // ports hide. Inert while the org configures no audio processor.
@@ -1336,6 +1339,9 @@ export async function start(
       );
       await sandbox.close({ jobs }); // every shell's jobs ended or left, the proxy stopped
       await Promise.all([...updating]); // …and each one ended told so, before the log goes
+      // the mirror ends after all that writes in the org's own rooms: what the turns said last
+      // crosses, and what a surface took in meanwhile is in the mind for the next start (§4)
+      await withTimeout(endMirror(), config.stopTimeoutMs ?? STOP_TIMEOUT_MS);
       // a retention pass ends at its next batch, and its lease is let go before the log goes
       if (retaining) await withTimeout(retaining, config.stopTimeoutMs ?? STOP_TIMEOUT_MS);
       await docs.close();

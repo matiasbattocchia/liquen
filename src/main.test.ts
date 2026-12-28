@@ -1112,6 +1112,64 @@ Deno.test("a line a surface took in while the org was down reaches the mind at t
   }
 });
 
+Deno.test("an answer that ends as the org stops crosses to its chat, and a line that lands meanwhile is answered at the next start (§4)", async () => {
+  const dir = await Deno.makeTempDir();
+  let answer!: () => void;
+  const thinking = new Promise<void>((r) => (answer = r));
+  let calls = 0;
+  const transport: ModelTransport = async () => {
+    if (++calls === 1) await thinking;
+    return reply(`answer ${calls}`);
+  };
+  const run = () =>
+    start({
+      dir,
+      debounceMs: 0,
+      principals: [agent("1", { agentId: "ana", ...onlyIn("mind@ana") })],
+      connections: [{ service: "whatsapp", address: "549", agentId: "ana" }],
+    }, { transport });
+  const line = (text: string): Draft<Event> => ({
+    ts: new Date().toISOString(),
+    type: "message",
+    envelope: {
+      service: "whatsapp",
+      connection_address: "549",
+      conversation: { address: "549", kind: "direct" },
+      external_id: `wa:${text}`,
+    },
+    parts: [{ type: "text", kind: "text", text }],
+  } as Draft<Event>);
+  // what stands in the chat, once the org is down
+  const chat = async (log: Log) =>
+    (await log.read({ conversation: "549", types: ["message"] })).map((e) =>
+      (e as MessageEvent).parts.map((p) => p.type === "text" ? p.text : "").join("")
+    );
+  try {
+    const main = await run();
+    await main.log.publish(line("first"));
+    await waitFor(() => calls === 1);
+    const stopping = main.stop();
+    await main.log.publish(line("second")); // the surface still takes lines in
+    answer();
+    await stopping;
+    const log = await openLog(`${dir}/log`);
+    const said = await chat(log);
+    await log.close();
+    assertEquals(said.length, 3);
+    assertStringIncludes(said[2], "answer 1");
+
+    const again = await run();
+    try {
+      await waitFor(async () => (await chat(again.log)).length === 4);
+      assertStringIncludes((await chat(again.log))[3], "answer 2");
+    } finally {
+      await again.stop();
+    }
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 Deno.test({
   name: "the door discloses the turn's edges: busy at the decision, idle with the cursor",
   sanitizeResources: false,
