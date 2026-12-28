@@ -267,6 +267,10 @@ export function decide(
   if (pendingOf(events, session).length > 0) return "act";
   // …and a verdict that has since landed is work of its own: run the call, report back.
   if (owed.length > 0) return "act";
+  // a call the weather stopped is made again once its wait is over, by what the rest of the
+  // window owes: the think's again, the next step of a turn cut short, or the checkpoint's
+  const stopped = weather(events.at(-1));
+  if (stopped && now < againAt(events, session)) return "ignore";
   if (cutOff(events)) return "think"; // a paced/truncated turn CONTINUES
   // Nothing owed is the one moment a checkpoint may run (§5): the turn is over, so no
   // thinking is in flight for a summary to land under, and no input is waiting behind it.
@@ -274,12 +278,7 @@ export function decide(
   // the one that failed for its size (the API's ceiling, the only hard one) is exactly the
   // window that has to shrink before the next think can run.
   const idle = (patient: boolean): Decision => gap(events, session, wake, patient);
-  // idle-after-error; a call the weather stopped is made again once its wait is over, by what
-  // the rest of the window owes: the think's again, or the checkpoint's
-  if (justFailed(events)) {
-    if (!weather(events.at(-1)!)) return idle(false);
-    if (now < againAt(events, session)) return "ignore";
-  }
+  if (justFailed(events) && !stopped) return idle(false); // idle-after-error
   if (cutStands(events, session)) return idle(false); // the principal cut it: idle until news
   // a turn that ran away (compact.ts `runaway`) is checkpointed at its last step's end, when
   // the window holds a cut, and the record's insert is the look that thinks on
@@ -729,28 +728,30 @@ function justFailed(events: Event[]): boolean {
 
 /** The error of a model call the weather stopped (mu.ts `retryable`), a think's or a
  *  checkpoint's: nothing is wrong with the request, so the same one goes through later. */
-function weather(e: Event): boolean {
-  if (e.type !== "error") return false;
+function weather(e: Event | undefined): boolean {
+  if (e?.type !== "error") return false;
   const { failed, error } = e.parts[0].data;
   return failed !== undefined && retryable(failed.status, error);
 }
 
-/** The longest a call the weather stopped waits to be made again. */
-const AGAIN_MS = 15 * 60_000;
+/** The least and the most a call the weather stopped waits to be made again. */
+const AGAIN_MS = { least: 60_000, most: 15 * 60_000 };
 
 /** When a call the weather stopped is made again, with nobody writing: after as long as the
- *  calls have been failing, so each try waits about twice what the last one did, `AGAIN_MS`
- *  at most. The clock's look (main's tick) is what finds the wait over. One rule for a think
- *  and a checkpoint, read off the window: a restart waits the same, and the model's next
- *  answer ends it. */
+ *  calls have been failing, so each try waits about twice what the last one did, within
+ *  `AGAIN_MS`. The clock's look (main's tick) is what finds the wait over, and until then the
+ *  session is idle. One rule for every call, read off the window: a restart waits the same,
+ *  and the model's next answer ends it. A NAMED session is reactive (§4), with no clock of
+ *  its own, so what failed there waits for its next message, however many starts go by. */
 function againAt(events: Event[], session: Session): number {
+  if (session.id !== MIND) return Infinity;
   const last = Date.parse(events.at(-1)!.ts);
   let since = last;
   for (const e of events.toReversed()) {
     if (e.type === "summary" || ownVoice(e, session)) break;
     if (weather(e)) since = Date.parse(e.ts);
   }
-  return last + Math.min(last - since, AGAIN_MS);
+  return last + Math.min(Math.max(last - since, AGAIN_MS.least), AGAIN_MS.most);
 }
 
 /**

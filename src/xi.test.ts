@@ -670,10 +670,15 @@ Deno.test("decide: what the weather stopped is made again later and later, a che
   const line = peerMsg();
   const think = outage([line], WAKE, 8 * 60);
   const checkpoint = outage([selfMsg(), selfMsg()], OVER, 8 * 60);
-  // the same waits for both: a minute, then twice the last, then a quarter of an hour
-  assertEquals(think.calls.slice(0, 8), [0, 1, 3, 7, 15, 31, 47, 63]);
+  // a turn cut at the output ceiling, and one the server paced: the step that goes on with it
+  const cutShort = (stop_reason: string) =>
+    outage([line, ev("message", { ...SELF, payload: { turn_id: "T0", stop_reason } })], WAKE, 480);
+  // the same waits for all: a minute at least, then twice the last, then a quarter of an hour
+  assertEquals(think.calls.slice(0, 8), [0, 2, 5, 11, 23, 39, 55, 71]);
   assertEquals(checkpoint.calls, think.calls);
-  assertEquals(think.calls.length, 34); // about four an hour, and not one a look
+  assertEquals(cutShort("max_tokens").calls, think.calls);
+  assertEquals(cutShort("pause_turn").calls, think.calls);
+  assertEquals(think.calls.length, 33); // about four an hour, and not one a look
   // the model is back: the look that finds the wait over does the work, and nobody wrote
   const later = 8 * 60 * 60_000 + 15 * 60_000;
   assertEquals(decide(think.window, SESSION, WAKE, later), "think");
@@ -686,7 +691,24 @@ Deno.test("decide: what the weather stopped is made again later and later, a che
   assertEquals(decide(again, SESSION, WAKE, Date.parse(again.at(-1)!.ts) + 60_000), "ignore");
   // the model's answer ends the climb: the next failure waits a minute, as the first did
   const answered = [...think.window, selfMsg(), peerMsg(), think.window.at(-1)!];
-  assertEquals(decide(answered, SESSION, WAKE, Date.parse(answered.at(-1)!.ts)), "think");
+  const failed = Date.parse(answered.at(-1)!.ts);
+  assertEquals(decide(answered, SESSION, WAKE, failed + 60_000), "think");
+  // and until then nothing is owed: the look right after a failure is what says the session
+  // is idle, and whoever waits for that word gets it
+  assertEquals(decide(answered, SESSION, WAKE, failed), "ignore");
+});
+
+Deno.test("decide: what the weather stopped in a named session waits for its next message, whatever looks", () => {
+  const s: Session = { id: "build", agentId: "a1", conversation: "build@a1" };
+  const line = () => ev("message", { conv: "build@a1,mind@a1" });
+  const failed = outage([line()], WAKE, 1).window;
+  // a start looks at every named session: a request that failed is not asked again by it, a
+  // minute after nor two months after
+  for (const later of [60_000, 60 * 24 * 60 * 60_000]) {
+    assertEquals(decide(failed, s, WAKE, later), "ignore");
+    assertEquals(decide(failed, s, OVER, later), "ignore"); // nor by the checkpoint it owes
+  }
+  assertEquals(decide([...failed, line()], s, WAKE, 60_000), "think");
 });
 
 Deno.test("decide: a checkpoint the weather stopped after a cut owes the checkpoint, never the work", () => {
@@ -694,7 +716,7 @@ Deno.test("decide: a checkpoint the weather stopped after a cut owes the checkpo
     Event
   >);
   const { window, calls } = outage([peerMsg(), selfMsg(), peerMsg(), cut], OVER, 5);
-  assertEquals(calls, [0, 1, 3]);
+  assertEquals(calls, [0, 2]);
   assertEquals(window.slice(4).every((e) => /checkpoint/.test(JSON.stringify(e.parts))), true);
 });
 

@@ -149,9 +149,10 @@ another poke.
 decide(window) →
   pending uses (ours, no result)                                   → act (answer them ALL)
   an answered ask whose call has not run yet                       → act (the late errand)
+  the last event is a call the weather stopped, its wait not over  → ignore; once it is over,
+                                                                      as if it had not failed
   last turn's `payload.stop_reason` was pause_turn / max_tokens (≤3) → think (CONTINUE it)
-  trailing harness `error` (the last event in the window)          → ignore (idle-after-error);
-    a call the weather stopped, once its wait is over              → as if it had not failed
+  any other trailing harness `error` (last event in the window)    → ignore (idle-after-error)
   unclosed chain (all uses resolved, no turn output after)         → think (the closing turn)
   unanswered news (non-self msgs beyond the last closing's CONSUMED horizon), down the LADDER:
     news where someone is WRITING (`status.typing`), younger than  → held (the rest of the
@@ -416,10 +417,12 @@ readable filter / RLS, §6) *is* the wake filter. It decides relevance itself: a
   client already retries fast); past them → `error` → ignore + render system (so the
   model knows) + stream (operator); idle, next message retriggers. A call the **weather**
   stopped (a rate limit, a server's error, no connection: `retryable`) is also made again
-  with nobody writing, a think or a checkpoint alike: the clock's look finds its wait over.
-  The wait is as long as the calls have been failing, fifteen minutes at most, so an outage
-  of hours costs four tries an hour and the line it stopped is answered when it ends. It is
-  read off the window (`againAt`): nothing is kept beside the log.
+  with nobody writing, whatever it was for, a think, the next step of a turn cut short or a
+  checkpoint: the clock's look finds its wait over. The wait is as long as the calls have been
+  failing, from a minute to fifteen, so an outage of hours costs four tries an hour and the
+  line it stopped is answered when it ends. It is read off the window (`againAt`): nothing is
+  kept beside the log. The clock looks at minds alone, so what failed in a named session waits
+  for its next message, a restart's look included.
 
 ### Scheduling = the log + one lock
 
@@ -498,8 +501,8 @@ before acquiring would run a duplicate turn.
   sees them and re-decides. A cleanly released lock over pending uses means
   nothing crashed: just run them. At boot, main simply invokes every agent once — whatever
   the log owes, unprompted. (A failed think leaves a trailing `error`, and `decide` reads that
-  as nothing owed; the next message or alarm retries, or the clock once a call the weather
-  stopped has waited — idle-after-error is intended.)
+  as nothing owed; the next message or alarm retries, or a mind's clock once a call the
+  weather stopped has waited — idle-after-error is intended.)
 - **Parallel principals**: reads may overlap (shared inboxes — the log's founding case),
   **writes partition by authorship**, so N consumers never contend. Concurrent invocations of
   the *same* agent are fine too — they bounce off the turn lock, which is the only

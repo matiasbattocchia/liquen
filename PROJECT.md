@@ -9556,10 +9556,13 @@ gap after a dead turn asks for one while the window is over budget, and the cloc
 minute. A checkpoint's failure also crossed every time, since only a think's error said that a
 call had failed (`failed`), which is what the mirror tells once by.
 
-One rule for both now. A call the weather stopped is made again after as long as the calls
-have been failing, fifteen minutes at most: at one minute, two, four, eight, then four an hour.
-Any other failure stands as it did. The rule reads the window (`againAt`), so a restart waits
-the same. A checkpoint's error carries `failed`, so the same failure crosses once.
+One rule for every call now. One the weather stopped is made again after as long as the calls
+have been failing, from a minute to fifteen: some two, five, eleven and twenty-three minutes
+after the first failure, then four an hour. The next step of a turn cut short (`max_tokens`,
+`pause_turn`) waits the same, where it was made again at every look. Any other failure stands
+as it did. The rule reads the window (`againAt`), so a restart waits the same, and the look
+that follows a failure finds nothing owed: the session is idle, and a client that waits on it
+is let go. A checkpoint's error carries `failed`, so the same failure crosses once.
 
 It gives a think something it had not. A line written during an outage, to an agent nobody
 wakes on a schedule, waited for the next line, or for a checkpoint owed besides: a record's
@@ -9571,7 +9574,8 @@ again with the next message".
 
 Open:
 
-- A named session has no clock, so what failed there waits for its next message.
+- A named session has no clock, so what failed there waits for its next message. A start looks
+  at every named session, and that look makes nothing again either, however old the failure.
 - What arrives is asked at once, so a busy chat still makes a call a line during an outage, as
   the note of 2026-11-10 left open.
 
