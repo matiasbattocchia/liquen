@@ -9416,11 +9416,16 @@ thing's own failures:
 One rule holds for both now (`askFor`). A failure counts only when it can be the thing's own,
 asked at each: the session is connected and, for a chat, the platform answers for another one.
 Any other starts the count again, and so does a time in which nobody asked. So a platform in
-trouble loses no chat, however long it lasts. An account whose only chat cannot be read goes on
-asking for it.
+trouble loses no chat, however long it lasts. An account with no other chat that can be read
+goes on asking for the one that fails. A refusal of another does not count as the platform's
+answer, since a bridge gives some by itself: a chat the account was put out of is in
+Telegram's list, and the bridge refuses it without asking.
 
 A file has no other to be told by, and holds the lines behind it, so a platform that fails for
-twenty minutes with the session connected still leaves a placeholder.
+twenty minutes with the session connected still leaves a placeholder. Each file has twenty
+minutes of its own, and they are asked for one after another. So with the platform failing, an
+album can hold the account for as long as that lasts, and still lose a file every twenty
+minutes.
 
 A page of history is waited for three minutes, where it was thirty seconds: the bridge gives
 Telegram one, and then asks once more over a new line. A stop does not wait for it.
@@ -9453,9 +9458,12 @@ ends it, and anything else is asked again, for a minute from the first failure s
 answer. A WhatsApp sign-in taken up after a restart asked once by itself before that, often
 of a bridge still on its way up, and goes by the same rule now.
 
-Open: the code or the password given back is sent once. When the answer to that is lost the
-sign-in ends, and the account may be in with nobody owning its session, until it is signed in
-again.
+Open, on Telegram alone: the code or the password given back is sent once, and its answer can be
+lost with the account in. The page asks for the number again, and the terminal's command ends,
+to be run again. The next sign-in lands the account in the same session's place, and only
+someone who stops there leaves such a session. In `follow`, an answer that is neither a refusal
+(`refused`) nor of the session (`ofSession`) can set the pairing back to `pending`, so the next
+poll asks the bridge whether the code was taken.
 
 ### What is open (2026-10-20)
 

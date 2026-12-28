@@ -190,7 +190,8 @@ Deno.test("history: a bridge that is away for as long as it likes loses no chat,
 });
 
 Deno.test("history: a platform in trouble for as long as it likes loses no chat, the session connected all along", async () => {
-  // it fails every chat, from the first or once one was read, and then none
+  // it fails every chat, from the first or once one was read, and then none; one more the
+  // bridge refuses by itself all along, which says nothing of the platform
   for (const before of [0, 1]) {
     let asked = 0;
     const busy = (id: string): Route => () =>
@@ -200,14 +201,16 @@ Deno.test("history: a platform in trouble for as long as it likes loses no chat,
     const { taken, failed, rows } = await read({
       [`GET ${HERE}`]: { connected: true },
       [`GET ${HERE}/chats`]: {
-        chats: ["-1", "-2", "-3"].map((address) => ({ address, kind: "group" })),
+        chats: ["-1", "-2", "-3", "-4"].map((address) => ({ address, kind: "group" })),
       },
       [`GET ${HERE}/chats/-1/messages`]: busy("a"),
       [`GET ${HERE}/chats/-2/messages`]: busy("b"),
       [`GET ${HERE}/chats/-3/messages`]: busy("c"),
+      [`GET ${HERE}/chats/-4/messages`]: () => refusal(404, "unknown_chat", "never met"),
     });
     assertEquals([taken, rows.length], [[["a"], ["b"], ["c"]], 1]);
-    assertEquals(failed.filter((said) => said.includes("passed over")), []);
+    const over = failed.filter((said) => said.includes("passed over"));
+    assertEquals(over, ["Error: a chat's history is passed over: never met"]);
   }
 });
 

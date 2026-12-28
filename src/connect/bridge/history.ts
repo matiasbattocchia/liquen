@@ -109,7 +109,9 @@ export async function readHistory(
   const list = (cursor: string) => again(() => page<Chats>("/chats", "limit=200", cursor), tries);
   for await (const { chats: some } of pagesOf(list)) chats.push(...some ?? []);
 
-  /** The chats the platform is tried by, one at a time: the last it answered for is first. */
+  /** The chats the platform is tried by, one at a time: the last it answered for is first. A
+   *  refusal is no answer of its own: a bridge refuses by itself a chat it cannot name, such
+   *  as one the account was put out of. */
   const others = chats.map((chat) => chat.address);
   const answersForAnother = async (address: string): Promise<boolean> => {
     if (others[0] === address) others.push(others.shift()!);
