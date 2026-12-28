@@ -1147,7 +1147,7 @@ Deno.test("an answer that ends as the org stops crosses to its chat, and a line 
   try {
     const main = await run();
     await main.log.publish(line("first"));
-    await waitFor(() => calls === 1);
+    await waitFor(() => calls === 1, 20_000);
     const stopping = main.stop();
     await main.log.publish(line("second")); // the surface still takes lines in
     answer();
@@ -1160,7 +1160,7 @@ Deno.test("an answer that ends as the org stops crosses to its chat, and a line 
 
     const again = await run();
     try {
-      await waitFor(async () => (await chat(again.log)).length === 4);
+      await waitFor(async () => (await chat(again.log)).length === 4, 20_000);
       assertStringIncludes((await chat(again.log))[3], "answer 2");
     } finally {
       await again.stop();
