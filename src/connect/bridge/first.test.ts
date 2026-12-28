@@ -19,8 +19,7 @@ import { CAN, refusal } from "./testing.ts";
 
 const REACHED = "a pairing was asked for on the bearer";
 
-// a bridge with no release is one the org never starts
-for (const kind of BRIDGES.filter((k) => k.release)) {
+for (const kind of BRIDGES) {
   Deno.test(`a first sign-in reaches ${kind.label}'s bridge on the bearer its first start made`, async () => {
     const root = await Deno.makeTempDir();
     await Deno.writeTextFile(`${root}/config.yaml`, "");

@@ -55,8 +55,7 @@ stops a turn and `/quit` leaves.
 
 Each service guides its own setup, and `--help` on any of them explains the rest. Slack,
 WhatsApp, Telegram, Teams, Google and Microsoft mail and calendar, GitHub, and any HTTP
-API by token come in the box. Telegram needs a bridge you run yourself for now, which
-`liquen connect telegram --help` explains.
+API by token come in the box.
 
 Your org is a folder. `config.yaml` declares what you want pinned, `.env` holds the
 secrets, `data/` the living state: `liquen agent` and `liquen connect` write there, and

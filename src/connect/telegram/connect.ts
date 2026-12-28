@@ -42,10 +42,6 @@ const USAGE = `usage: liquen connect telegram app
 
   Sign a Telegram account in through the gotd bridge; knobs: connections.telegram.
 
-  liquen has no Telegram bridge of its own to run yet, since open-bsp-gotd has no release:
-  run one (github.com/matiasbattocchia/open-bsp-gotd), name it in
-  connections.telegram.bridgeUrl and put its token in TG_BRIDGE_TOKEN.
-
   app               store the application's api id and api hash (my.telegram.org →
                     API development tools); once per org, before any account
   [agent]           the roster member whose account this is (default: your OS username)

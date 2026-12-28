@@ -8904,7 +8904,7 @@ Open:
   message's as well.
 - None of it has met a live account.
 
-### Telegram runs on a bridge, and shares WhatsApp's connector (2026-12-27) — BUILT, not run on an account
+### Telegram runs on a bridge, and shares WhatsApp's connector (2026-12-27) — BUILT, its bridge tried on an account
 
 matias asked for open-bsp-gotd as liquen's local Telegram, the way open-bsp-whatsmeow is its
 local WhatsApp, and for one treatment of both: what one channel gets, the other gets. The two
@@ -8936,23 +8936,14 @@ What the move settled:
   on the row, so an account refused to one agent could still change hands.
 - **A removal ends the session on WhatsApp too.**
 
-**An org that uses Telegram stays on 0.1.87 until the next version**: `liquen update`, which
-takes the newest, waits. In 0.1.88 a Telegram account cannot be signed in with a bridge of
-liquen's own, since open-bsp-gotd has no release yet. An org that runs one itself names it in
-`connections.telegram.bridgeUrl`, with its token in `TG_BRIDGE_TOKEN`, and signs each account
-in there. With none named the org starts and everything else works. Telegram's process says why
-it does not run and is left down until `liquen reload`, and `liquen connect telegram` says the
-same and changes nothing. Its accounts hear nothing meanwhile, and what is sent on them waits.
-Their rows keep the state 0.1.87 left, so `liquen status` may go on saying `connected`; their
-agents read `connector down`.
-
-**On upgrading, every WhatsApp number is signed in again**, once: `liquen connect whatsapp`, as
-at first. So is a Telegram account whose org names a bridge: `liquen connect telegram`. A row
-signed in before names no session on its bridge, and a row that names none is `signed_out`: the
-owner's agent is told, and `liquen status` lists it. The row, its conversations and their
-history stay. It is done soon after upgrading: what an account hears until then is not in the
-log, and comes with the sign-in's history, which wakes nobody and reaches back to the last line
-heard, within `historyDays`.
+**On upgrading, every WhatsApp number and Telegram account is signed in again**, once:
+`liquen connect whatsapp` and `liquen connect telegram`, as at first. A row signed in before
+names no session on its bridge, and a row that names none is `signed_out`: the owner's agent
+is told, and `liquen status` lists it. The row, its conversations and their history stay. It is
+done soon after upgrading: what an account hears until then is not in the log, and comes with
+the sign-in's history, which wakes nobody and reaches back to the last line heard, within
+`historyDays`. 0.1.88 had no Telegram bridge of its own, so an org that uses Telegram goes from
+0.1.87 to 0.1.89.
 
 **On WhatsApp, the restart into this version waits for a quiet moment.** The bridge 0.1.87
 runs, v0.2.1, holds what WhatsApp had queued for the number in memory for up to 90 seconds
@@ -8984,18 +8975,22 @@ not know `--others`: an account connected with it is mirrored again there, so it
 disconnected first. A Telegram account that was not signed in again is as 0.1.87 left it, and
 takes up its own session; what was sent on it meanwhile is offered then.
 
-Checked by hand, with no network and no account: open-bsp-gotd built from source and started
-as liquen starts it, on its socket and with its environment. It answered its capabilities and
-an empty list of sessions; the ingest and the dispatch came up against it; a row whose session
-it does not hold went `signed_out`, and a send on it failed saying so; and it ended when its
-pipe closed. No account was signed in, and no test reaches either platform.
+**open-bsp-gotd was tried on one real account**, in its Saved Messages and before its release,
+by itself and not through liquen: a pairing by QR with the two-step password, its stream asked
+for and posted, messages sent, edited, deleted and answered, formatted text, files each way, a
+restart, a sign-out, and a pairing whose code nobody scanned, which ran out by itself. Not
+tried: groups, channels, chats with other people, a pairing by phone number, polls and a chat's
+history.
 
-An org made up with 0.1.87, a Telegram account on it, started on 0.1.88 with no bridge named:
-Telegram's process refused once and was left down, GitHub took its webhooks and WhatsApp's
-bridge answered, and it stopped as before.
+Checked by hand with liquen, each bridge as released, the binary an org downloads, with no
+network and no real account, so neither platform was reached.
 
-open-bsp-whatsmeow ran as released, v0.5.0, the binary an org downloads, on stores made up for
-it and with no network, so WhatsApp itself was never reached:
+open-bsp-gotd v0.1.0, started by liquen in an org made up for it: it answered its
+capabilities and an empty list of sessions; a row whose session it does not hold went
+`signed_out`, and a send on it failed saying so; and it ended with liquen, on a second start
+too.
+
+open-bsp-whatsmeow v0.5.0, on stores made up for it:
 
 - **0.1.87 with v0.2.1, then this version, then back, then this version again**, on one store.
   What the old bridge still owed was in the log, the number's row went `signed_out`, its
@@ -9010,8 +9005,8 @@ it and with no network, so WhatsApp itself was never reached:
 
 Open:
 
-- **open-bsp-gotd has no release**, so liquen names none and says so: an org points
-  `connections.telegram.bridgeUrl` at one it runs, on `TG_BRIDGE_TOKEN`.
+- No Telegram account has been signed in through liquen on this bridge, so its sign-in and the
+  reading of the history after it have met only made-up ones.
 - A machine that sleeps in the middle of the ladder may offer a send again past the 24 hours of
   its key. The bridge has forgotten it by then, and only the platform's own message id, made
   of the same key, tells it is the same one.
