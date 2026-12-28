@@ -103,7 +103,7 @@ Deno.test("a bridge that reads no history and tells of nobody is asked for neith
       {
         "GET /capabilities": {
           ...CAN,
-          history: { at_pairing: false, read: null },
+          history: { read: null },
           people: undefined,
         },
       },

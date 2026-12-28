@@ -96,11 +96,13 @@ export async function readHistory(
     if (chat.kind === "channel" && !chat.admin) continue;
     const path = `/chats/${encodeURIComponent(chat.address)}/messages`;
     try {
-      for await (const page of pages<Lines>(path, `since=${encodeURIComponent(since)}`)) {
-        const messages = page.batch.messages?.filter((m) =>
-          Date.parse(m.timestamp) < Date.parse(until)
-        );
-        const body = { ...page.batch, history: true, messages };
+      for await (const { batch } of pages<Lines>(path, `since=${encodeURIComponent(since)}`)) {
+        const said = batch?.messages;
+        // a line that says no time, like a page of no lines, is the ingest's to let go
+        const messages = Array.isArray(said)
+          ? said.filter((m) => !(Date.parse(m?.timestamp) >= Date.parse(until)))
+          : said;
+        const body = { ...batch, history: true, messages };
         const item = { cursor: "", type: "batch" as const, body };
         await again(() => ingest.take({ session, items: [item] }), tries);
       }

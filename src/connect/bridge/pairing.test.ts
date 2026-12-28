@@ -391,7 +391,7 @@ Deno.test("a sign-in to a bridge that hands over no history, whichever way, is a
   for (const kind of BRIDGES) {
     const { address } = ACCOUNT[kind.service];
     const w = world(kind, {
-      "GET /capabilities": { ...CAN, history: { at_pairing: false, read: null } },
+      "GET /capabilities": { ...CAN, history: { read: null } },
     });
     await openPairing(w.door, { agent: "ana" });
     const [body] = asks(w.calls, "POST /sessions");

@@ -11,8 +11,10 @@
  * the account's row is not there, which a sign-in still landing is about to write. The
  * bridge keeps what was not taken and hands it over again, with what is behind it, so
  * nothing here waits, and nothing comes before what it follows. What cannot be read never
- * will be: it is said in the run log and taken. What an account no longer connected still
- * owes is let go: it has no live row, and the bridge holds no session for it.
+ * will be: it is said in the run log, by its ids and never its words, and taken. That is
+ * found before the log is asked for anything (`shape.ts`, `readable`). What an account no
+ * longer connected still owes is let go: it has no live row, and the bridge holds no session
+ * for it.
  *
  * Mapping (§3, §4). The connection is the account's address, `organization_address`, and
  * every other address is the platform's own spelling. `external_id` is `<service>:<the
@@ -83,6 +85,7 @@ import { signedOutLine } from "../health.ts";
 import { withMarkers } from "./entities.ts";
 import type { Files } from "./files.ts";
 import { owedOf } from "./history.ts";
+import { isItem, legible } from "./shape.ts";
 import type {
   BridgeBatch,
   BridgeContent,
@@ -420,14 +423,11 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
 
   const take = async ({ session, items }: BridgePage): Promise<void> => {
     for (const item of items) {
-      if (item?.type === "batch" && item.body?.organization_address) {
-        await batch(session, item.body);
-      } else if (item?.type === "event" && item.body?.address && item.body.event) {
-        await word(session, item.body);
-      } else {
+      if (!isItem(item)) {
         const { cursor, type, body } = (item ?? {}) as Partial<BridgeItem>;
         unread(`item ${cursor} of ${session}`, body, `it says ${type}, and not of whom or what`);
-      }
+      } else if (item.type === "batch") await batch(session, legible(item.body, unread));
+      else await word(session, item.body);
     }
   };
 
@@ -1067,7 +1067,13 @@ async function mapTyping(
   ctx: Ctx,
 ): Promise<Draft<MessageEvent>[]> {
   const last = new Map<string, BridgeTyping>();
-  for (const t of typing) last.set(`${t.conversation_address}\u0000${t.sender_address}`, t);
+  for (const t of typing) {
+    readable(t, () => {
+      if (!t.conversation_address || !t.sender_address) throw new Error("no chat or no writer");
+      last.set(`${t.conversation_address}\u0000${t.sender_address}`, t);
+      return null;
+    });
+  }
   const drafts: Draft<MessageEvent>[] = [];
   for (const t of last.values()) {
     const rows = (await read({

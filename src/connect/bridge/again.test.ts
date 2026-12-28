@@ -1,7 +1,8 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import { DispatchError } from "../errors.ts";
 import { again } from "./again.ts";
-import { FloodWait } from "./call.ts";
+import { bridgeError, FloodWait } from "./call.ts";
+import { refusal } from "./testing.ts";
 
 /** Work that fails with each of `errors` before it goes through, and how long each was
  *  waited out. */
@@ -35,10 +36,12 @@ Deno.test("again: a rate limit is waited for as long as it says", async () => {
   assertEquals(waits, [400_000, 2_000]);
 });
 
-Deno.test("again: a refusal is the last word", async () => {
-  const { run, waits } = world([new DispatchError("no such chat", 404)]);
-  await assertRejects(run, DispatchError, "no such chat");
-  assertEquals(waits, []);
+Deno.test("again: a refusal is the last word, and so is a bridge's that does not do that", async () => {
+  for (const [status, code] of [[404, "unknown_chat"], [501, "unsupported"]] as const) {
+    const { run, waits } = world([await bridgeError(refusal(status, code, "no such thing"))]);
+    await assertRejects(run, DispatchError, "no such thing");
+    assertEquals(waits, []);
+  }
 });
 
 Deno.test("again: the signal cuts a wait short, and nothing is tried after it", async () => {

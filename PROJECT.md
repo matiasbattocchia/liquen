@@ -9223,6 +9223,25 @@ Four on one side or the other of a bridge, each the same for WhatsApp and Telegr
 - The edge read a post whole, of any size, before anybody looked at its token. It stops at 32
   MB, for every service. The token is the ingest's to check, and it does before it reads.
 
+### What a bridge says wrong holds up nobody (2026-12-27) — FIXED
+
+A consumer that cannot read an item takes it all the same, says the contract, posted or asked
+for. liquen did for an item with no account, an entry with no id and content of a kind it does
+not know. A field of another kind than the contract's was not looked at: a sender's name that
+is an object, a time that is a list, a `null` among the messages. It broke where it was used,
+in the mapping or in the store, which looks like the log being away. So the page was not
+taken, came again, and held up its account until the window ended. Given 3,630 items with one
+field wrong each, 313 were never taken.
+
+What a bridge hands over is held to the contract where it comes in now (`shape.ts`): the text
+a line is filed and compared by, and its time, which has to be one. What is not leaves by
+itself, said in the run log by its ids and where it was wrong. So the two kinds of failure are
+told apart by when they come: before that check it is the item's, which is let go, and after
+it liquen's, which takes nothing and has the page again.
+
+Of the 3,630, the ones still waiting name an account liquen has no row of, on a session the
+bridge holds: that is a sign-in about to land, for all the ingest can tell.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

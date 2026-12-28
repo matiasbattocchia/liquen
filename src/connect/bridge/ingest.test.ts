@@ -1745,6 +1745,63 @@ Deno.test("what is no page is refused; an item or a line that cannot be read is 
   assertEquals(lines.length, 10);
 });
 
+Deno.test("what is not as the contract says is said by its id and never its words, and taken without it, posted or asked for", async () => {
+  // deno-lint-ignore no-explicit-any
+  const odd = (over: any) => textMessage({ external_id: "odd", ...over });
+  const secret = { text: "the secret words" };
+  const batches = [
+    { messages: [null, odd({ sender_address: 5 }), odd({ sender_name: secret })] },
+    { messages: [odd({ timestamp: "some day" }), odd({ timestamp: [] })] },
+    { messages: [odd({ content: secret }), odd({ content: { type: "text", mentions: 5 } })] },
+    { messages: [odd({ content: { type: "file", file: { mime_type: 5, uri: "media/1" } } })] },
+    { contacts: [null, { address: "5491155550199", extra: { name: secret } }] },
+    { rooms: [null, { address: "1@g.us", joined: [{ address: 5 }] }] },
+    { edits: [{ original_message_id: "odd", text: secret, timestamp: "" }] },
+    { revokes: [null, { original_message_id: "odd", sender_address: secret, timestamp: "" }] },
+    { typing: [null, { conversation_address: secret, sender_address: "5", state: "composing" }] },
+    { statuses: [null, { external_id: secret, status: { read: "" }, up_to: true }] },
+    ...["messages", "contacts", "rooms", "edits", "revokes", "typing", "statuses"]
+      .map((list) => ({ [list]: secret })),
+  ];
+  const items = [
+    ...batches.map((said) => ({ type: "batch", body: { ...batch(), ...said } })),
+    { type: "batch", body: { organization_address: secret } },
+    { type: "event", body: { address: secret, event: "connected" } },
+    { type: "batch", body: batch({ messages: [odd({ external_id: "good" })] }) },
+  ].map((item, i) => ({ ...item, cursor: `c${i}` })) as BridgeItem[];
+  const stream = { session: "s@acme", items };
+
+  const { error } = console;
+  for (const service of ["whatsapp", "telegram"] as const) {
+    const dir = await Deno.makeTempDir();
+    const log = await openLog(`${dir}/log.db`);
+    const lines: unknown[][] = [];
+    console.error = (...line: unknown[]) => void lines.push(line);
+    try {
+      await log.upsertConnections([{ service, address: "5491100000000", credentialKey: "k" }]);
+      const { take, handler } = createBridgeIngest(service, {
+        publish: log.publish,
+        read: (q) => log.read(q),
+        store: log,
+      });
+      await take(stream);
+      const said = lines.length;
+      const posted = new Request("http://localhost/", {
+        method: "POST",
+        body: JSON.stringify(stream),
+      });
+      assertEquals((await handler(posted)).status, 204);
+      assertEquals([said, lines.length], [28, 56]);
+      assertEquals(lines.flat().filter((l) => String(l).includes("secret")), []);
+      assertEquals(idsOf(await log.read({ service })), ["good"]);
+    } finally {
+      console.error = error;
+      await log.close();
+      await Deno.remove(dir, { recursive: true });
+    }
+  }
+});
+
 Deno.test("a line for an account with no live row waits for the sign-in to land, and is let go once the bridge holds no session", async () => {
   const refused = () => Promise.reject(new Error("connection not registered: 5491100000000"));
   const gone = { service: "whatsapp", address: "5491100000000", deletedAt: "2026-12-27T12:00:00Z" };
@@ -1928,7 +1985,7 @@ Deno.test("a receipt that speaks for its chat reaches the lines before it, those
         ],
       });
       await said({
-        revokes: [{ original_message_id: "3", conversation_address: THEM, timestamp: "T0" }],
+        revokes: [{ original_message_id: "3", conversation_address: THEM, timestamp: "" }],
       });
       const read = (external_id: string, by: string, at: string, up_to = true) => ({
         statuses: [{ external_id, conversation_address: THEM, status: { read: at }, by, up_to }],

@@ -597,7 +597,10 @@ come takes nothing: the bridge keeps the page and hands it over again, with what
 it. So liquen holds no queue and tries nothing twice, a restart of either loses nothing, and
 no line comes before the one it follows. What waits longer than the session's window (12
 hours, unless its operator says otherwise) the bridge drops, and says so with a `gap`, which
-the run log names. What cannot be read is said there too, by its ids, and taken.
+the run log names. What is not as the contract says (`shape.ts`), or is of a kind liquen does
+not know, is said there too, by its ids and never its words, and taken: only the entry or the
+item it is, whose batch and page go on. That is looked at before anything else, so a failure
+past it is liquen's, and takes nothing.
 
 **What acts on a message that is not in the log** follows the log's own law, for every kind
 and both services: a line (an edit, a reaction, a delete) lands naming the message's id, and
