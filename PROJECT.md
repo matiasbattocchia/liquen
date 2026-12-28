@@ -9562,10 +9562,12 @@ Any other failure stands as it did. The rule reads the window (`againAt`), so a 
 the same. A checkpoint's error carries `failed`, so the same failure crosses once.
 
 It gives a think something it had not. A line written during an outage, to an agent nobody
-wakes on a schedule, waited for the next line, even past the checkpoint that landed when the
-outage ended, since the last row was still a failure. Now it is answered within a quarter of
-an hour of the end. The chat's words follow: "I'll keep trying on my own" where they said
-"I'll pick up again with the next message".
+wakes on a schedule, waited for the next line, or for a checkpoint owed besides: a record's
+insert is a look, once the outage ended. A record cut past the turn that died on the line
+stood for it, though, and then that look found nothing owed and the line got no answer. Now
+the think comes before the checkpoint, and the line is answered within a quarter of an hour of
+the end. The chat's words follow: "I'll keep trying on my own" where they said "I'll pick up
+again with the next message".
 
 Open:
 
