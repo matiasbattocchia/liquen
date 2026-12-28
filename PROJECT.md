@@ -9399,6 +9399,37 @@ it. The trial with WhatsApp out of reach (2026-12-27, above) showed it: a line e
 seconds, where 400 come in one now. The first waits, the rest go as they come, and the text
 rides the first that comes once it is known.
 
+### A chat or a file is let go only for a failure of its own (2026-12-28) — FIXED
+
+What is let go is gone: the bridge drops a file once its line is taken, and nobody reads a chat
+again that was passed over. And the twenty minutes of failing (above) counted more than the
+thing's own failures:
+
+- **A file's never asked for the session.** With the platform's line down for that long, the
+  line landed with a placeholder.
+- **They ran on the clock.** One failure, a machine asleep for twenty minutes and one failure
+  on waking let a file go.
+- **A chat's asked for the session once, at the end**, so a line that came and went lost it.
+- **Telegram in trouble fails every chat while the session stands connected.** An hour of it
+  lost the chats one by one, and the history was marked read.
+
+One rule holds for both now (`askFor`). A failure counts only when it can be the thing's own,
+asked at each: the session is connected and, for a chat, the platform answers for another one.
+Any other starts the count again, and so does a time in which nobody asked. So a platform in
+trouble loses no chat, however long it lasts. An account whose only chat cannot be read goes on
+asking for it.
+
+A file has no other to be told by, and holds the lines behind it, so a platform that fails for
+twenty minutes with the session connected still leaves a placeholder.
+
+A page of history is waited for three minutes, where it was thirty seconds: the bridge gives
+Telegram one, and then asks once more over a new line. A stop does not wait for it.
+
+Open: contract 2.1 says `503 not_connected` both when the bridge has no line and when the
+platform failed on this call with the session connected, so liquen asks how the session stands
+at each failure. From 2.2 on the second is `503 upstream`. Once both bridges speak it, the code
+tells the two apart and that question goes (`connectedNow`).
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

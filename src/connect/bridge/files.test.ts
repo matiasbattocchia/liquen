@@ -7,7 +7,8 @@ import { CAN, each, fakeBridge, refusal, type Route } from "./testing.ts";
 import type { BridgeBatch, BridgeFile } from "./wire.ts";
 
 const SESSION = "700100@acme";
-const AT = `GET /sessions/${SESSION}/media/m1`;
+const HERE = `GET /sessions/${SESSION}`;
+const AT = `${HERE}/media/m1`;
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 1]);
 const bytes = () => new Response(JPEG);
 
@@ -27,7 +28,8 @@ const photo = (over: Partial<BridgeBatch> = {}): BridgeBatch => ({
   ...over,
 });
 
-/** The files of a bridge that answers `route` for the one there is. */
+/** The files of a bridge that answers `route` for the one there is, its session connected
+ *  unless `over` says otherwise. */
 async function withFiles(
   route: Route,
   body: (at: {
@@ -35,13 +37,14 @@ async function withFiles(
     asked: () => number;
     storage: Storage;
     dropped: unknown[];
-    later: (ms: number) => void;
+    /** The one there is asked for once a minute for `ms`, and failing with `words`. */
+    fails: (ms: number, words: string) => Promise<void>;
   }) => Promise<void>,
-  can: Route = CAN,
+  over: Record<string, Route> = {},
 ) {
   const dir = await Deno.makeTempDir();
   try {
-    const { bridge, calls } = fakeBridge({ [AT]: route, "GET /capabilities": can });
+    const { bridge, calls } = fakeBridge({ [AT]: route, [HERE]: { connected: true }, ...over });
     const storage = fileStorage(dir);
     const dropped: unknown[] = [];
     let at = 0;
@@ -53,10 +56,14 @@ async function withFiles(
     });
     await body({
       land: (batch) => files(SESSION, batch),
-      asked: () => calls.length,
+      asked: () => calls.filter((c) => c.path.includes("/media/")).length,
       storage,
       dropped,
-      later: (ms) => void (at += ms),
+      fails: async (ms, words) => {
+        for (const end = at + ms; at < end; at += 60_000) {
+          await assertRejects(() => files(SESSION, photo()), Error, words);
+        }
+      },
     });
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -89,54 +96,41 @@ Deno.test("files: one the bridge refuses is a placeholder that says what it was,
   });
 });
 
-Deno.test("files: one that does not come yet holds its batch, each try asking again, until it has failed for too long", async () => {
-  const away = refusal(503, "not_connected", "the line is down");
-  await withFiles(() => away.clone(), async ({ land, asked, dropped, later }) => {
-    await assertRejects(() => land(photo()), Error, "the line is down");
-    later(ONE_MS - 1);
-    await assertRejects(() => land(photo()), Error, "the line is down");
-    assertEquals([asked(), dropped.length], [2, 0]);
-    later(1);
+Deno.test("files: one that does not come yet holds its batch, each try asking again, until it has failed for too long with the session connected", async () => {
+  // the platform's own failure, which a bridge words as its line down
+  const silent = refusal(503, "not_connected", "no response in 1m0s");
+  await withFiles(() => silent.clone(), async ({ land, asked, dropped, fails }) => {
+    await fails(ONE_MS, "no response");
+    assertEquals([asked(), dropped.length], [20, 0]);
     assertEquals(contentOf(await land(photo())).kind, "media_placeholder");
-    assertStringIncludes(String(dropped[0]), "a.jpg never came");
+    assertStringIncludes(String(dropped[0]), "a.jpg is not to be had: no response");
   });
 });
 
-Deno.test("files: what is of the session, or liquen's own, says nothing of the file, however long it lasts", async () => {
-  /** The file asked for over a day in which it fails with `words`, and once it is `mended`. */
-  const waited = async (
-    { land, dropped, later }: {
-      land: (batch: BridgeBatch) => Promise<BridgeBatch>;
-      dropped: unknown[];
-      later: (ms: number) => void;
-    },
-    mended: () => void,
-    words: string,
-  ) => {
-    for (let ms = 0; ms < 24 * 60 * 60_000; ms += ONE_MS) {
-      await assertRejects(() => land(photo()), Error, words);
-      later(ONE_MS);
-    }
-    mended();
-    assertEquals([contentOf(await land(photo())).type, dropped], ["file", []]);
-  };
-  const said = [
-    refusal(401, "unauthorized", "no such token"),
-    refusal(404, "unknown_session", "it is signed out"),
-    refusal(429, "rate_limited", "slow down", { retry_after: 30 }),
+Deno.test("files: what is of the session or its line, the bridge away, and what is liquen's own say nothing of the file, however long it lasts", async () => {
+  const away = refusal(503, "not_connected", "the line is down");
+  const said: [Response, over?: Record<string, Route>][] = [
+    [refusal(401, "unauthorized", "no such token")],
+    [refusal(404, "unknown_session", "it is signed out")],
+    [refusal(429, "rate_limited", "slow down", { retry_after: 30 })],
+    [away, { [HERE]: { connected: false } }],
+    [away, { [HERE]: () => Promise.reject(new Error("nobody there")) }],
   ];
-  for (const refused of said) {
+  for (const [refused, over] of said) {
     let ill = true;
     const { message } = await refused.clone().json();
-    await withFiles(
-      () => ill ? refused.clone() : bytes(),
-      (at) => waited(at, () => ill = false, message),
-    );
+    await withFiles(() => ill ? refused.clone() : bytes(), async ({ land, dropped, fails }) => {
+      await fails(ONE_MS * 3, message);
+      ill = false;
+      assertEquals([contentOf(await land(photo())).type, dropped], ["file", []]);
+    }, over);
   }
-  await withFiles(bytes, async (at) => {
-    const { put } = at.storage;
-    at.storage.put = () => Promise.reject(new Error("no space left on device"));
-    await waited(at, () => at.storage.put = put, "no space left on device");
+  await withFiles(bytes, async ({ land, storage, dropped, fails }) => {
+    const { put } = storage;
+    storage.put = () => Promise.reject(new Error("no space left on device"));
+    await fails(ONE_MS * 3, "no space left on device");
+    storage.put = put;
+    assertEquals([contentOf(await land(photo())).type, dropped], ["file", []]);
   });
 });
 
@@ -146,23 +140,21 @@ Deno.test("files: a moment in which nothing says what the bridge serves is a fil
     await assertRejects(() => land(photo()));
     assertEquals([asked(), dropped], [0, []]);
     assertEquals(contentOf(await land(photo())).type, "file");
-  }, each(none, CAN));
+  }, { "GET /capabilities": each(none, CAN) });
 });
 
 Deno.test("files: how long the bridge has failed is counted from its first failure since it last answered", async () => {
-  const away = refusal(503, "not_connected", "the line is down");
+  const ill = refusal(500, "internal", "try later");
   let up = false;
-  await withFiles(() => up ? bytes() : away.clone(), async ({ land, storage, dropped, later }) => {
-    await assertRejects(() => land(photo()), Error, "the line is down");
-    later(ONE_MS / 2);
+  await withFiles(() => up ? bytes() : ill.clone(), async ({ land, storage, dropped, fails }) => {
+    await fails(ONE_MS, "try later");
     // it answers, and the store does not take the bytes
     up = true;
     const { put } = storage;
     storage.put = () => Promise.reject(new Error("no space left on device"));
     await assertRejects(() => land(photo()), Error, "no space left");
-    later(ONE_MS / 2);
     up = false;
-    await assertRejects(() => land(photo()), Error, "the line is down");
+    await fails(ONE_MS, "try later");
     storage.put = put;
     up = true;
     assertEquals([contentOf(await land(photo())).type, dropped], ["file", []]);
@@ -207,7 +199,7 @@ Deno.test("files: a bridge that hands over none is asked for none, and nothing i
   await withFiles(bytes, async ({ land, asked, dropped }) => {
     assertEquals(contentOf(await land(photo())).kind, "media_placeholder");
     assertEquals([asked(), dropped], [0, []]);
-  }, { ...CAN, media: undefined });
+  }, { "GET /capabilities": { ...CAN, media: undefined } });
 });
 
 Deno.test("files: a link stays as it came, and an address that is neither one nor the bridge's own names nothing", async () => {

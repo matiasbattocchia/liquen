@@ -10,7 +10,7 @@
 
 import type { ConnectionRow, Connections } from "../../store/connections.ts";
 import { SignedOut } from "../errors.ts";
-import { answerOf, ask, bridgeError, serves, sessionPath } from "./call.ts";
+import { answerOf, ask, type AskOptions, bridgeError, serves, sessionPath } from "./call.ts";
 import type { Bridge } from "./child.ts";
 
 /** A session's standing, the field liquen reads. */
@@ -42,12 +42,29 @@ async (address) => {
 
 /** `GET /sessions/{session}`: null when the bridge says it holds no such session; throws when
  *  it does not answer. */
-export async function statusOf(bridge: Bridge, session: string): Promise<SessionStatus | null> {
+export async function statusOf(
+  bridge: Bridge,
+  session: string,
+  opts?: AskOptions,
+): Promise<SessionStatus | null> {
   try {
-    return await answerOf<SessionStatus>(bridge, "GET", sessionPath(session));
+    return await answerOf<SessionStatus>(bridge, "GET", sessionPath(session), undefined, opts);
   } catch (err) {
     if (err instanceof SignedOut) return null;
     throw err;
+  }
+}
+
+/** Whether a session stands connected now, which one whose bridge does not say does not. */
+export async function connectedNow(
+  bridge: () => Promise<Bridge>,
+  session: string,
+  opts?: AskOptions,
+): Promise<boolean> {
+  try {
+    return !!(await statusOf(await bridge(), session, opts))?.connected;
+  } catch {
+    return false;
   }
 }
 

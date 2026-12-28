@@ -64,7 +64,13 @@ export function fakeBridge(
     if (call.path !== "/capabilities") calls.push(call);
     const route = routes[`${call.method} ${call.path}`];
     if (route === undefined) return new Response(null, { status: 404 });
-    const said = typeof route === "function" ? await route(call) : route;
+    // a call cut short hears no answer
+    const cut = Promise.withResolvers<never>();
+    init?.signal?.addEventListener("abort", () => cut.reject(init.signal!.reason), { once: true });
+    const said = await Promise.race([
+      cut.promise,
+      typeof route === "function" ? route(call) : route,
+    ]);
     return said instanceof Response ? said : Response.json(said);
   };
   const bridge: Bridge = {

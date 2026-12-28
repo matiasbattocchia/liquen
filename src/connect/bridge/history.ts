@@ -13,19 +13,23 @@
  * and each pairing asks for it again. The files are named and left on the platform either way.
  *
  * What is refused of the session ends the reading and leaves it owed, and a rate limit is
- * waited for as long as the platform asks. All else that a chat's page meets is the chat's
- * (`again.ts`): refused, it is said and passed over at once, and one that goes on failing
- * while the session stands connected, once it has for `ONE_MS`. A bridge that is away, or
- * its session not connected, fails every chat alike and is waited for.
+ * waited for as long as the platform asks. A chat that is not to be had (`askFor`) is said
+ * and passed over, and nobody reads it again. So its failures are its own only while the
+ * platform answers for another chat. A bridge that is away, its session not connected and a
+ * platform in trouble fail every chat alike, and are waited for.
  */
 
 import { type ConnectionRow, type Connections, selfOnly } from "../../store/connections.ts";
-import { again, ofSession, ONE_MS, refused } from "./again.ts";
+import { again, askFor, type One } from "./again.ts";
 import { answerOf, type Capabilities, pagesOf, serves, sessionPath } from "./call.ts";
 import type { Bridge } from "./child.ts";
 import type { BridgeIngest } from "./ingest.ts";
-import { statusOf } from "./session.ts";
+import { connectedNow } from "./session.ts";
 import type { BridgeBatch } from "./wire.ts";
+
+/** How long a page may take. A bridge gives its platform a minute to answer, and one more
+ *  over a new line, before it says that it did not. */
+const PAGE_MS = 3 * 60_000;
 
 /** Whether a bridge's accounts have their history read so: it brings none with the pairing,
  *  and lists the chats and pages each one's lines. */
@@ -75,6 +79,7 @@ export interface HistoryDeps {
   store: Pick<Connections, "upsertConnections">;
   onError: (err: unknown) => void;
   sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
 }
 
 /** Read what an account's row owes through its session, until `signal`; nothing on a bridge
@@ -94,39 +99,45 @@ export async function readHistory(
 
   const page = async <T>(path: string, query: string, cursor: string): Promise<T> => {
     const at = `${sessionPath(session)}${path}?${query}&cursor=${encodeURIComponent(cursor)}`;
-    return await answerOf<T>(await deps.bridge(), "GET", at);
+    const opts = { signal, timeoutMs: PAGE_MS };
+    return await answerOf<T>(await deps.bridge(), "GET", at, undefined, opts);
   };
-  const connected = async (): Promise<boolean> => {
-    try {
-      return !!(await statusOf(await deps.bridge(), session))?.connected;
-    } catch {
-      return false;
-    }
-  };
-  /** A page of one chat's lines; undefined once the chat is let go. */
-  const linesOf = async (address: string, cursor: string): Promise<Lines | undefined> => {
-    const path = `/chats/${encodeURIComponent(address)}/messages`;
-    const ask = () => page<Lines>(path, `since=${encodeURIComponent(since)}`, cursor);
-    while (true) {
-      try {
-        return await again(ask, { ...tries, mostMs: ONE_MS });
-      } catch (err) {
-        if (ofSession(err)) throw err;
-        if (!refused(err) && !await connected()) continue;
-        const why = err instanceof Error ? err.message : err;
-        onError(new Error(`a chat's history is passed over: ${why}`));
-        return undefined;
-      }
-    }
-  };
+  const linesOf = async (address: string, query: string, cursor = ""): Promise<Lines> =>
+    await page<Lines>(`/chats/${encodeURIComponent(address)}/messages`, query, cursor);
 
   const chats: NonNullable<Chats["chats"]> = [];
   const list = (cursor: string) => again(() => page<Chats>("/chats", "limit=200", cursor), tries);
   for await (const { chats: some } of pagesOf(list)) chats.push(...some ?? []);
+
+  /** The chats the platform is tried by, one at a time: the last it answered for is first. */
+  const others = chats.map((chat) => chat.address);
+  const answersForAnother = async (address: string): Promise<boolean> => {
+    if (others[0] === address) others.push(others.shift()!);
+    if (others[0] === address) return false; // there is no other
+    const answers = await linesOf(others[0], "limit=1").then(() => true, () => false);
+    if (!answers) others.push(others.shift()!);
+    return answers;
+  };
+  /** A page of a chat that is read; undefined once the chat is let go. */
+  const readOf = async (address: string, cursor: string): Promise<Lines | undefined> => {
+    const one: One = {};
+    const ask = () => linesOf(address, `since=${encodeURIComponent(since)}`, cursor);
+    const about = {
+      itsOwn: async () =>
+        await connectedNow(deps.bridge, session, { signal }) && await answersForAnother(address),
+      letGo: (err: unknown) => {
+        const why = err instanceof Error ? err.message : err;
+        onError(new Error(`a chat's history is passed over: ${why}`));
+      },
+      now: deps.now,
+    };
+    return await again(() => askFor(one, ask, about), tries);
+  };
+
   for (const chat of chats) {
     // a channel the account only follows is a newsletter, and no conversation of its own
     if (chat.kind === "channel" && !chat.admin) continue;
-    for await (const { batch } of pagesOf((cursor) => linesOf(chat.address, cursor))) {
+    for await (const { batch } of pagesOf((cursor) => readOf(chat.address, cursor))) {
       const said = batch?.messages;
       // a line that says no time, like a page of no lines, is the ingest's to let go
       const messages = Array.isArray(said)

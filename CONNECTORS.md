@@ -629,13 +629,14 @@ account did on another device, back to where an earlier receipt reached.
 
 **Files** are fetched from the bridge by the name it gives them (`media/<id>`) and kept
 before their line lands, a message's or the one an edit put in its place, whose line then
-carries the file the message has now. One the bridge refuses, answers with in a header nobody
-can read (the type is its sender's word), or has failed to hand over for twenty minutes on
-end, becomes a `media_placeholder` that says what it was. A refusal of the session, a rate
-limit and a store of liquen's own that fails say nothing of the file: the page waits for as
-long as they last. A history's files are named and left on the platform. So a line's file is
-one the store keeps or a link (`http(s)`), and any other address a bridge writes is read as no
-file at all.
+carries the file the message has now. One the bridge refuses, or answers with in a header
+nobody can read (the type is its sender's word), becomes a `media_placeholder` that says what
+it was, and so does one that has failed for twenty minutes on end with the session connected
+at each try. A session that is refused or not connected, a rate limit, a bridge that is away
+and a store of liquen's own that fails say nothing of the file: the page waits for as long as
+they last. A history's files are named and left on the platform. So a line's file is one the
+store keeps or a link (`http(s)`), and any other address a bridge writes is read as no file at
+all.
 
 **A send is said once.** Each content is one `POST /sessions/{session}/dispatch` under an
 `Idempotency-Key`, the row's id and the content's place in it, and the bridge derives the
@@ -1179,8 +1180,9 @@ process reads it chat by chat behind the live lines, waiting out a rate limit fo
 as it lasts, as `backfill`. The mark says it is read once every chat is in; a read cut short,
 by a restart or by a session that ends, begins again, and what it had brought merges by its
 id. One chat never holds the rest: refused, it is said and passed over, and so is one that goes
-on failing for twenty minutes while the session stands connected. What is refused of the
-session leaves the history owed.
+on failing for twenty minutes while the session is connected and Telegram answers for another
+chat. When it answers for none, the trouble is Telegram's and the reading waits. What is
+refused of the session leaves the history owed.
 
 **Addresses.** The connection is the account's user id. A conversation is its marked id,
 as Telegram's own clients spell it: a user's id, `-<id>` for a basic group, `-100<id>`

@@ -4,13 +4,12 @@
  * A bridge names each file, a message's or the one an edit put in its place, by its own
  * `media/<id>` and holds the bytes until the item is acknowledged. A live batch's are fetched
  * before its lines are published, so a line never names a file that is not there. One that
- * will not come becomes what a bridge sends in its place, a `media_placeholder` that says
- * what the file was: at once when the bridge refuses it, hands over none, or answers with it
- * in words that cannot be read (`Unreadable`: the type is its sender's, and rides a header),
- * and once the bridge has failed to hand it over for `ONE_MS`, since the lines behind it wait.
- * What is of the session (`again.ts`), and a store of ours that does not take the bytes, say
- * nothing of the file: the item is not taken, however long that lasts. A history's files are
- * named the same way and left on the platform.
+ * is not to be had (`askFor`), or that the bridge hands over none of, becomes what a bridge
+ * sends in its place, a `media_placeholder` that says what the file was. An answer whose
+ * header cannot be read is a refusal too: the type is its sender's word, and rides one. While
+ * it may still come the item is not taken, and neither is it when a store of ours does not
+ * take the bytes, which says nothing of the file. A history's files are named the same way
+ * and left on the platform.
  *
  * So a line's file is one the store keeps, or a link the platform gave (`http(s)`), which
  * stays as it came. Any other address a bridge writes is no file of ours, and what it names
@@ -22,10 +21,10 @@
 
 import { isExternal, saveMedia } from "../../store/media.ts";
 import type { Storage } from "../../store/storage.ts";
-import { Unreadable } from "../http.ts";
-import { ofSession, ONE_MS, refused } from "./again.ts";
-import { ask, bridgeError, sessionPath, Unsupported } from "./call.ts";
+import { askFor, type One } from "./again.ts";
+import { ask, bridgeError, serves, sessionPath } from "./call.ts";
 import type { Bridge } from "./child.ts";
+import { connectedNow } from "./session.ts";
 import type { BridgeBatch, BridgeContent, BridgeFile } from "./wire.ts";
 
 /** How long a file may take, from the platform to the bridge to here. */
@@ -59,15 +58,12 @@ export interface FilesDeps {
  *  still to come. */
 export type Files = (session: string, batch: BridgeBatch) => Promise<BridgeBatch>;
 
-/** One file's asking: since when the bridge has failed to hand it over, each time it was
- *  asked, and the file once it is settled. */
-interface Asked {
-  failing?: number;
+/** One file's asking, and the file once it is settled. */
+interface Asked extends One {
   kept?: Promise<BridgeFile | null>;
 }
 
 export function createFiles(deps: FilesDeps): Files {
-  const now = deps.now ?? Date.now;
   const asked = new Map<string, Asked>();
 
   /** The file as the store keeps it; null when it is not to be had. */
@@ -79,30 +75,21 @@ export function createFiles(deps: FilesDeps): Files {
     const id = file.uri.slice(file.uri.lastIndexOf("/") + 1);
     const path = `${sessionPath(session)}/media/${encodeURIComponent(id)}`;
     const name = file.name ?? file.mime_type;
-    const { failing = now() } = one;
-    one.failing = undefined;
-    const bridge = await deps.bridge();
-    let bytes: Uint8Array<ArrayBuffer>;
-    try {
-      const opts = { needs: "media", timeoutMs: FETCH_MS };
-      const res = await ask(bridge, "GET", path, undefined, opts);
+    const bytes = await askFor(one, async () => {
+      const bridge = await deps.bridge();
+      if (!serves(await bridge.can(), "media")) return undefined;
+      const res = await ask(bridge, "GET", path, undefined, { timeoutMs: FETCH_MS });
       if (!res.ok) throw await bridgeError(res);
-      bytes = new Uint8Array(await res.arrayBuffer());
-    } catch (err) {
-      if (ofSession(err)) throw err;
-      if (err instanceof Unsupported) return null;
-      const why = err instanceof Error ? err.message : err;
-      if (refused(err) || err instanceof Unreadable) {
+      return new Uint8Array(await res.arrayBuffer());
+    }, {
+      itsOwn: () => connectedNow(deps.bridge, session),
+      letGo: (err) => {
+        const why = err instanceof Error ? err.message : err;
         deps.onError(new Error(`${name} is not to be had: ${why}`));
-        return null;
-      }
-      if (now() - failing >= ONE_MS) {
-        deps.onError(new Error(`${name} never came: ${why}`));
-        return null;
-      }
-      one.failing = failing;
-      throw err;
-    }
+      },
+      now: deps.now,
+    });
+    if (!bytes) return null;
     return await saveMedia(deps.storage, bytes, {
       mime_type: file.mime_type,
       ...(file.name ? { name: file.name } : {}),

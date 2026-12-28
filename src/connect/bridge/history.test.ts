@@ -41,6 +41,7 @@ async function read(
   const { bridge, calls } = fakeBridge(routes);
   const taken: string[][] = [];
   const failed: string[] = [];
+  let at = 0;
   await readHistory(ROW, SESSION, owedOf(ROW)!, {
     bridge: () => Promise.resolve(bridge),
     ingest: {
@@ -53,7 +54,8 @@ async function read(
     },
     store: { upsertConnections: (r) => Promise.resolve(void rows.push(...r)) },
     onError: (err) => void failed.push(String(err)),
-    sleep: () => Promise.resolve(),
+    sleep: (ms) => Promise.resolve(void (at += ms)),
+    now: () => at,
   }, signal);
   return { calls, taken, failed, rows };
 }
@@ -164,21 +166,83 @@ Deno.test("history: a chat that goes on failing while the session stands is wait
 });
 
 Deno.test("history: a bridge that is away for as long as it likes loses no chat, whoever answers for it", async () => {
-  const away = [
-    () => refusal(503, "not_connected"),
-    // a proxy with no route to it, for the chat's page and for the session's standing
-    () => new Response("no such page", { status: 404 }),
+  // a proxy with no route to it, for the chat's page and for the session's standing
+  const none = () => new Response("no such page", { status: 404 });
+  const lineDown = () => refusal(503, "not_connected");
+  let asked = 0;
+  const away: [page: () => Response, standing: () => unknown][] = [
+    [lineDown, () => ({ connected: false })],
+    [none, none],
+    // the line is back, and the chat fails some more
+    [lineDown, () => ({ connected: asked > 180 })],
+    // the line comes and goes
+    [lineDown, () => ({ connected: asked % 2 === 0 })],
   ];
-  for (const down of away) {
-    let asked = 0;
-    const back = () => ++asked > 200;
+  for (const [page, standing] of away) {
+    asked = 0;
     const { taken, rows } = await read({
-      ...second(() => back() ? { batch: lines(["there", "05"]) } : down()),
-      [`GET ${HERE}`]: () => down().status === 404 ? down() : { connected: false },
+      ...second(() => ++asked > 200 ? { batch: lines(["there", "05"]) } : page()),
+      [`GET ${HERE}`]: standing,
     });
     assertEquals(taken, [["before"], ["there"], ["after"]]);
     assertEquals(rows.length, 1);
   }
+});
+
+Deno.test("history: a platform in trouble for as long as it likes loses no chat, the session connected all along", async () => {
+  // it fails every chat, from the first or once one was read, and then none
+  for (const before of [0, 1]) {
+    let asked = 0;
+    const busy = (id: string): Route => () =>
+      ++asked > before && asked < 400
+        ? refusal(503, "not_connected", "too busy")
+        : { batch: lines([id, "05"]) };
+    const { taken, failed, rows } = await read({
+      [`GET ${HERE}`]: { connected: true },
+      [`GET ${HERE}/chats`]: {
+        chats: ["-1", "-2", "-3"].map((address) => ({ address, kind: "group" })),
+      },
+      [`GET ${HERE}/chats/-1/messages`]: busy("a"),
+      [`GET ${HERE}/chats/-2/messages`]: busy("b"),
+      [`GET ${HERE}/chats/-3/messages`]: busy("c"),
+    });
+    assertEquals([taken, rows.length], [[["a"], ["b"], ["c"]], 1]);
+    assertEquals(failed.filter((said) => said.includes("passed over")), []);
+  }
+});
+
+Deno.test("history: chats that go on failing are passed over whichever they are, for as long as one can be read", async () => {
+  const chats = ["-1", "-2", "-3", "-4"];
+  for (const good of chats) {
+    const { taken, failed, rows } = await read({
+      [`GET ${HERE}`]: { connected: true },
+      [`GET ${HERE}/chats`]: { chats: chats.map((address) => ({ address, kind: "group" })) },
+      ...Object.fromEntries(chats.map((address): [string, Route] => [
+        `GET ${HERE}/chats/${address}/messages`,
+        address === good ? { batch: lines(["there", "05"]) } : () => refusal(500, "internal"),
+      ])),
+    });
+    assertEquals([taken, rows.length], [[["there"]], 1]);
+    assertEquals(failed.filter((said) => said.includes("passed over")).length, 3);
+  }
+});
+
+Deno.test("history: a stop does not wait for a page the platform is slow with", async () => {
+  const abort = new AbortController();
+  const asked = Promise.withResolvers<void>();
+  const rows: ConnectionRow[] = [];
+  const reading = read(
+    second(() => {
+      asked.resolve();
+      return new Promise(() => {});
+    }),
+    abort.signal,
+    rows,
+  );
+  await asked.promise;
+  abort.abort();
+  const { taken, failed } = await reading;
+  assertEquals([taken, failed, rows], [[["before"]], [], []]);
 });
 
 Deno.test("history: a bridge that does not say what it serves is asked until it does, and one that pages none is asked for none", async () => {
