@@ -136,7 +136,7 @@ Deno.test("createEdge: a delivery of any size a service posts goes through, and 
   try {
     const edge = createEdge(root, undefined, NOTHING_COMING);
     /** A post of so many MB, and how many of them were read of it. */
-    const post = async (mb: number, headers: HeadersInit = {}) => {
+    const post = async (mb: number, headers: HeadersInit = {}, path = "whatsapp/ingest") => {
       let read = 0;
       const body = new ReadableStream({
         pull(c) {
@@ -145,7 +145,7 @@ Deno.test("createEdge: a delivery of any size a service posts goes through, and 
           c.enqueue(new Uint8Array(MB));
         },
       }, { highWaterMark: 0 });
-      const url = `${BASE}/whatsapp/ingest`;
+      const url = `${BASE}/${path}`;
       const { status } = await edge(new Request(url, { method: "POST", body, headers }));
       return { status, read };
     };
@@ -157,6 +157,8 @@ Deno.test("createEdge: a delivery of any size a service posts goes through, and 
       status: 413,
       read: 0,
     });
+    // what an artifact is posted is bounded the same
+    assertEquals(await post(4 * most, {}, "artifacts/abc"), { status: 413, read: most + 1 });
     assertEquals(seen, [BODY_MAX]);
   } finally {
     await ingest.shutdown();

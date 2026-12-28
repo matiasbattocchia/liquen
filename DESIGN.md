@@ -4469,13 +4469,13 @@ loudly, the same law as an unknown config key.
   404 its log names once, and the folders are kept to that (`keepLegs`): anything that
   appears in one that is not a socket named for a connector, a server another process
   put there or a link to another socket, is removed and said. Whose a post is, its ingest
-  checks, before it reads a word of it; anybody can send one, so the edge takes no more than
-  32 MB for it (`BODY_MAX`), and answers a 413 past that. It listens on loopback, both
-  families, when everything that dials it is on this machine — the org's own tunnel, a
-  browser, the bridge — and on every interface when the `publicUrl` is answered by
-  something the org does not run, a host's proxy or a platform's router (`listensOn`), so
-  the port is no door to the LAN unless it must be. A delivery for a connection the org
-  runs, whose ingest is not listening, is held until it does, up to `HOLD_MS`: a process
+  checks, before it reads a word of it; anybody can send one, there or to an artifact, so the
+  edge takes no more than 32 MB of it (`BODY_MAX`), and answers a 413 past that. It listens
+  on loopback, both families, when everything that dials it is on this machine — the org's
+  own tunnel, a browser, the bridge — and on every interface when the `publicUrl` is
+  answered by something the org does not run, a host's proxy or a platform's router
+  (`listensOn`), so the port is no door to the LAN unless it must be. A delivery for a connection
+  the org runs, whose ingest is not listening, is held until it does, up to `HOLD_MS`: a process
   that is starting costs the service a wait, not a delivery. Past that the answer is a 503
   with a `Retry-After`, and for a service the org runs no process for, a 502 naming the
   socket, at once. Nothing at a door is a 410 telling the person no sign-in is open, since

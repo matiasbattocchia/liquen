@@ -24,11 +24,11 @@
  * ingest is a server rooted at `/`, so it is handed the path UNDER `/<service>/ingest`; a
  * door matches by suffix, so it is handed the path as it came. Nothing at a door is a 410
  * that tells the person no sign-in is open, since a door stands only while one is; and a
- * path outside the grammar is a 404. Anybody can post to a leg, and the token is the leg's to
- * check, so what the edge reads for one is bounded: past `BODY_MAX` it stops reading and
- * answers a 413. One more head stands beside the grammar:
+ * path outside the grammar is a 404. One more head stands beside the grammar:
  * `/artifacts/…`, what agents publish, goes to `data/run/artifacts.sock`, which main
- * serves, with the path as it came (`artifactsSocket`).
+ * serves, with the path as it came (`artifactsSocket`). Anybody can post to any of them, and
+ * who it is is checked behind the edge, so what it reads of a request is bounded: past
+ * `BODY_MAX` it stops reading and answers a 413.
  *
  * An ingest whose process is starting is about to listen, and what a service pushes
  * meanwhile may be sent only once. So the edge HOLDS a delivery for a connection the org
@@ -239,7 +239,7 @@ export function createEdge(
     headers.set("x-forwarded-proto", url.protocol.slice(0, -1));
     // the body is read whole: a delivery is a document, and a stream would tie the
     // answer's fate to a connection the service never sees
-    const body = await wholeBody(req, artifact ? Infinity : BODY_MAX);
+    const body = await wholeBody(req);
     if (body === undefined) return text(413, `the body is over ${BODY_MAX >> 20} MB`);
     // the path under the org, not the machine's: an answer reaches the internet
     const where = sock.slice(root.length + 1);
@@ -285,20 +285,20 @@ export function createEdge(
 }
 const REFUSED_KEPT = 256;
 
-/** The most a leg is handed at once. Every service posts under it: a bridge's page is 16 MB,
- *  and GitHub's largest delivery 25. */
+/** The most of a request the edge takes. Every service posts under it: a bridge's page is
+ *  16 MB, and GitHub's largest delivery 25. */
 export const BODY_MAX = 32 * 1024 * 1024;
 
-/** A request's body, null where it has none, and undefined where it is over `max` bytes: it is
+/** A request's body, null where it has none, and undefined where it is over `BODY_MAX`: it is
  *  read no further than that, whoever sends it. */
-async function wholeBody(req: Request, max: number): Promise<ArrayBuffer | null | undefined> {
+async function wholeBody(req: Request): Promise<ArrayBuffer | null | undefined> {
   if (req.method === "GET" || req.method === "HEAD" || !req.body) return null;
-  if (Number(req.headers.get("content-length")) > max) return undefined;
+  if (Number(req.headers.get("content-length")) > BODY_MAX) return undefined;
   const read: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
   for await (const chunk of req.body) {
     size += chunk.length;
-    if (size > max) return undefined;
+    if (size > BODY_MAX) return undefined;
     read.push(chunk);
   }
   return await new Blob(read).arrayBuffer();
