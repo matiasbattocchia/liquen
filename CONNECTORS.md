@@ -1207,6 +1207,11 @@ the photo, a pin (pointing at its message), the disappearing timer, a call, a mo
 supergroup (`moved`). One with no word in the vocabulary rides `changed` under Telegram's
 own name. A person joining Telegram is no room's change and makes no line.
 
+**Telegram's own chats stay on the phone.** An account's login codes come to it as ordinary
+messages, from `777000` and three accounts more (`333000`, `42777`, `489000`). Nothing of those
+chats leaves the bridge, live or past, so no agent reads a code, and a `send` there fails as
+one to a chat nobody knows.
+
 **Reactions.** Telegram says the whole set a message wears, and the bridge says what changed
 in it. A custom emoji is named `custom:<id>`, having no character. Telegram keeps one glyph
 per person, so the agent's takes the place of the account's own.

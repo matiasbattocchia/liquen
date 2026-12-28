@@ -9627,6 +9627,24 @@ the first line a person wrote there while the org was down was never read. The g
 at the org's own first line (`gapStart`): the first and not the last, since the last may be a
 post this very start made, after what the person wrote.
 
+### An account's login codes on Telegram stay out of the log (2026-12-28) — FIXED
+
+Telegram sends an account its login codes as ordinary messages, in the chat of `777000` and of
+three accounts more. open-bsp-gotd v0.1.0 passed them on like any other line, so they were in
+the log, where the agent on that account read them. liquen runs v0.2.1 now, which lets nothing
+of those chats out: no line, no past, no contact, and what an earlier version still owed of
+them is dropped as it starts.
+
+An org takes it by upgrading: the new bridge opens the store the old one left, and nobody signs
+in again. What the log already holds of those chats stays there, old codes and all.
+
+Checked by hand with liquen, the bridge built from the release's commit, on a made-up Telegram
+with no network: an account signed in on v0.1.0, stopped with lines, a file and codes still
+owed, and started on v0.2.1, posted and asked for. Every line and file came once, the codes did
+not, edits, deletes and sends went on, the reading of the history was taken up where it was,
+and v0.1.0 opened the store again after. The binary as released, which an org downloads, was
+started on such a store too, with no Telegram to reach: it held the session it found.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

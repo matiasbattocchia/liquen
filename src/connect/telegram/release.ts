@@ -19,12 +19,12 @@ export const KIND: BridgeKind = {
   label: "Telegram",
   repo: "open-bsp-gotd",
   folder: "gotd",
-  release: "v0.1.0",
+  release: "v0.2.1",
   sums: {
-    "linux-amd64": "4e881f8f58c778fe67e2be4d2c20ec046ee38ba4916640ee52b029800828f4e2",
-    "linux-arm64": "d780aafd903a7b021cefe78dbcb706d07fe047b6a26c5d852087fe5a25a6c6c5",
-    "darwin-amd64": "d0f29e4f9b6cc2f1ce8ce9ac2382a3fa90c20ec71198c9cf15a270e8d1d8aa29",
-    "darwin-arm64": "38668dbfbec6f1348bb1ebb5dfc0bef4baf67a1cdd02aa8f1208a6360a64630f",
+    "linux-amd64": "edbb39b80a0d2af38e9996590183b5b9a77c18a44f25ab748f68d283dc6ac8ef",
+    "linux-arm64": "c4c681c43498ecaf19a6f1e96381c295985c0077a73c6d5876385e0288fed01a",
+    "darwin-amd64": "074f4411013c85b2ac2758d7fb9aaabaca83c4d1c8f4b3a760e21526c75d1516",
+    "darwin-arm64": "c2c3672104a7eeaee62704dc2f909cfea84e2bd3eaec40d8073ed9b5062f5e76",
   },
   tokenEnv: "TG_BRIDGE_TOKEN",
   env: async (creds) => {
