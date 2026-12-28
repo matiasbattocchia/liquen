@@ -8936,13 +8936,23 @@ What the move settled:
   on the row, so an account refused to one agent could still change hands.
 - **A removal ends the session on WhatsApp too.**
 
-**On upgrading, every WhatsApp number and Telegram account is signed in again**, once:
-`liquen connect whatsapp` and `liquen connect telegram`, as at first. A row signed in before
-names no session on its bridge, and a row that names none is `signed_out`: the owner's agent
-is told, and `liquen status` lists it. The row, its conversations and their history stay. It is
-done soon after upgrading: what an account hears until then is not in the log, and comes with
-the sign-in's history, which wakes nobody and reaches back to the last line heard, within
-`historyDays`.
+**An org that uses Telegram stays on 0.1.87 until the next version**: `liquen update`, which
+takes the newest, waits. In 0.1.88 a Telegram account cannot be signed in with a bridge of
+liquen's own, since open-bsp-gotd has no release yet. An org that runs one itself names it in
+`connections.telegram.bridgeUrl`, with its token in `TG_BRIDGE_TOKEN`, and signs each account
+in there. With none named the org starts and everything else works. Telegram's process says why
+it does not run and is left down until `liquen reload`, and `liquen connect telegram` says the
+same and changes nothing. Its accounts hear nothing meanwhile, and what is sent on them waits.
+Their rows keep the state 0.1.87 left, so `liquen status` may go on saying `connected`; their
+agents read `connector down`.
+
+**On upgrading, every WhatsApp number is signed in again**, once: `liquen connect whatsapp`, as
+at first. So is a Telegram account whose org names a bridge: `liquen connect telegram`. A row
+signed in before names no session on its bridge, and a row that names none is `signed_out`: the
+owner's agent is told, and `liquen status` lists it. The row, its conversations and their
+history stay. It is done soon after upgrading: what an account hears until then is not in the
+log, and comes with the sign-in's history, which wakes nobody and reaches back to the last line
+heard, within `historyDays`.
 
 **On WhatsApp, the restart into this version waits for a quiet moment.** The bridge 0.1.87
 runs, v0.2.1, holds what WhatsApp had queued for the number in memory for up to 90 seconds
@@ -8971,13 +8981,18 @@ bridge opens the store as the new one left it, and the log too. It is done with 
 as well, since what the new bridge holds of a queue waits there until it is back. From the
 sign-in on the old device is logged out, and going back is one more sign-in. And 0.1.87 does
 not know `--others`: an account connected with it is mirrored again there, so it is
-disconnected first.
+disconnected first. A Telegram account that was not signed in again is as 0.1.87 left it, and
+takes up its own session; what was sent on it meanwhile is offered then.
 
 Checked by hand, with no network and no account: open-bsp-gotd built from source and started
 as liquen starts it, on its socket and with its environment. It answered its capabilities and
 an empty list of sessions; the ingest and the dispatch came up against it; a row whose session
 it does not hold went `signed_out`, and a send on it failed saying so; and it ended when its
 pipe closed. No account was signed in, and no test reaches either platform.
+
+An org made up with 0.1.87, a Telegram account on it, started on 0.1.88 with no bridge named:
+Telegram's process refused once and was left down, GitHub took its webhooks and WhatsApp's
+bridge answered, and it stopped as before.
 
 open-bsp-whatsmeow ran as released, v0.5.0, the binary an org downloads, on stores made up for
 it and with no network, so WhatsApp itself was never reached:
@@ -9482,8 +9497,11 @@ The rule is one: a message on the platform is one row, one key and one answer.
 
 - **The connector says how many messages a send makes** (`messagesOf`, handed to core as
   `XiPorts.messages`): on a bridge each file, a pin, and the contact cards, together or one
-  each. `send` and the mirror write a row for each before any is posted. Slack and mail take
-  several files in one message and hand core nothing, so there a send stays one row.
+  each. `send` and the mirror write a row for each: the mirror all of a copy's at once, `send`
+  one at a time, so its first may go out before its next is written. If the process dies
+  between two, only the files already written go out, and the agent reads the call as
+  `orphaned by a crashed turn`. Slack and mail take several files in one message and hand core
+  nothing, so there a send stays one row.
 - **They go out in their order.** The dispatcher holds a row whose elder of the same send has
   failed and is to be offered again: it fails with it, on the same ladder, and goes once the
   elder is out or given up. So a second file never passes a first that is slow.

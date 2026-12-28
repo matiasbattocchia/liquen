@@ -1045,8 +1045,10 @@ ownership) only if double-answers show up.
 - **One row per message, from the start**: both of the above match by id, and a row holds
   one. So where a service takes a send as several messages, a file each, its connector says
   how the parts divide (`XiPorts.messages`), and whoever writes the send, `send` or the
-  mirror (§4), writes a row for each before any is posted. A service that takes them all in
-  one message says nothing, and the send is one row.
+  mirror (§4), writes a row for each. The mirror writes a copy's all at once and `send` one
+  at a time, each an offer as it lands: a process that dies between two leaves the rest
+  unwritten, and the call reads `orphaned by a crashed turn`. A service that takes them all
+  in one message says nothing, and the send is one row.
 - `sender` is the wire's fact, both fields: `address` — if we know it, we stamp it (the
   whatsmeow bridge knows its own number and says so; a Cloud-API-shaped service can't name
   its own side in the contact space, and only there absence remains) — and `name`, the

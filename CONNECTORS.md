@@ -600,6 +600,11 @@ installs Go, runs Docker or sets a token. A URL in `bridgeUrl` names a bridge so
 runs instead, on `WA_BRIDGE_TOKEN` or `TG_BRIDGE_TOKEN`; the connection's process reads which
 it is at its start.
 
+**Telegram has no bridge of liquen's own yet**: open-bsp-gotd has no release, so this package
+pins none. An account is signed in only through one the org runs and names in
+`connections.telegram.bridgeUrl`. With none named, the connection's process and every sign-in
+refuse in a sentence that says so, and the rest of the org runs.
+
 **A session is a stream, and there is one way in.** The bridge owes an account's traffic in
 the order it happened: batches of messages, edits, deletes, receipts, room lines and
 typing, and the session's own words (`connected`, `logged_out`, `gap`) among them. It hands
@@ -639,7 +644,7 @@ store keeps or a link (`http(s)`), and any other address a bridge writes is read
 all.
 
 **A row is one message**, so what comes back of it, an echo, a receipt or a reply, finds its
-line. A send of several is a row for each, written before any goes out: each file, the first
+line. A send of several is a row for each, written one after another: each file, the first
 with the words for its caption, then a pin, then the contact cards, together where the
 platform takes them so (`messagesOf`). A row that holds several is refused. They go out in
 their order: one whose elder has failed and is to be offered again waits for it, until it is
@@ -1175,9 +1180,10 @@ Settings → Devices. The connector is the bridged one of §3; here is what only
 **The application.** `liquen connect telegram app` asks for an application's api id and hash
 (my.telegram.org → API development tools) and stores them as `telegram:app`. The bridge
 liquen runs signs every session of the org in as that application; one someone else runs
-has its own. `liquen connect telegram [agent]`, or `--shared`, signs an account in: a QR
-code to scan (Settings → Devices → Link Desktop Device), or with `--phone` the code Telegram
-sends, then the two-step password when the account has one.
+has its own, and is the only one there is until open-bsp-gotd has a release (§3). `liquen
+connect telegram [agent]`, or `--shared`, signs an account in: a QR code to scan (Settings →
+Devices → Link Desktop Device), or with `--phone` the code Telegram sends, then the two-step
+password when the account has one.
 
 **The history is read after the sign-in** (`bridge/history.ts`), since Telegram keeps it on
 the server and brings none with the pairing. The sign-in writes on the row what is owed
