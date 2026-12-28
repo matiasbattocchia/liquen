@@ -376,8 +376,10 @@ export function startProxy(
   const server = http.createServer((req, res) => {
     const served = async () => {
       const feed = feeds.get(req.socket);
-      const over = feed?.asked();
-      if (over) res.on("close", over);
+      if (feed) {
+        // under way until its body is in and its answer out, whichever comes last
+        for (const half of [req, res]) half.on("close", feed.asked());
+      }
       if (!feed) res.writeHead(421).end();
       else if ("plain" in feed) await servePlain(req, res, deps);
       else await serve(feed.authority, "https:", req.url ?? "/", req, res, deps, feed.agentId);

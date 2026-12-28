@@ -1012,6 +1012,8 @@ Deno.test("startProxy: a connection with no request under way is closed, whereve
     terminates: (authority) => authority === "x.test",
     originFetch: async (input) => {
       if (String(input).endsWith("/slow")) await pause(900);
+      // it answers before it reads what it is sent
+      if (String(input).endsWith("/full")) return new Response("full", { status: 413 });
       return new Response("ok");
     },
   }, { idleMs: 300 });
@@ -1088,6 +1090,18 @@ Deno.test("startProxy: a connection with no request under way is closed, whereve
         assert(!s.destroyed && !s.readableEnded, `${what} was closed on its client`);
       }),
     );
+    // an upload that is refused at once and goes on past the clock: its client reads the
+    // answer when it has sent all of it, and the clock starts then
+    const { under: up, inner: upload } = await secured();
+    upload.write(`POST /full HTTP/1.1\r\n${HEAD}content-length: 9\r\n\r\n`);
+    const said = new Promise<string>((r) => upload.once("data", (b) => r(String(b))));
+    for (let i = 0; i < 9; i++) {
+      await pause(100);
+      assert(!up.destroyed && !up.readableEnded, `closed ${i} bytes into its upload`);
+      upload.write("x");
+    }
+    assertStringIncludes(await said, "413");
+    assert(await kept(up) < 900, "still open after an upload that is over");
   } finally {
     for (const s of sockets) s.destroy();
     await proxy.shutdown();
