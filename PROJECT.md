@@ -8939,12 +8939,24 @@ What the move settled:
 **On upgrading, every WhatsApp number and Telegram account is signed in again**, once:
 `liquen connect whatsapp` and `liquen connect telegram`, as at first. A row signed in before
 names no session on its bridge, and a row that names none is `signed_out`: the owner's agent
-is told, and `liquen status` lists it. The row, its conversations and their history stay.
+is told, and `liquen status` lists it. The row, its conversations and their history stay. It is
+done soon after upgrading: what an account hears until then is not in the log, and comes with
+the sign-in's history, which wakes nobody and reaches back to the last line heard, within
+`historyDays`.
+
+**On WhatsApp, the restart into this version waits for a quiet moment.** The bridge 0.1.87
+runs, v0.2.1, holds what WhatsApp had queued for the number in memory for up to 90 seconds
+after it connects, and a stop in that time loses it. So liquen is restarted once WhatsApp has
+stood `connected` in `liquen status` for a couple of minutes, not right after a start or after
+the network was away. liquen cannot wait for it by itself: it is 0.1.87 that stops the old
+bridge. The new one keeps that queue in its store, and no later restart needs the wait.
 
 On WhatsApp the bridge takes the number's new session in the old one's place and logs the old
 device out, so the phone lists one (read in the code of v0.5.0, not run). Two cases leave the
 old one in the phone's list, to be taken out by hand: WhatsApp was not reached within 30
-seconds, or the old session's keys could not be opened.
+seconds, or the old session's keys could not be opened. Until the sign-in the old session goes
+on hearing, and what it posts in the older contract is refused, which the run log says
+(`Receiver refused batch …, dropping it`).
 
 On Telegram the address is the user id as it was. The old session, the one liquen held
 itself, is nobody's from here on and still open: its login stays in the vault and in
@@ -8954,32 +8966,46 @@ a reaction to an older line does not find it, and a line around the sign-in can 
 twice. A forum's topics are one conversation, since the
 contract names none, and a supergroup is not made from here.
 
-**Whoever may want to go back to 0.1.87** copies `data/whatsapp/bridge.db` before upgrading,
-with liquen stopped: the new bridge adds to that store as it opens it. The copy serves until
-the number is signed in again. From then on the old device is logged out, and going back is
-one more sign-in. And 0.1.87 does not know `--others`: an account connected with it is
-mirrored again there, so it is disconnected first.
+**Going back to 0.1.87** needs no copy of anything until the number is signed in again: its
+bridge opens the store as the new one left it, and the log too. It is done with WhatsApp quiet
+as well, since what the new bridge holds of a queue waits there until it is back. From the
+sign-in on the old device is logged out, and going back is one more sign-in. And 0.1.87 does
+not know `--others`: an account connected with it is mirrored again there, so it is
+disconnected first.
 
 Checked by hand, with no network and no account: open-bsp-gotd built from source and started
 as liquen starts it, on its socket and with its environment. It answered its capabilities and
 an empty list of sessions; the ingest and the dispatch came up against it; a row whose session
 it does not hold went `signed_out`, and a send on it failed saying so; and it ended when its
-pipe closed. Of open-bsp-whatsmeow, a build from source answered the same way until liquen
-read its contract, 2.0, and refused it. No account was signed in, and no test reaches either
-platform.
+pipe closed. No account was signed in, and no test reaches either platform.
+
+open-bsp-whatsmeow ran as released, v0.5.0, the binary an org downloads, on stores made up for
+it and with no network, so WhatsApp itself was never reached:
+
+- **0.1.87 with v0.2.1, then this version, then back, then this version again**, on one store.
+  What the old bridge still owed was in the log, the number's row went `signed_out`, its
+  owner was told once, and no stop took much over a second.
+- **A number signed in under the new contract**, its store written by the bridge's own code: a
+  few thousand lines, posted and asked for, with the connection's process killed, the bridge
+  killed and liquen stopped while they were handed over. Each was in the log once and in
+  order. So were an edit, a delete, a reaction, a file with its bytes, a group's line, the
+  owner's own from the phone and its read receipt.
+- **With WhatsApp out of reach**, a send waits to be offered again, and a sign-in says it could
+  not connect. When the phone unlinks the number, the row and its owner are told.
 
 Open:
 
 - **open-bsp-gotd has no release**, so liquen names none and says so: an org points
   `connections.telegram.bridgeUrl` at one it runs, on `TG_BRIDGE_TOKEN`.
-- **WhatsApp's pin is v0.2.1, which speaks contract 1**, and the connector refuses it by
-  name. It moves to v0.5.0, the first that speaks 2.1: at 2.0 a push is still a post for
-  each batch.
 - A machine that sleeps in the middle of the ladder may offer a send again past the 24 hours of
   its key. The bridge has forgotten it by then, and only the platform's own message id, made
   of the same key, tells it is the same one.
 - A `gap` is said in the run log and not read back, though the bridge can be asked for a
   chat's history.
+- A stop in the first five seconds after a start can take those five, where an account is asked
+  for its lines: liquen's client has opened a connection it has not used yet, and the bridge's
+  server waits that long before it lets go of one. Nothing is lost by it, and later stops take
+  under half a second.
 
 ### `--others`: an account with the mirror off (2026-12-27) — BUILT
 
@@ -9172,9 +9198,11 @@ line said during the pairing is history there.
 - **An account connected again after its removal took the mode of the removed row**, though it
   was another agent's. A removed row says nothing of how an account is connected.
 
-Open: a pairing cannot be called off by the contract. A person who answers one after its
-sign-in lapsed, within the eleven minutes a bridge keeps it, leaves a session nobody lands. It
-hears the account and hands over nothing until the account is signed in, which takes it up.
+Open: a pairing cannot be called off by the contract. A person who answers one while main is
+down, after the time their sign-in had, leaves a session nobody lands: with main up, the
+sign-in goes on until its pairing ends, and the late account is refused and its session ended.
+Such a session hears the account and hands over nothing until the account is signed in, which
+takes it up.
 
 ### An owner is told of a sign-out, once (2026-12-27) — FIXED
 
@@ -9241,6 +9269,135 @@ it liquen's, which takes nothing and has the page again.
 
 Of the 3,630, the ones still waiting name an account liquen has no row of, on a session the
 bridge holds: that is a sign-in about to land, for all the ingest can tell.
+
+### One chat, or one file, holds up nothing else (2026-12-28) — FIXED
+
+The reading of a Telegram history knew a chat's own refusal by three codes and took any other
+for the session's. A chat Telegram forbids answers a fourth, so the reading stopped there and
+began again from the first chat every minute; one that always failed was waited on for ever.
+The rule is the other way round now (`again.ts`): what is said of the session is named, a 401
+and a rate limit, and anything else is said of the thing asked for. A chat that is refused is
+passed over at once, and one that goes on failing for twenty minutes too, while its session
+stands connected. A bridge that is away, or a session that is not connected, fails every chat
+alike and is waited for.
+
+A file goes by the same rule. A placeholder stands for one only when the bridge refuses it, or
+has failed to hand it over for twenty minutes. A store of ours that does not take the bytes and
+a token the bridge does not accept used to count, and the file was lost; the item waits now.
+
+And the bridge's refusals carry a code. One with none was said by something between, a proxy
+with no route for a moment, and it was read as the bridge's: its 404 signed an account out,
+said nobody goes by an address, or said the bridge serves nothing, which ended a history half
+read. It refuses nothing now and is tried again.
+
+### A file's type is its sender's word, and may be none (2026-12-28) — FIXED
+
+Whoever sends a document writes its type, and the bridge answers the file with it as the
+`Content-Type`. A control character there makes the runtime's `fetch` fail, which looked like a
+bridge that is away: one such document held up its account for twenty minutes, on WhatsApp and
+on Telegram, posted or asked for. That failure is told apart now (`Unreadable`): the bridge did
+answer, and will answer the same again, so the message is in the log at once with a placeholder
+for its file, and the lines behind it follow.
+
+A type in other odd characters came through and went on into headers of liquen's own. An S3
+store refused the file, for ever, and a mail that forwarded it carried whatever lines the type
+held. What is no type (RFC 6838) is no label now, on every channel: the file is what its bytes
+or its name say (`mimeFor`).
+
+Tried with the released open-bsp-whatsmeow, posted and asked for, before the fix and after it.
+On Telegram a test stands for its bridge, on the same code. A bridge that answered with a clean
+type would let the first file through too.
+
+### A sign-in asks for no more history than `historyDays` (2026-12-28) — FIXED
+
+What an earlier sign-in left owed was asked for from where it began, however long ago, and on
+WhatsApp it stays owed: a year later a sign-in asked for 425 days, with `historyDays` at 7 too.
+The floor holds for what is owed as for the rest. And an account that was removed is owed
+nothing: it comes back as a new one.
+
+### The mirror takes back only what it sent (2026-12-28) — FIXED
+
+Three more on the words that tell a copy whose answer was lost (2026-12-27):
+
+- **A copy with a file was not known.** The words of a message with a file are its caption, and
+  only a line's text was read. They are read wherever they ride.
+- **A line with no words matched any copy with none**, so an owner's voice note could be taken
+  for one, and the agent never saw it. A line with no words is nobody's echo. And only a copy
+  that was taken to the wire (`posting_at`) can come back from it.
+- **An org's own connector that takes the words `raw`** shows its copies with no tag before
+  them, so an owner who says the same in other marks was taken for the copy. There the words
+  are compared as they are.
+
+Open: a copy with several files goes out as a message for each. When its answer is lost, the
+first is known by its words, and the others, which say nothing of whose they are, are read as
+the owner's.
+
+### A send is judged by the room it lands in, whatever address is typed (2026-12-28) — FIXED
+
+A person goes by several addresses on some platforms, and the log holds one. `send` was judged
+by the one typed. So toward a chat of the agent's own mind it was refused by the chat's address
+and asked for approval by a phone or an @username on Telegram, or by a user id on Slack. The
+rules an org writes for one conversation and the check that it was read had the same hole.
+
+The platform is asked now (`RoomsPort.direct`), before anything is judged and without opening
+a room: the bridges resolve the person, and Slack answers the DM a user id has. Teams, mail,
+GitHub and an org's own connectors keep no such leg, since the address typed is the one their
+lines are filed under. One effect is seen: the card of a first message to `@somebody` on
+Telegram names the person and their id, not the @username.
+
+### Text that Postgres does not take (2026-12-28) — FIXED
+
+A text cut inside an emoji, which a formatting span or a platform's own cut can do, is half a
+character. Postgres refuses it, so the page it came in was handed over for ever and held up the
+account; SQLite took it. A NUL character does the same. Both stores scrub what is written now
+(`scrub`), keys included: the half and the NUL each become `U+FFFD`.
+
+### The edge bounds every request (2026-12-28) — FIXED
+
+What is posted to an artifact's server was the one body with no bound. It stops at the same 32
+MB, so a larger upload to one is answered a 413.
+
+### An upload keeps its connection until it is in (2026-12-28) — FIXED
+
+An origin may answer before it has read all of a request, with a 413, and the client goes on
+sending. The minute a connection may stand with nothing under way was counted from the answer,
+so an upload that went on for longer was cut and its client never read why. A request is under
+way until its body is in and its answer is out, whichever comes last.
+
+### A send's stamp waits for the lock as a publish does (2026-12-28) — FIXED
+
+With the SQLite file locked for over five seconds, by an import of another process, the word
+that a send went out was refused after the send had gone out. The row was marked failed, the
+sweep offered it again, and it could go out twice; the refusal also ended the dispatcher. A
+stamp takes the lock as a publish does now (`writing`), with the second wait that one had.
+
+Open: a lock held for longer than both waits, about ten seconds, still loses the stamp. A bridge
+knows the send by its key and does not repeat it; a service that takes no key may.
+
+### An account that comes in late is let go (2026-12-28) — FIXED
+
+A sign-in that ran out of time was abandoned with its pairing still open, so a person who
+answered then left a session nobody owned. The sign-in goes on until its pairing ends; the
+judge refuses what comes in late, and its session is ended like any that is refused.
+
+Open: a write that fails right after the account's row is written tells the person that the
+sign-in was refused, while the row stands connected. It is connected, and `liquen status` says
+so.
+
+### A look back that fails is made again (2026-12-28) — FIXED
+
+A tail looks back over five seconds for rows that came late (2026-12-27), and what is behind
+them is settled. When that look failed, on a locked store, the next row's own ring could settle
+those seconds without having looked at them, and a late row in them was never given. A ring's
+look settles nothing.
+
+### Only a stranger's first line waits for who they are (2026-12-28) — FIXED
+
+A direct chat's first line waits up to four seconds for what its writer says of themselves.
+Where that could not be read, every line of theirs waited, and the account's other lines behind
+it. The trial with WhatsApp out of reach (2026-12-27, above) showed it: a line every three
+seconds, where 400 come in one now. The first waits, the rest go as they come, and the text
+rides the first that comes once it is known.
 
 ### What is open (2026-10-20)
 

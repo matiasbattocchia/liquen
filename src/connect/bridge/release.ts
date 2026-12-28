@@ -27,7 +27,7 @@ import type { BridgeKind } from "./kind.ts";
 
 const RELEASES = "https://github.com/matiasbattocchia";
 
-/** How long the download may take, all of it: some twenty megabytes. */
+/** How long the download may take, all of it: some thirty-five megabytes. */
 const DOWNLOAD_MS = 5 * 60_000;
 
 /** The platform a release names its binaries by, for this machine: null where it builds
