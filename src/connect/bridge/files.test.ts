@@ -148,6 +148,45 @@ Deno.test("files: a bridge that hands over none is asked for none, and nothing i
   }, { ...CAN, media: undefined });
 });
 
+Deno.test("files: a link stays as it came, and an address that is neither one nor the bridge's own names nothing", async () => {
+  const at = (uri: string | undefined): BridgeBatch => {
+    const said = photo();
+    const { file } = contentOf(said);
+    said.edits = [{
+      original_message_id: "0",
+      conversation_address: "700200",
+      timestamp: "2026-12-27T12:01:00Z",
+      text: "la otra",
+      file: { ...file!, uri },
+    }];
+    file!.uri = uri;
+    return said;
+  };
+  await withFiles(bytes, async ({ land, asked }) => {
+    const link = at("https://example.org/a.jpg");
+    assertEquals(await land(link), link);
+    const was = { mime_type: "image/jpeg", name: "a.jpg", size: 4 };
+    for (
+      const uri of [
+        "/etc/hostname",
+        "file:///etc/hostname",
+        "storage://of-another-line",
+        "../media/m1",
+        "",
+        undefined,
+      ]
+    ) {
+      const { messages, edits } = await land(at(uri));
+      assertEquals([messages![0].content.kind, messages![0].content.file], [
+        "media_placeholder",
+        was,
+      ]);
+      assertEquals(edits![0].file, was);
+    }
+    assertEquals(asked(), 0);
+  });
+});
+
 Deno.test("files: a history's are named and left on the platform; a batch with none asks for nothing", async () => {
   await withFiles(bytes, async ({ land, asked }) => {
     assertEquals(contentOf(await land(photo({ history: true }))).kind, "media_placeholder");

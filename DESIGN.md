@@ -4454,7 +4454,9 @@ loudly, the same law as an unknown config key.
   (`connectorsOf`: the shipped ones and its own under `connectors/`). Any other name is a
   404 its log names once, and the folders are kept to that (`keepLegs`): anything that
   appears in one that is not a socket named for a connector, a server another process
-  put there or a link to another socket, is removed and said. It listens on loopback, both
+  put there or a link to another socket, is removed and said. Whose a post is, its ingest
+  checks, before it reads a word of it; anybody can send one, so the edge takes no more than
+  32 MB for it (`BODY_MAX`), and answers a 413 past that. It listens on loopback, both
   families, when everything that dials it is on this machine — the org's own tunnel, a
   browser, the bridge — and on every interface when the `publicUrl` is answered by
   something the org does not run, a host's proxy or a platform's router (`listensOn`), so

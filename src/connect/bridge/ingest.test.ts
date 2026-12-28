@@ -1543,6 +1543,42 @@ Deno.test("the classifier reads the roster too (§4): a declared phone is that m
   assertEquals((published[1] as MessageEvent).agent, undefined);
 });
 
+Deno.test("a member's phone is compared with what the platform calls one: the address on WhatsApp, the phone beside it on Telegram", async () => {
+  const digits = "549115550002";
+  const lines = [
+    textMessage({ external_id: "a", sender_address: digits, conversation_address: digits }),
+    textMessage({
+      external_id: "b",
+      sender_address: "777",
+      sender_phone: digits,
+      conversation_address: "777",
+    }),
+  ];
+  for (
+    const [service, who, dms] of [
+      ["whatsapp", ["sol", "sol"], [{ sol: "777" }]],
+      ["telegram", [undefined, "sol"], [{ sol: "777" }]],
+    ] as const
+  ) {
+    const { organization_address: address } = batch();
+    const { store, upserts } = fakeStore({ service, address, agentId: "ana" });
+    const { handler, published } = harness({
+      store: {
+        ...store,
+        agents: () =>
+          Promise.resolve([{ agentId: "sol", mind: "mind@sol", phone: "+54 9 11 555-0002" }]),
+      },
+    }, service);
+    for (const line of lines) await handler(post(batch({ messages: [line] })));
+    assertEquals(published.map((e) => (e as MessageEvent).agent?.id), [...who]);
+    // the chat the roster gives away by its number is not recorded; the other is
+    assertEquals(
+      upserts.flatMap((r) => (r.extra?.mirrors as { dms?: unknown } | undefined)?.dms ?? []),
+      [...dms],
+    );
+  }
+});
+
 Deno.test("the account's own lines keep its name, from the feed or the wire — the window decides (§5)", async () => {
   const account = "5491100000000"; // = organization_address: the account's own side
   const { store, upserts } = fakeStore({ service: "whatsapp", address: account, agentId: "laura" });

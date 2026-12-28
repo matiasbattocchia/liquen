@@ -191,6 +191,47 @@ Deno.test("a send cut short goes on where it stopped when it is offered again: t
   assertEquals(second.calls, first.calls);
 });
 
+Deno.test("a send that stops at a later content says how many went out, whatever stopped it", async () => {
+  for (const kind of BRIDGES) {
+    const { envelope } = outbound();
+    const row = outbound({
+      id: ID,
+      envelope: { ...envelope, service: kind.service },
+      parts: ["a", "b", "c"].map((name) => ({
+        type: "file",
+        kind: "image",
+        file: { mime_type: "image/jpeg", uri: `file:///${name}.jpg` },
+      })),
+    });
+    for (
+      const [err, code] of [
+        [new DispatchError("over the limit", 413), 413],
+        [new DispatchError("away", 503), 503],
+        [new Unconfirmed("no answer"), 504],
+        [new SignedOut("the session ended"), 401],
+        [new Error("cannot reach the bridge"), null],
+      ] as const
+    ) {
+      const said = err.message;
+      const { patches, calls } = await dispatched([row], {
+        kind,
+        send: ({ key }) =>
+          key.endsWith(".2")
+            ? Promise.reject(err)
+            : Promise.resolve({ external_id: `wmw.out.${key}` }),
+      });
+      assertEquals(calls.length, 3);
+      const { external_id, status } = patches[0];
+      assertEquals([external_id, status?.state, status?.error_code], [undefined, "failed", code]);
+      assertEquals("unconfirmed_at" in status!, err instanceof Unconfirmed);
+      assertStringIncludes(
+        String(status!.error),
+        `only 2 of the 3 messages it makes went out: ${said}`,
+      );
+    }
+  }
+});
+
 Deno.test("a kept file rides the url minted for it; an external link passes through", async () => {
   const { calls } = await dispatched([outbound({
     parts: [

@@ -9170,6 +9170,22 @@ connection as it stands: removed, it takes nothing; a copy goes only to a surfac
 an account kept to its chat with itself takes nothing for anywhere else. What it no longer
 takes fails for good, and an agent is told of its own as of any send that does not go out.
 
+### What a bridge says is read as what it is (2026-12-27) — FIXED
+
+Four on one side or the other of a bridge, each the same for WhatsApp and Telegram:
+
+- A member is known by the phone the roster declares, and a sender's address was compared with
+  it whatever it was. Telegram's addresses are ids of its own, so a stranger whose id has the
+  digits of a member's phone was read as that member. Only a phone is compared now: WhatsApp's
+  address, or the phone Telegram shows beside its own (`phoneOf`).
+- A file's address other than `media/…` was taken as one of the store's, so a line could name
+  a file of this machine. It is a file the store keeps, a link, or a placeholder.
+- A send of several messages that stopped at a later one failed as if none had gone out. Its
+  error says how many did. The row stays without an id: giving it the first one's would let
+  that one's receipts say the whole was delivered.
+- The edge read a post whole, of any size, before anybody looked at its token. It stops at 32
+  MB, for every service. The token is the ingest's to check, and it does before it reads.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

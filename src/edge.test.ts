@@ -2,6 +2,7 @@ import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import {
   artifactAddress,
   artifactsSocket,
+  BODY_MAX,
   callbackAddress,
   createEdge,
   ingestAddress,
@@ -120,6 +121,45 @@ Deno.test("createEdge: forwards to the sockets with query and body, keeps a redi
   } finally {
     await ingest.shutdown();
     await door.shutdown();
+    await Deno.remove(root, { recursive: true });
+  }
+});
+
+Deno.test("createEdge: a delivery of any size a service posts goes through, and one past the bound is read no further", async () => {
+  const root = await Deno.makeTempDir();
+  const MB = 1024 * 1024;
+  const seen: number[] = [];
+  const ingest = await serveIngest(root, "whatsapp", async (req) => {
+    seen.push((await req.arrayBuffer()).byteLength);
+    return new Response(null, { status: 204 });
+  });
+  try {
+    const edge = createEdge(root, undefined, NOTHING_COMING);
+    /** A post of so many MB, and how many of them were read of it. */
+    const post = async (mb: number, headers: HeadersInit = {}) => {
+      let read = 0;
+      const body = new ReadableStream({
+        pull(c) {
+          if (read === mb) return c.close();
+          read++;
+          c.enqueue(new Uint8Array(MB));
+        },
+      }, { highWaterMark: 0 });
+      const url = `${BASE}/whatsapp/ingest`;
+      const { status } = await edge(new Request(url, { method: "POST", body, headers }));
+      return { status, read };
+    };
+    const most = BODY_MAX / MB;
+    assertEquals(await post(most), { status: 204, read: most });
+    assertEquals(await post(4 * most), { status: 413, read: most + 1 });
+    // one that says how large it is is not read at all
+    assertEquals(await post(4 * most, { "content-length": String(4 * BODY_MAX) }), {
+      status: 413,
+      read: 0,
+    });
+    assertEquals(seen, [BODY_MAX]);
+  } finally {
+    await ingest.shutdown();
     await Deno.remove(root, { recursive: true });
   }
 });

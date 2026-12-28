@@ -32,6 +32,12 @@ export function sameHandle(a: string | undefined, b: string | undefined): boolea
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
+/** The phone an address of a service is: WhatsApp names a person by theirs. Anywhere else an
+ *  address is the platform's own number for them, whatever its digits happen to be. */
+export function phoneOf(service: string, address: string): string | undefined {
+  return service === "whatsapp" ? address : undefined;
+}
+
 /** The connections an agent speaks through (§4, §6): the ones it owns, where it speaks as
  *  their owner, and every shared account that holds a credential, where it speaks as the org.
  *  An ownerless row without a credential is a registration stub and nobody's voice, and a

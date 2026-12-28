@@ -34,7 +34,9 @@
  * offered again unless the bridge refused it (4xx): one it says it did not send (429, 503),
  * one that never reached it, and one whose outcome nobody knows, which asking again settles
  * (`Unconfirmed`: a 504, or a call it took and never answered). A bridge keeps a key for 24
- * hours, and the sweeper's last offer comes well inside them.
+ * hours, and the sweeper's last offer comes well inside them. A send of several contents that
+ * stops at a later one has failed, and its error says how many went out: those are in the
+ * chat, each a line of its own when it comes back.
  */
 
 import { isExternal } from "../../store/media.ts";
@@ -128,20 +130,28 @@ export function createBridgeDispatch(
         : new Date((deps.now ?? Date.now)() + minutes * 60_000).toISOString();
       let first: Sent = {};
       for (const [i, content] of contents.entries()) {
-        const mediaUrl = await urlFor(content, deps.mediaUrl);
-        const sent = await deps.send({
-          record: {
-            id: event.id,
-            organization_address: event.envelope.connection_address,
-            // the ones after the first go to the chat the platform filed it under
-            conversation_address: first.conversation_address ?? written,
-            content,
-          },
-          key: i === 0 ? event.id : `${event.id}.${i}`,
-          ...(mediaUrl !== undefined ? { mediaUrl } : {}),
-          ...(engagedUntil !== undefined ? { engagedUntil } : {}),
-        });
-        if (i === 0) first = sent;
+        try {
+          const mediaUrl = await urlFor(content, deps.mediaUrl);
+          const sent = await deps.send({
+            record: {
+              id: event.id,
+              organization_address: event.envelope.connection_address,
+              // the ones after the first go to the chat the platform filed it under
+              conversation_address: first.conversation_address ?? written,
+              content,
+            },
+            key: i === 0 ? event.id : `${event.id}.${i}`,
+            ...(mediaUrl !== undefined ? { mediaUrl } : {}),
+            ...(engagedUntil !== undefined ? { engagedUntil } : {}),
+          });
+          if (i === 0) first = sent;
+        } catch (err) {
+          if (i > 0 && err instanceof Error) {
+            const out = `only ${i} of the ${contents.length} messages it makes went out`;
+            err.message = `${out}: ${err.message}`;
+          }
+          throw err;
+        }
       }
       const { external_id: id, conversation_address: filed } = first;
       const own = id?.split(".")[1];

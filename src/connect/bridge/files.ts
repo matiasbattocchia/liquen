@@ -9,11 +9,15 @@
  * failed for `FILE_WAIT_MS` otherwise, since the lines behind it wait. A history's files are
  * named the same way and left on the platform.
  *
+ * So a line's file is one the store keeps, or a link the platform gave (`http(s)`), which
+ * stays as it came. Any other address a bridge writes is no file of ours, and what it names
+ * is said as a placeholder says it.
+ *
  * What was fetched for an item that is not in yet is remembered, so the item handed over
  * again asks for nothing twice.
  */
 
-import { saveMedia } from "../../store/media.ts";
+import { isExternal, saveMedia } from "../../store/media.ts";
 import type { Storage } from "../../store/storage.ts";
 import { refused } from "./again.ts";
 import { ask, bridgeError, sessionPath, Unsupported } from "./call.ts";
@@ -97,13 +101,13 @@ export function createFiles(deps: FilesDeps): Files {
   };
 
   return async (session, { messages, edits, ...rest }) => {
-    /** A file of the bridge's as its line names it: the one kept, or, with no uri, what it
-     *  was. Undefined for any other. */
+    /** A file as its line names it: the one kept, or, with no uri, what it was. Undefined
+     *  where there is none, or it is a link. */
     const named = async (file: BridgeFile | undefined): Promise<BridgeFile | undefined> => {
-      const theirs = theirsOf(file);
-      if (!theirs) return undefined;
-      const { uri: _uri, ...was } = theirs;
-      return (rest.history ? null : await landed(session, theirs)) ?? was;
+      if (!file || (file.uri !== undefined && isExternal(file.uri))) return undefined;
+      const { uri: _uri, ...was } = file;
+      const theirs = rest.history ? undefined : theirsOf(file);
+      return (theirs && await landed(session, theirs)) ?? was;
     };
     const said: BridgeBatch = rest;
     if (messages) {

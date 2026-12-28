@@ -613,7 +613,8 @@ account did on another device, back to where an earlier receipt reached.
 before their line lands, a message's or the one an edit put in its place, whose line then
 carries the file the message has now. One the bridge refuses, or one that has failed for
 twenty minutes, becomes a `media_placeholder` that says what it was. A history's files are
-named and left on the platform.
+named and left on the platform. So a line's file is one the store keeps or a link
+(`http(s)`), and any other address a bridge writes is read as no file at all.
 
 **A send is said once.** Each content is one `POST /sessions/{session}/dispatch` under an
 `Idempotency-Key`, the row's id and the content's place in it, and the bridge derives the
@@ -623,7 +624,8 @@ the sweeper's steps and under the same key: what the bridge says it did not send
 nobody can say went out, a 504 or an answer that never came, which asking again settles. A
 bridge keeps a key for 24 hours, and the last step comes at seventeen. Until a try lands,
 the row of such a send says it may have gone out (`status.unconfirmed_at`), and its agent is
-told `not confirmed`, never `not delivered`.
+told `not confirmed`, never `not delivered`. A send that stops at a later content has failed,
+and its error says how many messages of it went out.
 
 **The sign-in** (`pairing.ts`). `POST /sessions` opens a pairing with the tenant, where the
 traffic goes, the history it asks for and, when the sign-in says how the account is connected,
@@ -654,9 +656,10 @@ account speaking.
 member's direct chat is recorded as `mirrors.dms` the first time they write there, before
 that line lands: a principal's DM with the agent's own account steers it (DESIGN §4). A
 member is known by their own connected account, or by the phone the platform shows against
-the one the roster declares. A member hiding their number with no account connected is
-nobody the classifier knows, and their DM stays the account's like any other. A shared
-account reaches anyone, so its DMs and groups steer nobody: they are the shared inbox.
+the one the roster declares: the address itself on WhatsApp, the phone beside it on Telegram,
+whose addresses are its own ids and no phones. A member hiding their number with no account
+connected is nobody the classifier knows, and their DM stays the account's like any other. A
+shared account reaches anyone, so its DMs and groups steer nobody: they are the shared inbox.
 
 **A stranger's about text.** For a sender the book does not hold, in a direct chat or a
 private group, the ingest reads what they wrote about themselves and stamps it on the first

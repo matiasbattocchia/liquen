@@ -62,7 +62,7 @@ import {
 } from "../../store/connections.ts";
 import type { Registry } from "../../store/agents.ts";
 import { kindOf as mediaKindOf } from "../../store/media.ts";
-import { sameHandle } from "../../store/roster.ts";
+import { phoneOf, sameHandle } from "../../store/roster.ts";
 import type {
   Conversation,
   DataPart,
@@ -222,7 +222,7 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
     for (const d of drafts) {
       const s = d.envelope.sender?.address;
       if (!s || d.agent) continue;
-      const phone = known.phones.get(s) ?? s;
+      const phone = known.phones.get(s) ?? phoneOf(service, s);
       const owner = (await deps.store.connection(service, s))?.agentId ??
         members.find((a) => sameHandle(a.phone, phone))?.agentId;
       if (owner) d.agent = { id: owner };
@@ -247,7 +247,7 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
       if (!row?.agentId || row.deletedAt || member === row.agentId) continue;
       if (mirrorsOf(row).dms?.[member] === chat.address) continue;
       const declared = (await deps.store.agents?.())?.find((a) => a.agentId === member)?.phone;
-      if (sameHandle(declared, chat.address)) continue;
+      if (sameHandle(declared, phoneOf(service, chat.address))) continue;
       await deps.store.upsertConnections([{
         service,
         address: connection,
@@ -555,7 +555,7 @@ function partOf(c: BridgeContent): Part {
         kind,
         file: {
           mime_type,
-          uri, // already ours: the bytes landed first
+          uri, // one the store keeps, or a link (`files.ts`)
           ...(name ? { name } : {}),
           ...(size !== undefined ? { size } : {}),
           ...(width && height ? { width, height } : {}),
