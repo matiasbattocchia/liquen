@@ -30,12 +30,14 @@ import type {
   Event,
   Json,
   LocationPart,
+  PermissionAsk,
   RoomPart,
   SendPreview,
   ToolCall,
 } from "./types.ts";
 import type { Reader } from "./store/log.ts";
 import { clipEnd } from "./exec/truncate.ts";
+import { type Words, words } from "./i18n.ts";
 import { textOf } from "./render.ts";
 import { roomWords } from "./room.ts";
 
@@ -132,6 +134,25 @@ const BUILTIN: Record<string, Describe> = {
     return bits.join(", ");
   },
 };
+
+/** `send(to: …)` → `**send**(to: …)` — the tool name in bold. Common markdown, like every
+ *  harness line: the log speaks one flavour, and translating it to a surface's own dialect
+ *  is the dispatcher's job. The REPL shows it raw, which is fine. */
+export function boldName(call: string): string {
+  return call.replace(/^([\w-]+)\(/, "**$1**(");
+}
+
+/** What an approval card asks about (§9), in a surface's tongue: the call with its
+ *  ARGUMENTS, since approving is judging what will be said or run. A send is laid out in
+ *  rows — where, what it answers, what it says — because the judgment is over the words as
+ *  the other end will read them; a publish in rows too, who it is for and what its server
+ *  reaches; any other call is its one line in full. How it is answered is the surface's to
+ *  say: a line to type, or buttons of its own. */
+export function describeAsk(ask: PermissionAsk, w: Words = words()): string {
+  if (ask.send) return `**${ask.tool}**\n\n${describeSendCard(ask.send, w.card)}`;
+  if (ask.artifact) return `**${ask.tool}**\n\n${describeArtifactCard(ask.artifact, w.artifact)}`;
+  return boldName(ask.detail);
+}
 
 /** The send CARD (§9): the one-line form says what was typed; this says what the person
  *  on the other end will get. The text keeps its line breaks — a payment block is twelve

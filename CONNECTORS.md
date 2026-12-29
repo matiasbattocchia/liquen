@@ -253,6 +253,14 @@ mirror still decides what crosses; the dispatcher maps those parts onto its wire
 nothing, so the row in the log is what was sent. A copy wears no tag there that tells it from
 a person's words, so one that comes back with its answer lost is known by its exact words.
 
+An approval card crosses there as its own part too (`via.type` `permission_request`, a
+`PermissionAsk` in its data part). `describeAsk` says it in the words every other surface
+shows, with no line on how to answer, so a UI can ask with buttons. The press comes back as
+the line it stands for, `/y`, or `/n <why>`, in a message that quotes the row
+(`ref_external_id`): the mirror settles the card by it and copies nothing into the mind. A
+card can be settled on another surface, or by its lapse: the mind's `permission_response` with
+the card's `ref_id` says so, and a UI still asking stops there.
+
 ### Mind surfaces: `extra.mirrors`
 
 Where a conversation on your wire is a face of an agent's mind (DESIGN §4), the connector

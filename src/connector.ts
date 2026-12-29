@@ -42,6 +42,7 @@ export { serveIngest } from "./connect/serve.ts";
 export { doorAddress, oneShot, openBrowser, serveDoor } from "./connect/door.ts";
 export type { DoorAddress } from "./connect/door.ts";
 export { exitOnStop } from "./connect/stop.ts";
+export { describeAsk } from "./describe.ts";
 export type {
   Conversation,
   DataPart,
@@ -52,4 +53,5 @@ export type {
   Json,
   MessageEvent,
   Part,
+  PermissionAsk,
 } from "./types.ts";

@@ -75,7 +75,7 @@ import {
   silent,
   unloadOf,
 } from "../render.ts";
-import { describeArtifactCard, describeCall, describeSendCard, nameResolver } from "../describe.ts";
+import { boldName, describeAsk, describeCall, nameResolver } from "../describe.ts";
 import { roomOnly } from "../room.ts";
 import { clipStart } from "../exec/truncate.ts";
 import { SENDER_EMAIL, SENDER_NAME, senderEmail, senderFacts } from "../sender.ts";
@@ -765,18 +765,9 @@ async function ccParts(
     return same([{ type: "text", kind: "text", text: `\`[${w.presence[kind]}]\`` }]);
   }
   if (e.type === "permission_request") {
-    // the approval card, wherever the principal is (§9). It carries the ARGUMENTS, not
-    // just the tool: approving is judging what will be said, and this chat is the
-    // principal's own. The reply syntax rides along — the surface has no key bindings.
-    const ask = (e as PermissionRequestEvent).parts[0].data;
-    // a send is laid out in rows — where, what it answers, what it says — because the
-    // judgment is over the words as the other end will read them; a publish in rows too,
-    // who it is for and what its server reaches; any other call is its one line in full
-    const body = ask.send
-      ? `**${ask.tool}**\n\n${describeSendCard(ask.send, w.card)}`
-      : ask.artifact
-      ? `**${ask.tool}**\n\n${describeArtifactCard(ask.artifact, w.artifact)}`
-      : boldName(ask.detail);
+    // the approval card, wherever the principal is (§9): this chat is their own. The reply
+    // syntax rides along — the surface has no key bindings.
+    const body = describeAsk((e as PermissionRequestEvent).parts[0].data, w);
     return same([{
       type: "text",
       kind: "text",
@@ -889,13 +880,6 @@ function lastOf(said: string): string {
   const tail = clipStart(said, said.length - (LINE - 1));
   const line = tail.indexOf("\n");
   return `…${line >= 0 && line < tail.length - 1 ? tail.slice(line + 1) : tail}`;
-}
-
-/** `send(to: …)` → `**send**(to: …)` — the tool name in bold. Common markdown, like every
- *  harness line: the log speaks one flavour, and translating it to a surface's own dialect
- *  is the dispatcher's job, not the mirror's. The REPL shows it raw, which is fine. */
-function boldName(call: string): string {
-  return call.replace(/^([\w-]+)\(/, "**$1**(");
 }
 
 /** The message's words — what a surface shows and what an echo comes back carrying. */
