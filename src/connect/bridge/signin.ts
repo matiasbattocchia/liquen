@@ -20,7 +20,7 @@ import { type Door, doorOf, tenantOf } from "./pairing.ts";
 /** How a flow reaches its org's bridge; a test hands its own. */
 export interface DoorOptions {
   ready?: (ctx: FlowCtx) => Promise<void>;
-  door?: (ctx: FlowCtx) => Promise<Door>;
+  door?: (ctx: FlowCtx, agentId: string | undefined) => Promise<Door>;
   pollMs?: number;
 }
 
@@ -39,6 +39,6 @@ export function doorway(
       }
       await waitIngest(ctx.root, kind.service);
     }),
-    door: opts.door ?? ((ctx) => doorOf(kind, spec, ctx)),
+    door: opts.door ?? ((ctx, agentId) => doorOf(kind, spec, ctx, agentId)),
   };
 }

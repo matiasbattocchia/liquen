@@ -9645,6 +9645,49 @@ not, edits, deletes and sends went on, the reading of the history was taken up w
 and v0.1.0 opened the store again after. The binary as released, which an org downloads, was
 started on such a store too, with no Telegram to reach: it held the session it found.
 
+### An agent reaches a gateway on its own key, and a connector connects its account (2026-12-29) — DONE
+
+A gateway speaks a bridge's contract for accounts it holds already, each signed in there by its
+owner. An org whose agents work on their members' accounts needed three things of liquen to use
+one, and had none: `bridgeUrl` came with one secret for the whole org, so every agent went
+under the same name; an account was signed in by a person at a terminal or a chat, though the
+gateway asks nobody for anything; and a connection with a `bridgeUrl` refused to start without
+that secret, even one that only pulls.
+
+One rule covers it, both ways: an account is spoken about on its own agent's key, else on the
+org's secret (`bridgeReach`). A call to the bridge says whose account it is about, by its type,
+so none can be written that forgets. The ingest takes a post on that same bearer, which closes
+what a shared one left open: whoever held it could write on any account of the org. An org with
+one secret and no keys goes on as it was.
+
+What followed from it:
+
+- Nothing refuses to start for a missing secret. The call that needs a bearer and finds none
+  says so, on the account it is about, and the others go on.
+- The probe judges each account by its own answers. It used to take one silence for the whole
+  bridge's, and a bridge that refuses one key serves the rest.
+- What a bridge says it can do is kept by bearer, since it may answer two of them differently.
+- A stream is no longer asked for once its session has ended: the row says `signed_out`, and
+  the question was made every minute from then on.
+- A row keeps the number its account was paired by (`extra.phone`). Telegram's address is a user
+  id, and whoever asks for an account names its number.
+
+`connectAccount` and `disconnectAccount` are on the connector seam. They are the sign-in and the
+removal there were, with nobody asked: `connectAccount` throws where the bridge would show a
+code. Left out on purpose:
+
+- A knob for how the key is chosen, or a list of keys in the config: the vault row's name says
+  whose it is, and it goes with its agent.
+- The agent's name in the pairing (`agent_id`). Whose an account is stays liquen's to say, and
+  open-bsp-gotd answers `flood` for minutes to a number tried again under another one.
+- Changing a mode without pairing again. It would be a second way in beside the sign-in's, and
+  the pairing costs a gateway nothing.
+
+Open:
+
+- A gateway that serves no `people` never says what an account is called, so its row and its
+  note carry the address alone.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

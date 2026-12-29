@@ -2169,9 +2169,10 @@ invalidates nothing) and **authority** (the non-spoofable operator channel — u
   minutes), `failing` (the service answers with refusals or errors: a poll three sweeps
   without a read, each poll of the account keeping its own word on the row so it fails
   while any does), `bridge_down` (a bridged connector, WhatsApp's or Telegram's, asks after
-  each session every 30s, and three rounds without an answer are a bridge not there, which
-  says nothing of itself; a round it answers writes the bridge's word, `signed_out` for a
-  session it does not hold), `suspended` (WhatsApp barred the number for a while). A send the service
+  each session every 30s, and three rounds without an answer about one are a bridge not
+  there for it, which says nothing of itself; a round it answers writes the bridge's word,
+  `signed_out` for a session it does not hold), `suspended` (WhatsApp barred the number for
+  a while). A send the service
   refused as signed out (`SignedOut`) marks the account too, and the next one that lands
   marks it back. An owned row's move to `signed_out` also writes one line into its owner's
   mind, `<system kind="signed_out" since="…">google ana@example.com is signed out</system>`,

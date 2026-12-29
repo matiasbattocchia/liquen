@@ -13,13 +13,11 @@
  */
 
 import { findRoot, orgFlag } from "../config.ts";
-import { disableConnection, enableConnection } from "../roster.ts";
 import { entry, report } from "../entry.ts";
 import { openStore } from "../store/mod.ts";
-import { readConfig } from "../org.ts";
 import { moved, reconcile } from "../reload.ts";
-import { endSession } from "./bridge/session.ts";
-import { removeConnection } from "./remove.ts";
+import { enabled } from "./declare.ts";
+import { takeBack } from "./remove.ts";
 import { SHIPPED } from "./shipped.ts";
 import { moduleArgs } from "../versions.ts";
 
@@ -131,22 +129,14 @@ export async function run(): Promise<void> {
   });
 }
 
-/** Connecting a disabled service enables it, before its door runs: the door's sign-in and
- *  ingest then find the service on, and the running org starts its process. */
+/** A disabled service enabled before its door runs, through a handle of this call's own. */
 async function enable(root: string, service: string): Promise<void> {
   const log = await (await openStore(root)).log();
-  let was: boolean;
   try {
-    was = await enableConnection(log, service);
+    await enabled(root, log, service);
   } finally {
     await log.close();
   }
-  if (!was) return;
-  const moves = await reconcile(root);
-  console.error(
-    `  connections.${service}.enabled is true again` +
-      (moves === null ? "" : `: the running org took it up: ${moved(moves)}`),
-  );
 }
 
 /** `--remove`: the grant undone in the store, then who still holds it. */
@@ -155,29 +145,12 @@ async function remove(root: string, target: string): Promise<void> {
   const log = await store.log();
   const creds = await store.vault();
   try {
-    const said = await removeConnection(target, {
-      store: log,
-      creds,
-      disable: (service) => disableConnection(log, service),
-      services: available(root),
-      end: async (row) => {
-        const { BRIDGES, reachBridges } = await import("./bridges.ts");
-        const kind = BRIDGES.find((k) => k.service === row.service);
-        if (!kind) return undefined;
-        const { connections } = await readConfig(root);
-        const reach = reachBridges(`${root}/data`, creds, log, (s) => connections[s]?.bridgeUrl);
-        const { bridge, session } = await reach[kind.service](row.address);
-        await endSession(bridge, session);
-        return `its session on ${kind.label} is ended: the account's devices no longer list it`;
-      },
-    });
+    const said = await takeBack({ root, log, creds }, target, available(root));
     for (const line of said) console.log(line);
   } finally {
     await creds.close();
     await log.close();
   }
-  // the processes read the vault on every use; a connection disabled is one the running
-  // org stops
   const moves = await reconcile(root);
   if (moves !== null) console.log(`the running org took it up: ${moved(moves)}`);
 }

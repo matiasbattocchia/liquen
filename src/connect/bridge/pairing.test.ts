@@ -260,6 +260,7 @@ Deno.test("land: a member's account is one row at its address, theirs, with its 
         state: "connected",
         error: null,
         session,
+        phone,
         organization_id: "acme",
         delivery: "push",
         mirrors: { self: address },

@@ -24,9 +24,9 @@ export function reachBridges(
 ): Record<BridgeKind["service"], Reach> {
   const reach = (kind: BridgeKind): Reach => {
     const at = bridgeReach(kind, dir, creds);
-    return reachOf(kind.service, () => {
+    return reachOf(kind.service, (agentId) => {
       const url = bridgeUrl(kind.service);
-      return at(typeof url === "string" ? url : null);
+      return at(typeof url === "string" ? url : null, agentId);
     }, store);
   };
   return { whatsapp: reach(WHATSAPP), telegram: reach(TELEGRAM) };

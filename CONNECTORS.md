@@ -69,8 +69,8 @@ A connector is a **standalone process over the org's store**: it opens the store
 catalog says it is (`openStore(root)` — SQLite under `./data` or a Postgres schema, and the
 connector never learns which) and imports only the seam module, **`src/connector.ts`** — the
 store (`openStore`: the log's `publish`, subscribe/`setDelivery`, the vault, the grant broker),
-`connectorConfig`, the event types, the dispatch error contract, and `entry` — the rule
-every liquen process ends by. A deep
+`connectorConfig`, the event types, the dispatch error contract, `connectAccount` for an
+agent's account on a gateway (§3), and `entry` — the rule every liquen process ends by. A deep
 import from a connector is a contract violation, not a convenience.
 
 Run an `import.meta.main` body through `entry` and a custom connector fails the way a
@@ -90,9 +90,10 @@ store again only when its config version moved. A key the process can only take 
 starts, the shape it takes, goes in the spec's `start` list, and `liquen reload` names a
 change to it with the `liquen restart <name>` that takes it up. Every connection has
 `enabled` beside its own knobs: false runs nothing for it and keeps the rest, and `liquen
-connect <name>` sets it true again. Secrets never enter the file — they live in the vault (slack and github keep
-their app, bot, and grants there, and a bridge liquen runs its bearer) or, for a bridge
-someone else runs, in env (`WA_BRIDGE_TOKEN`, `TG_BRIDGE_TOKEN`).
+connect <name>` sets it true again. Secrets never enter the file — they live in the vault
+(slack and github keep their app, bot, and grants there; a bridge liquen runs its bearer, and
+an agent its own key to a bridge someone else runs) or, for the secret an org shares with
+such a bridge, in env (`WA_BRIDGE_TOKEN`, `TG_BRIDGE_TOKEN`).
 
 A connector is reached through the org's edge (DESIGN §9, `src/edge.ts`), and it listens
 where it lives: `serveIngest(root, name, handler)` serves the ingest on
@@ -586,7 +587,7 @@ is nobody, only when the bridge says so (`bridgeError`, `call.ts`). Of a refusal
 | `pull.ts`, `history.ts`, `readers.ts`, `again.ts` | the reads liquen makes: a stream that is asked for, the history a pairing brings none of |
 | `dispatch.ts` | the agents' sends, each said once |
 | `contact.ts`, `rooms.ts` | the address book and the rooms, for main |
-| `probe.ts` | whether the bridge is there |
+| `probe.ts` | whether the bridge is there, asked about each account |
 | `run.ts` | the connection's process, all of it together |
 
 **The bridge liquen runs.** With `connections.<service>.bridgeUrl` null, the connection's
@@ -597,8 +598,39 @@ that only the org's user may open, and its bearer a vault row minted before it f
 starts. The bridge, the ingest and the dispatch are one restart unit, and the bridge holds a
 pipe from the process, so it ends when the process does, however that happens. Nobody
 installs Go, runs Docker or sets a token. A URL in `bridgeUrl` names a bridge someone else
-runs instead, on `WA_BRIDGE_TOKEN` or `TG_BRIDGE_TOKEN`; the connection's process reads which
-it is at its start.
+runs instead; the connection's process reads which it is at its start.
+
+**On that one, an account is spoken about on its agent's own key** (`bridgeReach`,
+`child.ts`): the vault's `<service>:bridge:<agent>`, else the secret the org shares with the
+bridge, `WA_BRIDGE_TOKEN` or `TG_BRIDGE_TOKEN`. It holds both ways. A pairing, a pull, a send, a
+rule and an end go on the bearer of whoever owns the account, and a posted page is taken on
+the bearer of the accounts it names and on no other. So agents with an account each on one
+gateway never go on each other's keys, and an org whose agents all have theirs shares no
+secret with it. An account with neither is spoken about on none: the call that needed one
+fails and says so, and no post is taken for it. No shell is handed one of these keys, and an
+agent's leaves the vault with the agent.
+
+**An account connected by a program.** A gateway may hold accounts their owners signed in
+elsewhere, and answer a pairing `paired` at once. Nobody has to be there for it, so a
+connector that provisions the org's agents connects them itself (`connect/account.ts`, off
+the seam):
+
+```ts
+const address = await connectAccount(
+  { root, log, creds },
+  { service: "whatsapp", agent: "ana", phone: "+5491100000000", mode: "self", key },
+);
+await disconnectAccount({ root, log, creds }, { service: "whatsapp", address });
+```
+
+It lands as every sign-in does (below), and `key` is kept as the agent's own. The service is
+declared when it is new, and enabled when its last account had left it disabled. Both may be
+said again: an account that stands as it is asked for is left alone, another `mode` pairs it
+again, and one that is gone is ended already. So the connector says what should be, at each
+start and at each change, and reads what stands off the rows (`extra.phone` is the number an
+account was paired by). A bridge that asks for a scan or a code does not hold the account, and
+`connectAccount` throws that sentence. One that may hold it later is asked again by the
+connector, when it sees fit.
 
 **A session is a stream, and there is one way in.** The bridge owes an account's traffic in
 the order it happened: batches of messages, edits, deletes, receipts, room lines and

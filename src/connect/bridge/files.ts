@@ -47,7 +47,8 @@ const placeholder = (content: BridgeContent, file: BridgeFile): BridgeContent =>
 });
 
 export interface FilesDeps {
-  bridge: () => Promise<Bridge>;
+  /** The bridge, as calls about an account go to it. */
+  bridge: (account: string) => Promise<Bridge>;
   storage: Storage;
   /** A file let go, and why. */
   onError: (err: unknown) => void;
@@ -68,6 +69,7 @@ export function createFiles(deps: FilesDeps): Files {
 
   /** The file as the store keeps it; null when it is not to be had. */
   const fetched = async (
+    account: string,
     session: string,
     file: Theirs,
     one: Asked,
@@ -75,14 +77,15 @@ export function createFiles(deps: FilesDeps): Files {
     const id = file.uri.slice(file.uri.lastIndexOf("/") + 1);
     const path = `${sessionPath(session)}/media/${encodeURIComponent(id)}`;
     const name = file.name ?? file.mime_type;
+    const about = () => deps.bridge(account);
     const bytes = await askFor(one, async () => {
-      const bridge = await deps.bridge();
+      const bridge = await about();
       if (!serves(await bridge.can(), "media")) return undefined;
       const res = await ask(bridge, "GET", path, undefined, { timeoutMs: FETCH_MS });
       if (!res.ok) throw await bridgeError(res);
       return new Uint8Array(await res.arrayBuffer());
     }, {
-      itsOwn: () => connectedNow(deps.bridge, session),
+      itsOwn: () => connectedNow(about, session),
       letGo: (err) => {
         const why = err instanceof Error ? err.message : err;
         deps.onError(new Error(`${name} is not to be had: ${why}`));
@@ -96,13 +99,13 @@ export function createFiles(deps: FilesDeps): Files {
     });
   };
 
-  const landed = (session: string, file: Theirs): Promise<BridgeFile | null> => {
+  const landed = (account: string, session: string, file: Theirs): Promise<BridgeFile | null> => {
     const key = `${session} ${file.uri}`;
     const one = asked.get(key) ?? {};
     asked.set(key, one);
     // the oldest goes first: a Map keeps insertion order
     if (asked.size > KEPT) asked.delete(asked.keys().next().value!);
-    return one.kept ??= fetched(session, file, one).catch((err) => {
+    return one.kept ??= fetched(account, session, file, one).catch((err) => {
       one.kept = undefined;
       throw err;
     });
@@ -115,7 +118,7 @@ export function createFiles(deps: FilesDeps): Files {
       if (!file || (file.uri !== undefined && isExternal(file.uri))) return undefined;
       const { uri: _uri, ...was } = file;
       const theirs = rest.history ? undefined : theirsOf(file);
-      return (theirs && await landed(session, theirs)) ?? was;
+      return (theirs && await landed(rest.organization_address, session, theirs)) ?? was;
     };
     const said: BridgeBatch = rest;
     if (messages) {

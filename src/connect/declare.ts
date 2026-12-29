@@ -10,12 +10,13 @@
 
 import { type ConnectorSpec, disabled, isDisabled } from "../config.ts";
 import { readConfig } from "../org.ts";
-import { declareConnection } from "../roster.ts";
+import { declareConnection, enableConnection } from "../roster.ts";
+import type { Registry } from "../store/agents.ts";
 import { openStore } from "../store/mod.ts";
 import type { Json } from "../types.ts";
 import { ingestUp } from "./serve.ts";
 import { edgeUp, socketOf } from "../edge.ts";
-import { reconciled } from "../reload.ts";
+import { moved, reconcile, reconciled } from "../reload.ts";
 
 /** Declare the service — `decided` is what the door earned — poke the running org, and
  *  report what the store now holds. A connection already declared is left as found. The
@@ -41,6 +42,18 @@ export async function declared(
     added
       ? `  declared connections.${spec.name} ${JSON.stringify(decided)} — ${who}`
       : `  connections.${spec.name} is already declared — ${who}`,
+  );
+}
+
+/** Connecting a disabled service enables it, on the knobs it kept, before anything else is
+ *  done: the sign-in and the ingest then find the service on, and the running org starts its
+ *  process. */
+export async function enabled(root: string, log: Registry, service: string): Promise<void> {
+  if (!(await enableConnection(log, service))) return;
+  const moves = await reconcile(root);
+  console.error(
+    `  connections.${service}.enabled is true again` +
+      (moves === null ? "" : `: the running org took it up: ${moved(moves)}`),
   );
 }
 

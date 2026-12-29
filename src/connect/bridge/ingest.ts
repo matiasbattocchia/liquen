@@ -16,6 +16,10 @@
  * longer connected still owes is let go: it has no live row, and the bridge holds no session
  * for it.
  *
+ * A post is taken on one bearer alone, the one the account it names is spoken about with
+ * (`child.ts`), so whoever holds an agent's own writes on that agent's accounts and on no
+ * other's. An account with no bearer takes no post.
+ *
  * Mapping (§3, §4). The connection is the account's address, `organization_address`, and
  * every other address is the platform's own spelling. `external_id` is `<service>:<the
  * bridge's id>`, which the dispatcher stamps in the same spelling, so retries, edits,
@@ -81,6 +85,7 @@ import type {
   Service,
 } from "../../types.ts";
 import { roomPart } from "../../room.ts";
+import { DispatchError } from "../errors.ts";
 import { signedOutLine } from "../health.ts";
 import { withMarkers } from "./entities.ts";
 import type { Files } from "./files.ts";
@@ -120,8 +125,9 @@ export interface BridgeIngestDeps {
     & Partial<Pick<Registry, "agents">>;
   /** Where a batch's files come from (`files.ts`). Absent ⇒ each is named as it came. */
   files?: Files;
-  /** Shared bearer token (the bridge's BRIDGE_TOKEN). Set ⇒ REQUIRED of a post. */
-  bridgeToken?: string;
+  /** The bearer required of a post about an account, or of one that names none. Throws a 401
+   *  where there is none. */
+  bearer: (account: string | undefined) => Promise<string>;
   /** The conversation's newest rows, where a typing stamp lands, and the row a delete is of.
    *  Absent ⇒ typing is dropped (it has no row of its own to make), and a delete says what
    *  the bridge said of it. */
@@ -131,10 +137,10 @@ export interface BridgeIngestDeps {
   about?: (person: string, waitMs: number, account: string) => Promise<string | undefined>;
   /** Whether the bridge still holds a session, by its name. Absent ⇒ what an account with
    *  no live row says waits for one. */
-  held?: (session: string) => Promise<boolean>;
+  held?: (session: string, account: string) => Promise<boolean>;
   /** What the platform calls a session's account, for a row that names it nothing. Absent ⇒
    *  its own messages name it. */
-  self?: (session: string) => Promise<{ name?: string; username?: string }>;
+  self?: (session: string, account: string) => Promise<{ name?: string; username?: string }>;
   now?: () => string;
 }
 
@@ -184,6 +190,16 @@ interface Ctx {
   backfill: boolean;
 }
 
+/** The accounts a page's items name, a batch's as `organization_address` and a word's as
+ *  `address`, each read off every item, whatever else it says. */
+function accountsOf(items: unknown[]): string[] {
+  const named = items.flatMap((item) => {
+    const body = ((item as Partial<BridgeItem> | null)?.body ?? {}) as Record<string, unknown>;
+    return [body.organization_address, body.address];
+  });
+  return [...new Set(named.filter((a) => typeof a === "string"))];
+}
+
 /** Build the ingest of one service. Pure over its deps — call once, serve anywhere. */
 export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): BridgeIngest {
   const now = deps.now ?? (() => new Date().toISOString());
@@ -196,7 +212,7 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
   const removed = async (session: string, account: string): Promise<boolean> => {
     if (!deps.store || !deps.held) return false;
     const row = await deps.store.connection(service, account);
-    return (!row || !!row.deletedAt) && !(await deps.held(session));
+    return (!row || !!row.deletedAt) && !(await deps.held(session, account));
   };
 
   /** The account's own name is a fact of the CONNECTION: it lands on the row (`extra.name`,
@@ -415,7 +431,7 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
       service,
       address,
       extra: {
-        ...(unnamed ? await deps.self?.(session) : {}),
+        ...(unnamed ? await deps.self?.(session, address) : {}),
         state,
         ...(moved ? { [`${state}_at`]: at } : {}),
         ...(prior.extra?.error ? { error: null } : {}),
@@ -435,11 +451,24 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
     }
   };
 
+  /** Whether `bearer` is the one of every account these items name. */
+  const theirs = async (bearer: string, items: unknown[]): Promise<boolean> => {
+    const accounts = accountsOf(items);
+    try {
+      for (const account of accounts.length ? accounts : [undefined]) {
+        if (await deps.bearer(account) !== bearer) return false;
+      }
+    } catch (err) {
+      if (err instanceof DispatchError && err.code === 401) return false;
+      throw err;
+    }
+    return true;
+  };
+
   const handler = async (req: Request): Promise<Response> => {
     if (req.method !== "POST") return text(405, "method not allowed");
-    if (deps.bridgeToken && req.headers.get("authorization") !== `Bearer ${deps.bridgeToken}`) {
-      return text(401, "unauthorized");
-    }
+    const bearer = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
+    if (!bearer) return text(401, "unauthorized");
     let page: BridgePage;
     try {
       page = await req.json();
@@ -448,6 +477,7 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
     }
     if (!page?.session || !Array.isArray(page.items)) return text(400, "no page of a session");
     try {
+      if (!(await theirs(bearer, page.items))) return text(401, "unauthorized");
       await take(page);
     } catch (err) {
       return text(503, err instanceof Error ? err.message : String(err));

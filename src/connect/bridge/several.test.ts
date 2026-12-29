@@ -110,7 +110,12 @@ async function world(engine: Substrate, opts: Opts, fn: (w: World) => Promise<vo
 
   const ingests = Object.fromEntries(SERVICES.map((service) => [
     service,
-    createBridgeIngest(service, { publish: log.publish, store: log, read: (q) => log.read(q) }),
+    createBridgeIngest(service, {
+      publish: log.publish,
+      store: log,
+      read: (q) => log.read(q),
+      bearer: () => Promise.reject(new Error("nothing is posted here")),
+    }),
   ]));
   let cursor = 0;
   const hears = (service: Bridged, over: Partial<BridgeMessage>) => {

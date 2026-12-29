@@ -3,14 +3,17 @@
  * runs itself.
  *
  * The connection's `bridgeUrl` says whose bridge it is. A URL names one someone else runs,
- * reached over HTTP on the secret both sides hold in env (`kind.tokenEnv`). Null is the
- * bridge liquen runs: the connection's process starts the release this package names
- * (`release.ts`) as its child, with its store in `data/<service>/`, and every process
- * reaches it on the socket `data/run/<service>.bridge.sock`, which only the org's own user
- * may open. The socket's location is the whole of its addressing, so two orgs on one
- * machine never meet. Its bearer is the vault's `<service>:bridge`, minted by the
- * connection's process before the bridge first starts, so a process that asks later finds
- * it there; nobody sets it, and it never changes.
+ * reached over HTTP. An account is spoken about there, both ways, on one bearer: its
+ * agent's own, the vault's `<service>:bridge:<agent>`, else the org's, which both sides
+ * hold in env (`kind.tokenEnv`). So whoever makes a call says whose account it is about,
+ * and an agent's account never goes on another agent's bearer. Null is the bridge liquen
+ * runs: the connection's process starts the release this package names (`release.ts`) as its
+ * child, with its store in `data/<service>/`, and every process reaches it on the socket
+ * `data/run/<service>.bridge.sock`, which only the org's own user may open. The socket's
+ * location is the whole of its addressing, so two orgs on one machine never meet. It takes
+ * one bearer for every account, the vault's `<service>:bridge`, minted by the connection's
+ * process before the bridge first starts, so a process that asks later finds it there;
+ * nobody sets it, and it never changes.
  *
  * The child is one restart unit with the ingest and the dispatch beside it: a bridge that
  * ends takes the connection's process with it, and `liquen start` brings the three back
@@ -19,6 +22,7 @@
  */
 
 import type { Credentials } from "../../store/credentials.ts";
+import { DispatchError } from "../errors.ts";
 import { findRoot, orgFlag } from "../../config.ts";
 import { type Capabilities, capabilitiesOf } from "./call.ts";
 import { bridgeBinary, buildOf } from "./release.ts";
@@ -36,6 +40,11 @@ export const bridgeSocket = (kind: Kind, dir: string): string =>
  *  before it listens. */
 const READY_MS = 120_000;
 
+/** The vault key of a bearer: an agent's own on the bridge someone else runs, or the one of
+ *  the bridge liquen runs. */
+export const bridgeKey = ({ service }: Kind, agentId?: string): string =>
+  agentId === undefined ? `${service}:bridge` : `${service}:bridge:${agentId}`;
+
 /** The bearer of the bridge liquen runs, as the vault holds it: "" before the
  *  connection's process has minted it. With `mint`, that process mints it when there is
  *  none. */
@@ -44,7 +53,7 @@ export async function childToken(
   creds: Pick<Credentials, "get" | "put">,
   mint = false,
 ): Promise<string> {
-  const key = `${kind.service}:bridge`;
+  const key = bridgeKey(kind);
   const token = (await creds.get(key))?.value.token;
   if (token || !mint) return token ?? "";
   const minted = crypto.randomUUID();
@@ -70,36 +79,45 @@ export interface Bridge {
  *  release may answer at the same place. */
 const CAN_MS = 60_000;
 
-/** The org's bridge as this process reaches it, for `bridgeUrl` as the org states it at
- *  the call: a URL over HTTP on the shared secret, or null, the socket of the bridge
- *  liquen runs on the vault's bearer, read on each call. `dir` is the org's data folder. */
+/** The org's bridge as this process reaches it about an account of `agentId`, undefined for
+ *  one nobody owns, for `bridgeUrl` as the org states it at the call: a URL over HTTP on the
+ *  agent's own bearer, else the org's; or null, the socket of the bridge liquen runs. The
+ *  vault is read on each call. `dir` is the org's data folder. */
 export function bridgeReach(
   kind: BridgeKind,
   dir: string,
   creds: Pick<Credentials, "get" | "put">,
   env: (name: string) => string | undefined = (n) => Deno.env.get(n),
-): (url: string | null) => Promise<Bridge> {
+): (url: string | null, agentId: string | undefined) => Promise<Bridge> {
   const path = bridgeSocket(kind, dir);
   let socket: typeof fetch | undefined;
-  let word: { where: string; at: number; can: Promise<Capabilities> } | undefined;
+  // what each bearer was told, since a bridge may refuse one and serve another
+  const words = new Map<string, { at: number; can: Promise<Capabilities> }>();
   const at = (to: Omit<Bridge, "can">): Bridge => {
+    const key = `${to.where}\n${to.token}`;
     const bridge: Bridge = {
       ...to,
       can: () => {
-        if (word?.where !== to.where || Date.now() - word.at >= CAN_MS) {
-          const asked = { where: to.where, at: Date.now(), can: capabilitiesOf(bridge) };
-          word = asked;
-          // one it did not give is asked for again
-          asked.can.catch(() => word = word === asked ? undefined : word);
-        }
-        return word.can;
+        const word = words.get(key);
+        if (word && Date.now() - word.at < CAN_MS) return word.can;
+        const asked = { at: Date.now(), can: capabilitiesOf(bridge) };
+        words.set(key, asked);
+        // one it did not give is asked for again
+        asked.can.catch(() => words.get(key) === asked && words.delete(key));
+        return asked.can;
       },
     };
     return bridge;
   };
-  return async (url) => {
+  return async (url, agentId) => {
     if (url !== null) {
-      return at({ base: url, token: env(kind.tokenEnv) ?? "", fetch, where: url });
+      const own = agentId === undefined ? null : await creds.get(bridgeKey(kind, agentId));
+      const token = own?.value.token || env(kind.tokenEnv);
+      if (!token) {
+        const whose = agentId === undefined ? "" : `, and the vault holds none of ${agentId}'s own`;
+        throw new DispatchError(`no key for ${url}: ${kind.tokenEnv} is unset${whose}`, 401);
+      }
+      return at({ base: url, token, fetch, where: url });
     }
     if (!socket) {
       const client = Deno.createHttpClient({ proxy: { transport: "unix", path } });
@@ -113,24 +131,6 @@ export function bridgeReach(
       where: path,
     });
   };
-}
-
-/** The bearer the served ingest requires, for `bridgeUrl` as the org states it: the
- *  vault's for the bridge liquen runs, the shared secret for one someone else runs. None
- *  is a refusal to bind: an open route would take any POST as the bridge's word. */
-export async function ingestToken(
-  kind: BridgeKind,
-  url: string | null,
-  creds: Pick<Credentials, "get" | "put">,
-  env: (name: string) => string | undefined = (n) => Deno.env.get(n),
-): Promise<string> {
-  const token = url === null ? await childToken(kind, creds, true) : env(kind.tokenEnv);
-  if (!token) {
-    throw new Error(
-      `${kind.tokenEnv} unset — the ingest serves only the bridge that holds it`,
-    );
-  }
-  return token;
 }
 
 /** Whether the org's bridge can run at all: throws the sentence that says what the one

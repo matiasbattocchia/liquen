@@ -57,14 +57,16 @@ export interface Door {
   log: SignInLog;
 }
 
-/** The door of `kind`'s sign-ins, as the org states its bridge now. */
+/** The door of a sign-in of `agentId`'s account to `kind`'s bridge, undefined for one nobody
+ *  owns, as the org states its bridge now. */
 export async function doorOf(
   kind: BridgeKind,
   spec: ConnectorSpec,
   { root, creds, log, edge }: Pick<FlowCtx, "root" | "creds" | "log" | "edge">,
+  agentId: string | undefined,
 ): Promise<Door> {
   const cfg = await bridgeConfig(root, spec);
-  const bridge = await bridgeReach(kind, `${root}/data`, creds)(cfg.bridgeUrl);
+  const bridge = await bridgeReach(kind, `${root}/data`, creds)(cfg.bridgeUrl, agentId);
   return { kind, bridge, root, cfg, edgePort: edge.port, log };
 }
 
@@ -246,12 +248,13 @@ export const land = (
 
 async function written(
   door: Door,
-  { address, session }: Paired,
-  { agent, mode: asked }: Asked,
+  { address, session, phone: said }: Paired,
+  { agent, mode: asked, phone: given }: Asked,
   opened: string,
 ): Promise<string> {
   const { kind, bridge, root, cfg, log } = door;
   const { service, label } = kind;
+  const phone = said ?? given;
   const mode = await modeFor(log, service, address, asked);
   const since = mode === "self" || !imports(await speaking(bridge, kind))
     ? undefined
@@ -267,6 +270,7 @@ async function written(
     extra: {
       ...linked(now),
       session,
+      ...(phone ? { phone: digits(phone) } : {}),
       organization_id: tenantOf(root, cfg),
       delivery: cfg.delivery,
       ...(agent ? { mirrors: { self: address } } : {}),
@@ -354,7 +358,7 @@ async function orDropped<T>(door: Door, paired: Paired, work: () => Promise<T>):
 /** An account that paired and is not to be connected: its session ended, so none stands that
  *  nobody owns. The one a connection of the org stands on is renewed by the pairing and goes
  *  on, hearing what its row says, whatever the pairing named. */
-async function dropped(
+export async function dropped(
   { kind, bridge, log }: Door,
   { address, session }: Paired,
 ): Promise<void> {

@@ -39,7 +39,7 @@ export function createWhatsappSignIn(opts: DoorOptions = {}): SignInFlow {
     },
 
     async run(t, ctx, gate, signal) {
-      const at = await door(ctx);
+      const at = await door(ctx, t.agentId);
       const { mode, pair, pending, opened = new Date().toISOString() } = t.extra as {
         mode?: Mode;
         pair?: string;

@@ -23,21 +23,23 @@ export interface SessionStatus {
 export const sessionOf = (row: Pick<ConnectionRow, "extra"> | null): string | undefined =>
   typeof row?.extra?.session === "string" ? row.extra.session : undefined;
 
-/** Where a call about one of a service's accounts goes: the org's bridge as it stands, and
- *  the account's session. Throws `SignedOut` for an account with none. */
+/** Where a call about one of a service's accounts goes: the org's bridge as it stands, on
+ *  the bearer of whoever owns the account (`child.ts`), and the account's session. Throws
+ *  `SignedOut` for an account with none. */
 export type Reach = (account: string) => Promise<{ bridge: Bridge; session: string }>;
 
 export const reachOf = (
   service: string,
-  bridge: () => Promise<Bridge>,
+  bridge: (agentId: string | undefined) => Promise<Bridge>,
   store: Pick<Connections, "connection">,
 ): Reach =>
 async (address) => {
-  const session = sessionOf(await store.connection(service, address));
+  const row = await store.connection(service, address);
+  const session = sessionOf(row);
   if (session === undefined) {
     throw new SignedOut(`${service} ${address} has no session on its bridge: sign it in again`);
   }
-  return { bridge: await bridge(), session };
+  return { bridge: await bridge(row?.agentId), session };
 };
 
 /** `GET /sessions/{session}`: null when the bridge says it holds no such session; throws when

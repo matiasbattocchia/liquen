@@ -53,7 +53,6 @@ async function running(
       creds,
       storage: fileStorage(`${root}/data/media`),
       bridge: () => Promise.resolve(bridge),
-      token: "tok",
       knobs: () => Promise.resolve({ crowd: 50, busy: 50, follow: [], enabled: true, bios: true }),
       ingestUrl: () => Promise.resolve("http://localhost:8787"),
       engagedMinutes: () => Promise.resolve(0),

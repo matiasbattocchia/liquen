@@ -5,9 +5,8 @@
  * `connections.<service>` (`config.yaml`, or the store) and are validated at boot.
  *
  * `bridgeUrl` says whose bridge it is (`child.ts`): null is the one liquen runs beside the
- * connection, a URL one someone else runs, on the secret they share in env. The
- * connection's process reads it at its start, since it decides whether that process starts
- * a bridge at all.
+ * connection, a URL one someone else runs. The connection's process reads it at its start,
+ * since it decides whether that process starts a bridge at all.
  *
  * A bridge is multi-tenant, so two orgs on one bridge each name the tenant their sessions
  * are filed under, and each names where ITS traffic lands. The pairing hands the bridge
@@ -64,7 +63,7 @@ export function bridgeSpec({ service, label, repo, tokenEnv }: BridgeKind): Conn
         key: "bridgeUrl",
         value: null,
         doc:
-          `the base URL of an ${repo} bridge someone else runs, on ${tokenEnv}; null ⇒ liquen runs its own beside the connection, its store in data/${service}/`,
+          `the base URL of an ${repo} bridge someone else runs, on each agent's own key in the vault, else ${tokenEnv}; null ⇒ liquen runs its own beside the connection, its store in data/${service}/`,
         check: aStringOrNull,
       },
       {

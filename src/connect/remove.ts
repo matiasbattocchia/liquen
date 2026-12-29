@@ -21,9 +21,13 @@
  * install and the OAuth grant are the platform's to revoke, and the last line says where.
  */
 
+import { readConfig } from "../org.ts";
+import { disableConnection } from "../roster.ts";
 import type { ConnectionRow, Connections } from "../store/connections.ts";
 import type { Credentials } from "../store/credentials.ts";
+import type { Log } from "../store/log.ts";
 import type { Sweeper } from "../store/sweep.ts";
+import { endSession } from "./bridge/session.ts";
 
 /** Where each service's side of a grant is revoked, as its owner finds it. */
 const REVOKE_AT: Record<string, string> = {
@@ -51,6 +55,32 @@ export interface RemoveDeps {
    *  stands: answers what was done in a sentence, nothing where the connector cannot, and
    *  throws when it tried and failed. */
   end?: (row: ConnectionRow) => Promise<string | undefined>;
+}
+
+/** `removeConnection` in an org: its store, and its bridges, where an account's session is
+ *  ended. The caller pokes the running org (`reload.ts`): its processes read the vault on
+ *  every use, and a connection disabled is one it stops. */
+export async function takeBack(
+  { root, log, creds }: { root: string; log: Log; creds: Credentials },
+  target: string,
+  services: string[] = [],
+): Promise<string[]> {
+  return await removeConnection(target, {
+    store: log,
+    creds,
+    disable: (service) => disableConnection(log, service),
+    services,
+    end: async (row) => {
+      const { BRIDGES, reachBridges } = await import("./bridges.ts");
+      const kind = BRIDGES.find((k) => k.service === row.service);
+      if (!kind) return undefined;
+      const { connections } = await readConfig(root);
+      const reach = reachBridges(`${root}/data`, creds, log, (s) => connections[s]?.bridgeUrl);
+      const { bridge, session } = await reach[kind.service](row.address);
+      await endSession(bridge, session);
+      return `its session on ${kind.label} is ended: the account's devices no longer list it`;
+    },
+  });
 }
 
 /** Undo one grant and say what was undone, a line per record. Throws, touching nothing,

@@ -26,9 +26,9 @@ export interface PullDeps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** Whether an account was signed in to be asked. */
+/** Whether an account is read by asking: one signed in for it, whose session has not ended. */
 export const pulled = (row: Pick<ConnectionRow, "extra">): boolean =>
-  row.extra?.delivery === "pull";
+  row.extra?.delivery === "pull" && row.extra.state !== "signed_out";
 
 /** Read one session's stream until `signal`. Throws what the bridge refuses for good. */
 export async function pullSession(

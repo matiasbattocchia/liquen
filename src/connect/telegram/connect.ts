@@ -114,7 +114,7 @@ if (import.meta.main) {
       // declared, and up: the process runs liquen's own bridge, and is where a bridge posts to
       await requireIngest(root, SPEC, { organizationId: tenantOf(root, cfg) });
       // only then its door: the bearer liquen's own bridge takes is made at its first start
-      const door = await doorOf(KIND, SPEC, { root, creds, log, edge: config.edge });
+      const door = await doorOf(KIND, SPEC, { root, creds, log, edge: config.edge }, agent);
 
       const qrcode = (await import("qrcode-terminal")).default;
       console.error(

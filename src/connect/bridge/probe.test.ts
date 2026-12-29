@@ -56,7 +56,34 @@ Deno.test("probe: a bridge silent MISSES rounds running marks its sessions bridg
   assertEquals(store.extra("549111").bridge_down_at, T);
   assertEquals(store.state("549222"), "bridge_down");
   assertEquals((await store.connections())[2].extra?.state, "connected"); // not this bridge's
-  assertEquals(asked, MISSES); // one silence per round is the bridge's
+  assertEquals(asked, 2 * MISSES);
+});
+
+Deno.test("probe: a bridge that refuses one agent and answers another marks the refused one's account alone", async () => {
+  const store = map([
+    { service: "whatsapp", address: "549111", agentId: "ana", extra: { state: "connected" } },
+    { service: "whatsapp", address: "549222", agentId: "bo", extra: { state: "connected" } },
+  ]);
+  let refused = "ana";
+  const said: string[] = [];
+  const probe = createProbe({
+    service: "whatsapp",
+    status: ({ agentId }) =>
+      agentId === refused
+        ? Promise.reject(new Error("no such key"))
+        : Promise.resolve({ connected: true }),
+    store,
+    now: () => T,
+    onError: ({ address }, err) => said.push(`${address}: ${(err as Error).message}`),
+    onAnswered: ({ address }) => said.push(`${address} answered`),
+  });
+  for (let i = 0; i < MISSES; i++) await probe.tick();
+  assertEquals([store.state("549111"), store.state("549222")], ["bridge_down", "connected"]);
+  assertEquals(new Set(said), new Set(["549111: no such key", "549222 answered"]));
+  // the misses are each account's own: the other's begin at its first
+  refused = "bo";
+  await probe.tick();
+  assertEquals([store.state("549111"), store.state("549222")], ["connected", "connected"]);
 });
 
 Deno.test("probe: the bridge's first answer sets each session to its word", async () => {
@@ -72,13 +99,11 @@ Deno.test("probe: the bridge's first answer sets each session to its word", asyn
     "549333": null,
     "549444": { connected: true },
   };
-  let answered = 0;
   const probe = createProbe({
     service: "whatsapp",
     status: (row) => Promise.resolve(said[row.address]),
     store,
     now: () => T,
-    onAnswered: () => answered++,
   });
   await probe.tick();
   assertEquals(store.state("549111"), "connected");
@@ -86,7 +111,6 @@ Deno.test("probe: the bridge's first answer sets each session to its word", asyn
   assertEquals(store.state("549222"), "unavailable");
   assertEquals(store.state("549333"), "signed_out"); // a session the bridge does not hold
   assertEquals(store.state("549444"), "connected");
-  assertEquals(answered, 1);
 });
 
 Deno.test("probe: an answered round sets a row the bridge disagrees with to its word, and keeps the since of one it agrees with", async () => {

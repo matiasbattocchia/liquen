@@ -121,7 +121,7 @@ export function createTelegramSignIn(
       run.next.resolve(next);
     };
     (async (): Promise<Next> => {
-      const at = await door(ctx);
+      const at = await door(ctx, t.agentId);
       const opened = new Date().toISOString();
       const pairing = await openPairing(at, {
         ...(t.agentId ? { agent: t.agentId } : {}),

@@ -29,10 +29,14 @@ function telegram(opts: { password?: string; fail?: Response } = {}) {
   }, { account: "777" });
 }
 
-const flowOf = (at: ReturnType<typeof telegram>) =>
+/** `doors` is told whose each door asked for is. */
+const flowOf = (at: ReturnType<typeof telegram>, doors: (string | undefined)[] = []) =>
   createTelegramSignIn({
     ready: () => Promise.resolve(),
-    door: () => Promise.resolve(at.door),
+    door: (_ctx, agentId) => {
+      doors.push(agentId);
+      return Promise.resolve(at.door);
+    },
     pollMs: 1,
   });
 
@@ -44,7 +48,8 @@ Deno.test("Telegram page: the number, the code (a wrong one asked again), the pa
   });
   const gate = fakeGate([t]);
   const at = telegram({ password: "hunter2" });
-  const page = door(flowOf(at), pageCtx().ctx, gate);
+  const doors: (string | undefined)[] = [];
+  const page = door(flowOf(at, doors), pageCtx().ctx, gate);
 
   const first = await (await page.get("t1")).text();
   assertStringIncludes(first, "ana&#39;s Telegram account");
@@ -70,6 +75,7 @@ Deno.test("Telegram page: the number, the code (a wrong one asked again), the pa
   }]);
   assertEquals(gate.seen.landed, [{ ticket: "t1", account: "777" }]);
   assertEquals([at.connections[0].address, at.connections[0].agentId], ["777", "ana"]);
+  assertEquals(new Set(doors), new Set(["ana"]));
 });
 
 Deno.test("Telegram page: an account the ticket refuses is told so, and is not connected", async () => {

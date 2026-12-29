@@ -17,6 +17,7 @@ import type {
 import type { Draft, Event, MessageEvent, RoomPart } from "../../types.ts";
 import { newId } from "../../store/id.ts";
 import { type Appender, openLog, type Reader } from "../../store/log.ts";
+import { DispatchError } from "../errors.ts";
 import { createMarks, marked } from "../marks.ts";
 import type { ConnectionRow } from "../../store/connections.ts";
 
@@ -50,6 +51,7 @@ function harness(
       published.push(...stored);
       return Promise.resolve(Array.isArray(e) ? stored : stored[0]);
     }) as Appender["publish"],
+    bearer: () => Promise.resolve(TOKEN),
     ...deps,
   });
   return { take, handler, published };
@@ -64,17 +66,20 @@ const page = (...said: (BridgeBatch | BridgeWord)[]): BridgePage => ({
   cursor: `c${said.length - 1}`,
 });
 
-/** A page as the bridge posts it. */
-function post(said: BridgeBatch | BridgeWord, token?: string): Request {
+/** A page as a bridge posts it, with no bearer when `token` is empty. */
+function posted(said: BridgePage, token = TOKEN): Request {
   return new Request("http://localhost/", {
     method: "POST",
-    body: JSON.stringify(page(said)),
+    body: JSON.stringify(said),
     headers: {
       "content-type": "application/json",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
   });
 }
+
+/** One thing said, as the bridge posts it. */
+const post = (said: BridgeBatch | BridgeWord, token?: string): Request => posted(page(said), token);
 
 const batch = (over: Partial<BridgeBatch> = {}): BridgeBatch => ({
   organization_address: "5491100000000",
@@ -304,14 +309,41 @@ Deno.test("the marked publish reads a group's facts: a crowded group is silenced
   assertEquals(run.extra, undefined);
 });
 
-Deno.test("bridge token required when set — wrong or missing is 401", async () => {
-  const { handler, published } = harness({ bridgeToken: TOKEN });
-  assertEquals((await handler(post(batch()))).status, 401);
-  assertEquals(
-    (await handler(post(batch(), "wrong"))).status,
-    401,
-  );
-  assertEquals(published.length, 0);
+Deno.test("a post is taken on the bearer of every account it names, a batch's and a word's, and on no other's", async () => {
+  const bearers: Record<string, string> = { "549111": "ana's", "549222": "bo's" };
+  const { handler, published } = harness({
+    bearer: (account) => {
+      if (account === "549333") throw new DispatchError("no key for it", 401);
+      if (account === "549444") throw new Error("the vault is away");
+      return Promise.resolve(account && bearers[account] || TOKEN);
+    },
+  });
+  const line = (account: string) =>
+    batch({ organization_address: account, messages: [textMessage()] });
+  const word = (address: string): BridgeWord => ({ address, event: "connected" } as BridgeWord);
+  const status = async (token: string, ...said: (BridgeBatch | BridgeWord)[]) =>
+    (await handler(posted(page(...said), token))).status;
+
+  for (const token of ["", "wrong", TOKEN, "bo's"]) {
+    assertEquals(await status(token, line("549111")), 401, token);
+    assertEquals(await status(token, word("549111")), 401, token);
+  }
+  // one that is not theirs, wherever the page names it
+  assertEquals(await status("ana's", line("549111"), line("549222")), 401);
+  assertEquals(await status("ana's", line("549111"), word("549222")), 401);
+  assertEquals(await status("ana's", { ...line("549111"), address: "549222" } as BridgeBatch), 401);
+  // an account there is no key for takes none, and what cannot be looked up now is posted again
+  for (const token of ["", TOKEN, "ana's"]) {
+    assertEquals(await status(token, line("549333")), 401, token);
+  }
+  assertEquals(await status(TOKEN, line("549444")), 503);
+  assertEquals(published, []);
+
+  assertEquals(await status("ana's", line("549111"), word("549111")), 204);
+  assertEquals(await status(TOKEN, line("549555")), 204);
+  assertEquals(published.map((e) => e.envelope.connection_address), ["549111", "549555"]);
+  assertEquals((await handler(posted({ session: "s", items: [] }, TOKEN))).status, 204);
+  assertEquals((await handler(posted({ session: "s", items: [] }, "ana's"))).status, 401);
 });
 
 Deno.test("a text message maps: envelope, kind, prefixed external_id, parts", async () => {
@@ -1692,15 +1724,13 @@ Deno.test("a page is its items in order; one the log cannot take yet stops it th
     }) as unknown as Appender["publish"],
   });
   const stream = page(one("a"), one("b"), one("c"));
-  const posted = () =>
-    handler(new Request("http://localhost/", { method: "POST", body: JSON.stringify(stream) }));
-  const res = await posted();
+  const res = await handler(posted(stream));
   assertEquals([res.status, await res.text()], [503, "the log is away"]);
   assertEquals(landed, ["a"]);
   // asked for, it is not taken either
   await assertRejects(() => take(stream), Error, "the log is away");
   away = false;
-  assertEquals((await posted()).status, 204);
+  assertEquals((await handler(posted(stream))).status, 204);
   await take(stream);
   assertEquals(landed, ["a", "a", "a", "b", "c", "a", "b", "c"]); // the store merges by id
 });
@@ -1708,7 +1738,13 @@ Deno.test("a page is its items in order; one the log cannot take yet stops it th
 Deno.test("what is no page is refused; an item or a line that cannot be read is let go alone", async () => {
   const { handler, published } = harness();
   const posted = async (body: string) =>
-    (await handler(new Request("http://localhost/", { method: "POST", body }))).status;
+    (await handler(
+      new Request("http://localhost/", {
+        method: "POST",
+        body,
+        headers: { authorization: `Bearer ${TOKEN}` },
+      }),
+    )).status;
   assertEquals(await posted("{"), 400);
   assertEquals(await posted(JSON.stringify({ items: [] })), 400);
   assertEquals(await posted(JSON.stringify({ session: "s@acme" })), 400);
@@ -1789,14 +1825,11 @@ Deno.test("what is not as the contract says is said by its id and never its word
         publish: log.publish,
         read: (q) => log.read(q),
         store: log,
+        bearer: () => Promise.resolve(TOKEN),
       });
       await take(stream);
       const said = lines.length;
-      const posted = new Request("http://localhost/", {
-        method: "POST",
-        body: JSON.stringify(stream),
-      });
-      assertEquals((await handler(posted)).status, 204);
+      assertEquals((await handler(posted(stream))).status, 204);
       assertEquals([said, lines.length], [28, 56]);
       assertEquals(lines.flat().filter((l) => String(l).includes("secret")), []);
       assertEquals(idsOf(await log.read({ service })), ["good"]);

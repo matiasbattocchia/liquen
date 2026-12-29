@@ -25,7 +25,8 @@ export interface BridgeKind {
   /** Each binary of the release, by platform, and the SHA-256 it must match: the release's
    *  own SHA256SUMS. */
   sums: Readonly<Record<string, string>>;
-  /** The variable holding the secret shared with a bridge someone else runs. */
+  /** The variable holding the secret an org shares with a bridge someone else runs, for the
+   *  accounts whose agent has no key of its own there (`child.ts`). */
   tokenEnv: string;
   /** What the bridge liquen runs is started with beside its own env, read off the vault.
    *  Throws the sentence that says what is missing. */

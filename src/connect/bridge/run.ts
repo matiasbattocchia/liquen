@@ -14,12 +14,13 @@
  * at the start, when a sign-in's note lands, and every `RECONCILE_MS`. The files either
  * names are fetched from the bridge (`files.ts`). The address serves the outbound bytes too:
  * `/media/<signed>` is minted by the outbound half and verified here from the vault's key. The
- * signature IS the authorization, so the route sits BEFORE the bridge-token check.
+ * signature IS the authorization, so the route sits BEFORE the bearer's check.
  *
  * Outbound is the posting loop (`dispatch.ts`) and the probe (`probe.ts`). Every call goes to
- * the bridge as the org states it then. Each line is published through the room marks
- * (`connect/marks.ts`), and on an account kept to its chat with itself only there
- * (`connect/self.ts`).
+ * the bridge as the org states it then, on the bearer of whoever owns the account it is about
+ * (`child.ts`), and a posted page has to come on that same one. Each line is published
+ * through the room marks (`connect/marks.ts`), and on an account kept to its chat with itself
+ * only there (`connect/self.ts`).
  *
  * The body runs under `entry` (§9): a boot that cannot go on is a REFUSAL — a port already
  * held, a config the file got wrong, a bridge too old — and the person reading the
@@ -41,7 +42,7 @@ import { serveIngest } from "../serve.ts";
 import { exitOnStop } from "../stop.ts";
 import { type Bios, createBios } from "./bio.ts";
 import { type Capabilities, OldBridge, serves, speaking } from "./call.ts";
-import { type Bridge, bridgeReach, ingestToken, runBridge } from "./child.ts";
+import { type Bridge, bridgeReach, runBridge } from "./child.ts";
 import { personAt } from "./contact.ts";
 import { createBridgeDispatch, sendThrough } from "./dispatch.ts";
 import { createFiles } from "./files.ts";
@@ -61,10 +62,9 @@ export interface SeamDeps {
   log: Log;
   creds: Credentials;
   storage: Storage;
-  /** The org's bridge, as the org states it then. */
-  bridge: () => Promise<Bridge>;
-  /** The bearer the served ingest requires. */
-  token: string;
+  /** The org's bridge as the org states it then, on the bearer of an account's owner,
+   *  undefined for one nobody owns. */
+  bridge: (agentId: string | undefined) => Promise<Bridge>;
   knobs: () => Promise<Pick<BridgeConfig, "bios"> & RoomKnobs>;
   /** The org's ingest as the bridge reaches it, as the org states it then. */
   ingestUrl: () => Promise<string>;
@@ -77,19 +77,22 @@ export interface SeamDeps {
 export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Promise<void>> {
   const { service } = kind;
   const { root, log, creds, storage, bridge, knobs } = deps;
-  await speaking(await bridge(), kind).catch((err) => {
-    // one that is away is the probe's to say
+  await bridge(undefined).then((it) => speaking(it, kind)).catch((err) => {
+    // one that is away, or that only an agent's own bearer opens, is the probe's to say
     if (err instanceof OldBridge) throw err;
   });
 
   const reach = reachOf(service, bridge, log);
+  /** The bridge, as calls about an account go to it. */
+  const bridgeOf = async (account: string): Promise<Bridge> =>
+    await bridge((await log.connection(service, account))?.agentId);
 
   /** What each account's strangers wrote about themselves. */
   const bios = new Map<string, Bios>();
   const about = async (person: string, waitMs: number, account: string) => {
     if (!(await knobs()).bios) return undefined;
     // a bridge that is away tells of nobody now, and the line does not wait for it
-    const can = await (await bridge()).can().catch((): Capabilities => ({}));
+    const can = await bridgeOf(account).then((it) => it.can()).catch((): Capabilities => ({}));
     if (!serves(can, "people")) return undefined;
     let reads = bios.get(account);
     if (!reads) {
@@ -107,15 +110,16 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
     publish: keptToSelf(marked(log.publish, createMarks({ read, knobs })), log),
     store: log,
     files: createFiles({
-      bridge,
+      bridge: bridgeOf,
       storage,
       onError: (err) => console.error("[ingest] a file is let go:", messageOf(err)),
     }),
     read,
     about,
-    bridgeToken: deps.token,
-    held: async (session) => await statusOf(await bridge(), session) !== null,
-    self: async (session) => await selfOf(await bridge(), session),
+    bearer: async (account) =>
+      (await (account === undefined ? bridge(undefined) : bridgeOf(account))).token,
+    held: async (session, account) => await statusOf(await bridgeOf(account), session) !== null,
+    self: async (session, account) => await selfOf(await bridgeOf(account), session),
   });
   const server = await serveIngest(
     root,
@@ -139,7 +143,7 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
       const session = sessionOf(row);
       if (session === undefined) continue;
       const deps = (what: string) => ({
-        bridge,
+        bridge: () => bridgeOf(row.address),
         ingest,
         store: log,
         onError: (err: unknown) => failing(what, err),
@@ -182,26 +186,26 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
     onError: (e, err) =>
       console.error(`[dispatch] FAILED → ${e.envelope.conversation.address}:`, err),
   });
-  let where = (await bridge()).where;
-  console.error(`[dispatch] watching ${root}/data/log → ${where}`);
+  console.error(`[dispatch] watching ${root}/data/log`);
 
-  let quiet = false; // a bridge that stays away is said once, and once when it is back
+  // the accounts the bridge does not answer about: said once, and once when it does again
+  const unanswered = new Set<string>();
   const probe = createProbe({
     service,
     status: async (row) => {
-      const asked = await bridge();
-      where = asked.where;
       const session = sessionOf(row);
-      return session === undefined ? null : await statusOf(asked, session);
+      return session === undefined ? null : await statusOf(await bridge(row.agentId), session);
     },
     store: log,
-    onError: (err) => {
-      if (!quiet) console.error(`[dispatch] bridge not answering at ${where}:`, err);
-      quiet = true;
+    onError: ({ address }, err) => {
+      if (unanswered.has(address)) return;
+      unanswered.add(address);
+      console.error(`[dispatch] the bridge does not answer about ${address}: ${messageOf(err)}`);
     },
-    onAnswered: () => {
-      if (quiet) console.error(`[dispatch] bridge answering again at ${where}`);
-      quiet = false;
+    onAnswered: ({ address }) => {
+      if (unanswered.delete(address)) {
+        console.error(`[dispatch] the bridge answers about ${address} again`);
+      }
     },
   });
 
@@ -259,8 +263,7 @@ export async function runConnection(kind: BridgeKind, spec: ConnectorSpec): Prom
       log,
       creds,
       storage: store.storage(),
-      bridge: async () => await at((await knobs()).bridgeUrl),
-      token: await ingestToken(kind, bridgeUrl, creds),
+      bridge: async (agentId) => await at((await knobs()).bridgeUrl, agentId),
       knobs,
       ingestUrl: async () => ingestUrlOf(kind.service, await knobs(), (await org()).edge.port),
       engagedMinutes: async (agentId) => settingsOf(await org(), agentId).engagedMinutes,

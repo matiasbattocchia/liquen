@@ -63,6 +63,8 @@ Deno.test("pull: a bridge that is away is asked the same again; a session it doe
 
 Deno.test("pull: an account is asked when it was signed in to be", () => {
   assertEquals(pulled({ extra: { delivery: "pull" } }), true);
+  // one whose session ended has nothing to answer until it is signed in again
+  assertEquals(pulled({ extra: { delivery: "pull", state: "signed_out" } }), false);
   assertEquals(pulled({ extra: { delivery: "push" } }), false);
   assertEquals(pulled({}), false);
 });

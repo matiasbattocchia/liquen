@@ -1,14 +1,15 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import type { CredentialRow } from "../../store/credentials.ts";
 import { BRIDGES } from "../bridges.ts";
+import { DispatchError } from "../errors.ts";
 import { APP_KEY } from "../telegram/release.ts";
 import {
   answering,
   bridgeEnv,
+  bridgeKey,
   bridgeReach,
   bridgeSocket,
   childToken,
-  ingestToken,
   runnable,
 } from "./child.ts";
 
@@ -37,19 +38,62 @@ Deno.test("childToken: none until minted, minted once, the same from then on, ea
   assertEquals(await childToken(TELEGRAM, creds), "");
 });
 
-Deno.test("bridgeReach: a URL is someone else's bridge, on the secret its service shares", async () => {
+const ELSEWHERE = "http://bridge.example:8081";
+
+Deno.test("bridgeReach: a URL is someone else's bridge, on the secret its service shares for every account", async () => {
   const env = (n: string) => ({ WA_BRIDGE_TOKEN: "wa", TG_BRIDGE_TOKEN: "tg" })[n];
   const tokens: string[] = [];
   for (const kind of BRIDGES) {
-    const bridge = await bridgeReach(kind, "/org/data", vault(), env)("http://bridge.example:8081");
-    assertEquals(bridge.base, "http://bridge.example:8081");
-    assertEquals(bridge.where, "http://bridge.example:8081");
-    tokens.push(bridge.token);
+    const reach = bridgeReach(kind, "/org/data", vault(), env);
+    for (const agentId of [undefined, "ana"]) {
+      const bridge = await reach(ELSEWHERE, agentId);
+      assertEquals([bridge.base, bridge.where], [ELSEWHERE, ELSEWHERE]);
+      tokens.push(bridge.token);
+    }
   }
-  assertEquals(tokens, ["wa", "tg"]);
+  assertEquals(tokens, ["wa", "wa", "tg", "tg"]);
 });
 
-Deno.test("bridgeReach: null is the bridge liquen runs, on its socket and the vault's bearer", async () => {
+Deno.test("bridgeReach: an agent with its own key goes on it and nobody else does, each service its own; a new one counts from the next call", async () => {
+  for (const kind of BRIDGES) {
+    const creds = vault();
+    const reach = bridgeReach(kind, "/org/data", creds, () => "the org's");
+    const token = async (agentId?: string) => (await reach(ELSEWHERE, agentId)).token;
+    const keep = (agent: string, key: string) =>
+      creds.put({ key: bridgeKey(kind, agent), value: { token: key }, agentId: agent });
+    await keep("ana", "ana's");
+    for (const other of BRIDGES.filter((k) => k !== kind)) {
+      await creds.put({
+        key: bridgeKey(other, "bo"),
+        value: { token: "elsewhere" },
+        agentId: "bo",
+      });
+    }
+    assertEquals(
+      [await token("ana"), await token("bo"), await token()],
+      ["ana's", "the org's", "the org's"],
+    );
+    await keep("ana", "ana's next");
+    assertEquals(await token("ana"), "ana's next");
+  }
+});
+
+Deno.test("bridgeReach: an account with no key to go on is refused before anything is asked, naming what is missing", async () => {
+  for (const kind of BRIDGES) {
+    const creds = vault();
+    await creds.put({ key: bridgeKey(kind, "ana"), value: { token: "ana's" }, agentId: "ana" });
+    const reach = bridgeReach(kind, "/org/data", creds, () => undefined);
+    assertEquals((await reach(ELSEWHERE, "ana")).token, "ana's");
+    await assertRejects(
+      () => reach(ELSEWHERE, "bo"),
+      DispatchError,
+      `no key for ${ELSEWHERE}: ${kind.tokenEnv} is unset, and the vault holds none of bo's own`,
+    );
+    await assertRejects(() => reach(ELSEWHERE, undefined), DispatchError, `${kind.tokenEnv} is`);
+  }
+});
+
+Deno.test("bridgeReach: null is the bridge liquen runs, on its socket and the vault's one bearer", async () => {
   const dir = await Deno.makeTempDir();
   await Deno.mkdir(`${dir}/run`);
   const creds = vault();
@@ -63,9 +107,12 @@ Deno.test("bridgeReach: null is the bridge liquen runs, on its socket and the va
     },
   );
   try {
-    const bridge = await bridgeReach(TELEGRAM, dir, creds, () => "never read")(null);
+    // a key an agent has to a bridge elsewhere is not this one's
+    await creds.put({ key: bridgeKey(TELEGRAM, "ana"), value: { token: "ana's" }, agentId: "ana" });
+    const reach = bridgeReach(TELEGRAM, dir, creds, () => "never read");
+    const bridge = await reach(null, "ana");
     assertEquals(bridge.where, `${dir}/run/telegram.bridge.sock`);
-    assertEquals(bridge.token, token);
+    assertEquals([bridge.token, (await reach(null, undefined)).token], [token, token]);
     const res = await bridge.fetch(`${bridge.base}/sessions/549`, {
       headers: { authorization: `Bearer ${bridge.token}` },
     });
@@ -90,10 +137,10 @@ Deno.test("bridgeReach: what a bridge can do is asked once for a while, and agai
     const reach = bridgeReach(TELEGRAM, "/org/data", vault(), () => "t");
     const url = `http://127.0.0.1:${server.addr.port}`;
     for (let i = 0; i < 2; i++) {
-      await assertRejects(async () => await (await reach(url)).can());
+      await assertRejects(async () => await (await reach(url, undefined)).can());
     }
     for (let i = 0; i < 3; i++) {
-      assertEquals(await (await reach(url)).can(), { contract: "2.1", people: {} });
+      assertEquals(await (await reach(url, undefined)).can(), { contract: "2.1", people: {} });
     }
     assertEquals(asked, 3);
   } finally {
@@ -101,21 +148,25 @@ Deno.test("bridgeReach: what a bridge can do is asked once for a while, and agai
   }
 });
 
-Deno.test("ingestToken: the vault's for the bridge liquen runs, the shared secret for another; none refuses to bind", async () => {
-  const creds = vault();
-  const own = await ingestToken(WHATSAPP, null, creds, () => "never read");
-  assertEquals(own, await childToken(WHATSAPP, creds));
-  assertEquals(await ingestToken(WHATSAPP, "http://b", creds, () => "shared"), "shared");
-  await assertRejects(
-    () => ingestToken(WHATSAPP, "http://b", creds, () => undefined),
-    Error,
-    "WA_BRIDGE_TOKEN unset",
+Deno.test("bridgeReach: what a bridge told one bearer it can do is not taken for what it tells another", async () => {
+  const server = Deno.serve(
+    { port: 0, hostname: "127.0.0.1", onListen: () => {} },
+    (req) =>
+      req.headers.get("authorization") === "Bearer ana's"
+        ? Response.json({ contract: "2.1", people: {} })
+        : Response.json({ code: "unauthorized" }, { status: 401 }),
   );
-  await assertRejects(
-    () => ingestToken(TELEGRAM, "http://b", creds, () => ""),
-    Error,
-    "TG_BRIDGE_TOKEN unset",
-  );
+  try {
+    const creds = vault();
+    await creds.put({ key: bridgeKey(TELEGRAM, "ana"), value: { token: "ana's" }, agentId: "ana" });
+    const reach = bridgeReach(TELEGRAM, "/org/data", creds, () => "another");
+    const url = `http://127.0.0.1:${server.addr.port}`;
+    await assertRejects(async () => await (await reach(url, "bo")).can());
+    assertEquals(await (await reach(url, "ana")).can(), { contract: "2.1", people: {} });
+    await assertRejects(async () => await (await reach(url, "bo")).can());
+  } finally {
+    await server.shutdown();
+  }
 });
 
 Deno.test("runnable: a bridge of liquen's own needs a release and what it is started with; one someone else runs, neither", async () => {

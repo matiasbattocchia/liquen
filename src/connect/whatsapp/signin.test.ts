@@ -30,10 +30,15 @@ function pairing(t: TicketRow, first: Pairing, ...polls: Route[]) {
     "GET /sessions/pending/p7": each(...polls),
   });
   const gate = fakeGate([t]);
-  const flow = createWhatsappSignIn({ door: () => Promise.resolve(at.door), pollMs: 1 });
+  const doors: (string | undefined)[] = []; // whose each door asked for was
+  const door = (_ctx: FlowCtx, agentId: string | undefined) => {
+    doors.push(agentId);
+    return Promise.resolve(at.door);
+  };
+  const flow = createWhatsappSignIn({ door, pollMs: 1 });
   const run = () => flow.run!(t, {} as FlowCtx, gate, new AbortController().signal);
   const creates = () => at.calls.filter((c) => c.path === "/sessions").map((c) => c.body!);
-  return { ...at, gate, run, creates };
+  return { ...at, gate, run, creates, doors };
 }
 
 Deno.test("WhatsApp QR: every code once, the pairing noted, and the number lands on its ticket's agent", async () => {
@@ -48,7 +53,7 @@ Deno.test("WhatsApp QR: every code once, the pairing noted, and the number lands
     "2@qr-two",
   ]);
   assertEquals(p.gate.seen.landed, [{ ticket: "t1", account: "5491100000000" }]);
-  assertEquals(p.connections[0].agentId, "ana");
+  assertEquals([p.connections[0].agentId, p.doors], ["ana", ["ana"]]);
 });
 
 Deno.test("WhatsApp by number: it rides the pairing, and the code to type is the word", async () => {
