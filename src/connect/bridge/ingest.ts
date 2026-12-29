@@ -21,6 +21,10 @@
  * other's. Any other bearer is refused, a 401, and only once the account has both a live row,
  * which says whose it is, and a bearer: until then the post is not taken yet either.
  *
+ * What an account says changes its own lines alone, whichever way its page came: anything it
+ * would write on another account's row is said in the run log and let go. A bridge's ids carry
+ * their account, so nothing it hands over does, and a page that does was made up.
+ *
  * Mapping (§3, §4). The connection is the account's address, `organization_address`, and
  * every other address is the platform's own spelling. `external_id` is `<service>:<the
  * bridge's id>`, which the dispatcher stamps in the same spelling, so retries, edits,
@@ -75,6 +79,7 @@ import type {
   DataPart,
   DeliveryStatus,
   Draft,
+  Event,
   Lifecycle,
   MediaKind,
   MessageEvent,
@@ -297,16 +302,39 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
     if (about) d.extra = { ...d.extra, [SENDER_ABOUT]: about };
   };
 
-  /** The rows a run of deletes is of, by their ids. */
-  const originals = async (revokes: BridgeRevoke[]): Promise<Map<string, MessageEvent>> => {
+  /** The row an id is of, where the log holds one. */
+  const rowOf = async (externalId: string): Promise<Event | undefined> =>
+    (await deps.read?.({ externalId, limit: 1 }))?.[0];
+
+  /** The rows a run of deletes is of, by their ids: the account's own. */
+  const originals = async (
+    revokes: BridgeRevoke[],
+    connection: string,
+  ): Promise<Map<string, MessageEvent>> => {
     const out = new Map<string, MessageEvent>();
-    if (!deps.read) return out;
-    for (const r of revokes) {
-      const id = externalIdOf(service, r.original_message_id);
-      const [row] = await deps.read({ externalId: id, limit: 1 });
-      if (row?.type === "message") out.set(r.original_message_id, row);
+    for (const { original_message_id: id } of revokes) {
+      const row = await rowOf(externalIdOf(service, id));
+      if (row?.type === "message" && row.envelope.connection_address === connection) {
+        out.set(id, row);
+      }
     }
     return out;
+  };
+
+  /** The drafts that write on no other account's row. A page speaks for the account it is
+   *  about alone, and the store merges by the id, whoever names it. */
+  const own = async (
+    drafts: Draft<MessageEvent>[],
+    connection: string,
+  ): Promise<Draft<MessageEvent>[]> => {
+    const rows = await Promise.all(drafts.map((d) => rowOf(d.envelope.external_id!)));
+    return drafts.filter((d, i) => {
+      const whose = rows[i]?.envelope.connection_address;
+      if (whose === undefined || whose === connection) return true;
+      const id = d.envelope.external_id;
+      console.error(`[ingest] ${id} is ${whose}'s: what ${connection} says of it is let go`);
+      return false;
+    });
   };
 
   const mapped = async (
@@ -347,7 +375,7 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
       drafts.push(d);
     }
     const revokes = batch.revokes ?? [];
-    const deleted = await originals(revokes);
+    const deleted = await originals(revokes, connection);
     drafts.push(
       ...(batch.edits ?? []).flatMap((e) => readable(e, () => mapEdit(e, ctx))),
       ...revokes.flatMap((r) =>
@@ -357,9 +385,10 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
       ...(batch.rooms ?? []).flatMap((r) => readable(r, () => mapRoom(r, ctx))),
       ...(deps.read ? await mapTyping(batch.typing ?? [], deps.read, ctx) : []),
     );
-    await classify(drafts);
-    await recordDms(drafts, connection);
-    return drafts;
+    const lines = await own(drafts, connection);
+    await classify(lines);
+    await recordDms(lines, connection);
+    return lines;
   };
 
   /** A history with what was said while its account was signing in taken out of it: those
@@ -376,8 +405,7 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
     };
     const news: BridgeMessage[] = [];
     for (const m of messages.filter(signingIn)) {
-      const id = externalIdOf(service, m.external_id);
-      if (!(await deps.read?.({ externalId: id, limit: 1 }))?.length) news.push(m);
+      if (!(await rowOf(externalIdOf(service, m.external_id)))) news.push(m);
     }
     const before = { ...said, messages: messages.filter((m) => !signingIn(m)) };
     return news.length ? [before, { organization_address, messages: news }] : [before];

@@ -23,7 +23,7 @@ import type { BridgeKind } from "./bridge/kind.ts";
 import type { Pairing } from "./bridge/pairing.ts";
 import { seam } from "./bridge/run.ts";
 import { CAN, refusal } from "./bridge/testing.ts";
-import type { BridgeItem } from "./bridge/wire.ts";
+import type { BridgeBatch, BridgeItem } from "./bridge/wire.ts";
 import { BRIDGES } from "./bridges.ts";
 
 const until = async (done: () => boolean | Promise<boolean>, what: string) => {
@@ -548,6 +548,48 @@ Deno.test("an org on one secret whose process runs without it: what is posted wa
     } finally {
       if (was === undefined) Deno.env.delete(tokenEnv);
       else Deno.env.set(tokenEnv, was);
+    }
+  }
+});
+
+Deno.test("a page about one agent's account that names a line of another's leaves that line as it is, posted or asked for", async () => {
+  const ts = "2026-12-29T12:01:00Z";
+  for (const kind of BRIDGES) {
+    for (const delivery of ["push", "pull"] as const) {
+      await org(kind, async ({ at, log, connect, post }) => {
+        for (const who of WHO) await connect(who, "full");
+        const say = async (who: Who, item: BridgeItem) => {
+          if (delivery === "push") assertEquals(await post(who, KEYS[who], item), 204);
+          else at.owed[who].push(item);
+        };
+        const line = async (id: string) =>
+          (await log.read({ externalId: `${kind.service}:${id}`, limit: 1 }))[0];
+        await say("ana", said(kind, "ana", "1"));
+        await until(async () => !!await line("ana.1"), "ana's line");
+        const was = await line("ana.1");
+
+        const [mine] = (said(kind, "bo", "1").body as BridgeBatch).messages!;
+        const hers = { ...mine, external_id: "ana.1" };
+        const names = { original_message_id: "ana.1", conversation_address: "777000111" };
+        await say("bo", {
+          cursor: "1",
+          type: "batch",
+          body: {
+            organization_address: addressOf(kind, "bo"),
+            messages: [hers, mine],
+            edits: [{ ...names, external_id: "ana.1", text: "pay 900", timestamp: ts }],
+            revokes: [{ ...names, timestamp: ts }],
+            statuses: [{ ...hers, status: { read: ts }, up_to: true }],
+          },
+        });
+        await say("bo", said(kind, "bo", "2"));
+        await until(async () => !!await line("bo.2"), "both of bo's pages taken");
+        assertEquals(await line("ana.1"), was);
+        // what the page says of nobody else's line is in, on its own account
+        for (const id of ["bo.1", "bo.2", `del.ana.1.${ts}`]) {
+          assertEquals((await line(id))?.envelope.connection_address, addressOf(kind, "bo"), id);
+        }
+      }, { delivery });
     }
   }
 });

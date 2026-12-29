@@ -1895,7 +1895,10 @@ Deno.test("a delete whose chat the platform does not name lands where its messag
   const held = {
     ...textMessage(),
     type: "message",
-    envelope: { conversation: { address: "123-456@g.us", kind: "group" } },
+    envelope: {
+      connection_address: batch().organization_address,
+      conversation: { address: "123-456@g.us", kind: "group" },
+    },
     extra: { muted: true, community: "Vecinos", backfill: true },
   } as unknown as Event;
   const read =
@@ -1968,22 +1971,23 @@ Deno.test("what acts on a message the log does not hold: a line lands naming it,
 });
 
 /** An ingest of `service` on a log of its own, whose account is `batch()`'s. `said` posts a
- *  batch, `states` answers each line of a chat with its state and when it was read. */
+ *  batch, `states` answers each line of a chat with its state and when it was read, `pages`
+ *  how many times a chat was read back. */
 async function onLog(
   service: "whatsapp" | "telegram",
   body: (at: {
     said: (over: Partial<BridgeBatch>) => Promise<void>;
     states: (chat: string) => Promise<Record<string, unknown[]>>;
-    reads: () => number;
+    pages: () => number;
   }) => Promise<void>,
 ) {
   const dir = await Deno.makeTempDir();
   const log = await openLog(dir);
   try {
     await log.upsertConnections([{ service, address: batch().organization_address }]);
-    let reads = 0;
+    let pages = 0;
     const read: Reader["read"] = (q) => {
-      reads++;
+      if (q?.conversation) pages++;
       return log.read(q);
     };
     const { handler } = harness({ publish: log.publish.bind(log), read }, service);
@@ -1996,7 +2000,7 @@ async function onLog(
             [e.status?.state, e.status?.read_at],
           ]),
         ),
-      reads: () => reads,
+      pages: () => pages,
     });
   } finally {
     await log.close();
@@ -2062,7 +2066,7 @@ Deno.test("a receipt that speaks for its chat reaches the lines before it, those
 });
 
 Deno.test("a receipt goes back as far as the last one, over the lines it comes with", async () => {
-  await onLog("telegram", async ({ said, states, reads }) => {
+  await onLog("telegram", async ({ said, states, pages }) => {
     const lines = (from: number, to: number) =>
       Array.from(
         { length: to - from + 1 },
@@ -2081,10 +2085,10 @@ Deno.test("a receipt goes back as far as the last one, over the lines it comes w
     };
     await said({ messages: lines(1, 252), statuses: [receipt(250, "T1")] });
     assertEquals(await count(), [250, 0, 2]);
-    const before = reads();
+    const before = pages();
     await said({ messages: lines(253, 260), statuses: [receipt(260, "T2")] });
     assertEquals(await count(), [250, 10, 0]);
-    assertEquals(reads() - before, 2); // the line it names, and one page
+    assertEquals(pages() - before, 1);
   });
 });
 

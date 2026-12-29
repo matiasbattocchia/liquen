@@ -723,7 +723,8 @@ and the community it belongs to. The crowd rule (`connect/marks.ts`) reads the c
 drops them; the community stays as `extra.community`. A room's change is the room's own line
 (§1) from whoever made it, and its identity is the change itself, so a batch handed over
 again merges. An echo of our send merges by its id, and a line typed on the phone is the
-account speaking.
+account speaking. It all merges into the account's own lines: what one account says of a line
+of another's is let go.
 
 **Mind surfaces.** On an account an agent owns, its chat with itself is `mirrors.self`, and a
 member's direct chat is recorded as `mirrors.dms` the first time they write there, before
