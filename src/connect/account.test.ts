@@ -342,12 +342,16 @@ Deno.test("connectAccount: a session the gateway ended ends here, is no longer r
         (await log.connection(kind.service, addressOf(kind, "ana")))?.extra?.state;
       await connect("ana", "full");
       at.open.clear();
+      const pairings = () => at.asked.filter((a) => a.what === "POST /sessions").length;
+      const paired = pairings();
       await restart();
       await until(async () => await state() === "signed_out", "the row says it ended");
       await restart();
-      at.asked.splice(0);
+      const asked = at.asked.length;
       await new Promise((r) => setTimeout(r, 200));
-      assertEquals(at.asked.filter((a) => a.what.endsWith("/pull")), []);
+      assertEquals(at.asked.slice(asked).filter((a) => a.what.endsWith("/pull")), []);
+      // whoever ended it may have meant to: it is paired again by nobody but its connector
+      assertEquals(pairings(), paired);
 
       await connect("ana", "full");
       assertEquals([await state(), at.open.size], ["connected", 1]);
