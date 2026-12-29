@@ -9686,6 +9686,9 @@ code. Left out on purpose:
 
 - A knob for how the key is chosen, or a list of keys in the config: the vault row's name says
   whose it is, and it goes with its agent.
+- The key handed to `connectAccount`. It had to be handed over again for every account whenever
+  it changed, and until then the old one was spent. The connector files it once, by the name
+  the seam gives (`bridgeKey`), where it files whatever else that key opens.
 - The agent's name in the pairing (`agent_id`). Whose an account is stays liquen's to say, and
   open-bsp-gotd answers `flood` for minutes to a number tried again under another one.
 - Changing a mode without pairing again. It would be a second way in beside the sign-in's, and

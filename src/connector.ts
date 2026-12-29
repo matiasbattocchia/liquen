@@ -27,6 +27,7 @@ export { checkTokenArgs, connectToken, tokenKey } from "./connect/token/grant.ts
 export type { TokenArgs, TokenDeps } from "./connect/token/grant.ts";
 export { connectAccount, disconnectAccount } from "./connect/account.ts";
 export type { Account, AccountDeps } from "./connect/account.ts";
+export { bridgeKey } from "./connect/bridge/child.ts";
 export type { Mode } from "./store/connections.ts";
 export type { AgentChange } from "./roster.ts";
 export { callbackAddress, ingestAddress, localBase, reachLine } from "./edge.ts";

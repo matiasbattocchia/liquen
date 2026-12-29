@@ -629,21 +629,24 @@ connector that provisions the org's agents connects them itself (`connect/accoun
 the seam):
 
 ```ts
+const key = bridgeKey({ service: "whatsapp" }, "ana");
+await creds.put({ key, value: { token }, agentId: "ana" });
 const address = await connectAccount(
   { root, log, creds },
-  { service: "whatsapp", agent: "ana", phone: "+5491100000000", mode: "self", key },
+  { service: "whatsapp", agent: "ana", phone: "+5491100000000", mode: "self" },
 );
 await disconnectAccount({ root, log, creds }, { service: "whatsapp", address });
 ```
 
-It lands as every sign-in does (below), and `key` is kept as the agent's own. The service is
-declared when it is new, and enabled when its last account had left it disabled. Both may be
-said again: an account that stands as it is asked for is left alone, another `mode` pairs it
-again, and one that is gone is ended already. So the connector says what should be, at each
-start and at each change, and reads what stands off the rows (`extra.phone` is the number an
-account was paired by). A bridge that asks for a scan or a code does not hold the account, and
-`connectAccount` throws that sentence. One that may hold it later is asked again by the
-connector, when it sees fit.
+The agent's own key is a vault row the connector files, and files again when the key changes:
+the vault is read at each call, so the new one counts from the next. The account lands as
+every sign-in does (below). The service is declared when it is new, and enabled when its last
+account had left it disabled. Both ends may be said again: an account that stands as it is
+asked for is left alone, another `mode` pairs it again, and one that is gone is ended already.
+So the connector says what should be, at each start and at each change, and reads what stands
+off the rows (`extra.phone` is the number an account was paired by). A bridge that asks for a
+scan or a code does not hold the account, and `connectAccount` throws that sentence. One that
+may hold it later is asked again by the connector, when it sees fit.
 
 **A session is a stream, and there is one way in.** The bridge owes an account's traffic in
 the order it happened: batches of messages, edits, deletes, receipts, room lines and

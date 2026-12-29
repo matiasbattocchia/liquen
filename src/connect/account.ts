@@ -5,7 +5,8 @@
  * It lands as every sign-in through a bridge does (`bridge/pairing.ts`), and nobody can be
  * asked for a scan or a code, so the bridge has to hold the account already and answer the
  * pairing `paired` at once: a gateway to accounts signed in elsewhere. Each agent goes there
- * on its own key (`bridge/child.ts`), or on the org's.
+ * on its own key, which the connector keeps in the vault under its name (`bridgeKey`,
+ * `bridge/child.ts`), or on the org's.
  *
  * Both ends may be said again: an account that stands as it is asked for is left as it is,
  * and one that is gone is ended already. So a connector says what should be at every start
@@ -17,7 +18,6 @@ import { moved, reconcile } from "../reload.ts";
 import { type ConnectionRow, type Mode, modeOf } from "../store/connections.ts";
 import type { Credentials } from "../store/credentials.ts";
 import type { Log } from "../store/log.ts";
-import { bridgeKey } from "./bridge/child.ts";
 import { bridgeSpec } from "./bridge/config.ts";
 import type { BridgeKind } from "./bridge/kind.ts";
 import { dropped, follow, land, openPairing } from "./bridge/pairing.ts";
@@ -45,10 +45,6 @@ export interface Account {
   /** Its number, country code included. */
   phone: string;
   mode: Mode;
-  /** The agent's own key to the bridge, kept in the vault as `<service>:bridge:<agent>`:
-   *  every account of its on the service is spoken about on it from the next call on. It
-   *  leaves the vault with the agent. Absent: the one kept, else the org's. */
-  key?: string;
 }
 
 const kindOf = (service: string): BridgeKind => {
@@ -70,14 +66,13 @@ export async function connectAccount(
   { root, log, creds }: AccountDeps,
   account: Account,
 ): Promise<string> {
-  const { service, agent, mode, key } = account;
+  const { service, agent, mode } = account;
   const kind = kindOf(service);
   const refused = modeRefused(account);
   if (refused) throw refused;
   if (!(await log.agents()).some((a) => a.agentId === agent)) {
     throw new Error(`no agent "${agent}": an account is connected for an agent on the roster`);
   }
-  if (key) await creds.put({ key: bridgeKey(kind, agent), value: { token: key }, agentId: agent });
   const standing = (await log.connections()).find((row) => stands(row, account));
   if (standing) return standing.address;
   await enabled(root, log, service);
