@@ -5413,6 +5413,7 @@ async function judging(
       docs: string;
     },
   ) => Promise<void>,
+  text = `{"reason":"r","color":"${color}"}`,
 ) {
   const dir = await Deno.makeTempDir();
   const log = await orgLog(dir);
@@ -5422,9 +5423,7 @@ async function judging(
   const decision: ModelTransport = (params) => {
     judged++;
     asked.push(params);
-    return Promise.resolve(
-      canned([{ kind: "assistant", text: `{"reason":"r","color":"${color}"}` }]),
-    );
+    return Promise.resolve(canned([{ kind: "assistant", text }]));
   };
   const { transport, calls } = scripted([]);
   const config: AgentConfig = {
@@ -5501,6 +5500,31 @@ Deno.test("decision: a red room is judged once, and the mind stays asleep on it"
     assertEquals(thought(), 0);
     assertEquals((await log.read({ types: ["light"] })).length, 1);
   });
+});
+
+Deno.test("decision: an answer that cannot be read is asked for once, and leaves the room to the ladder as it stands", async () => {
+  const error = console.error;
+  const said: string[] = [];
+  console.error = (line: string) => said.push(line);
+  try {
+    await judging("yellow", async ({ log, ports, config, judged, thought }) => {
+      await log.publish(lookedNow());
+      await log.publish(worldMsg("5491133", "estoy abajo"));
+      assertEquals(await xi(config, ports), "ignore");
+      assertEquals(await xi(config, ports), "ignore");
+      assertEquals(judged(), 1); // the same news is not paid for again
+      assertEquals(said.filter((line) => line.startsWith("[decision]")).length, 1);
+      // a line after it is news nobody judged
+      await log.publish(worldMsg("5491133", "¿bajás?"));
+      assertEquals(await xi(config, ports), "ignore");
+      assertEquals(judged(), 2);
+      assertEquals(thought(), 0);
+      // and the digest counts it all, as with no judge
+      assertEquals(await xi({ ...config, digestAfterMessages: 2 }, ports), "think");
+    }, "They can wait: yellow.");
+  } finally {
+    console.error = error;
+  }
 });
 
 Deno.test("decision: a light behind a failed turn keeps the idle — the failure is still the window's last word", async () => {

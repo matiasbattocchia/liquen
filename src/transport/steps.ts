@@ -41,6 +41,7 @@ export interface Request {
   input: Step[];
   system_instruction?: string;
   tools?: Interactions.Tool[];
+  response_format?: Interactions.TextResponseFormat;
   generation_config: Interactions.GenerationConfig;
 }
 
@@ -60,6 +61,8 @@ export function toRequest(
   meta?: CallMeta,
 ): Request {
   const effort = params.output_config?.effort as Effort | undefined;
+  // the shape an answer is asked for in (judge.ts): the same JSON schema, under the wire's name
+  const format = params.output_config?.format;
   const system = typeof params.system === "string"
     ? params.system
     : params.system?.map((b) => b.text).join("\n\n");
@@ -79,6 +82,9 @@ export function toRequest(
     input: params.messages.flatMap((m) => stepsOf(m, names)),
     ...(system ? { system_instruction: system } : {}),
     ...(tools.length ? { tools } : {}),
+    ...(format
+      ? { response_format: { type: "text", mime_type: "application/json", schema: format.schema } }
+      : {}),
     generation_config: {
       max_output_tokens: params.max_tokens,
       // the wire takes `auto` or `none`; `auto` is the one that returns summaries

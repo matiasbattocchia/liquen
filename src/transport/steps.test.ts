@@ -1,5 +1,6 @@
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import type Anthropic from "@anthropic-ai/sdk";
+import { judge } from "../judge.ts";
 import { assemble, type Event, THINKING_LEVEL, toMessage, toRequest } from "./steps.ts";
 
 const params = (
@@ -52,6 +53,38 @@ Deno.test("toRequest: tools, output cap and effort take the wire's names", () =>
   // the catalog's five depths collapse onto the wire's top from `high` up
   assertEquals(THINKING_LEVEL.xhigh, "high");
   assertEquals(THINKING_LEVEL.max, "high");
+});
+
+Deno.test("toRequest: the shape an answer is asked for in reaches the wire, and none where none is asked", async () => {
+  let asked: Anthropic.MessageCreateParamsNonStreaming | undefined;
+  // the judge's own request, the one call that asks for a shape
+  await judge(
+    (p) => {
+      asked = p as Anthropic.MessageCreateParamsNonStreaming;
+      return Promise.resolve(
+        { content: [{ type: "text", text: '{"reason":"r","color":"red"}' }] } as Anthropic.Message,
+      );
+    },
+    { model: "gemini-3.5-flash-lite", effort: "low" },
+    "sort the news",
+    "Room: …",
+  );
+  const r = toRequest(asked!);
+  assertEquals(r.response_format, {
+    type: "text",
+    mime_type: "application/json",
+    schema: {
+      type: "object",
+      properties: {
+        reason: { type: "string" },
+        color: { type: "string", enum: ["green", "yellow", "red"] },
+      },
+      required: ["reason", "color"],
+      additionalProperties: false,
+    },
+  });
+  assertEquals(r.generation_config.thinking_level, "low");
+  assertEquals("response_format" in toRequest(params()), false);
 });
 
 Deno.test("toRequest: an assistant message explodes into one step per block, ids and signatures kept", () => {

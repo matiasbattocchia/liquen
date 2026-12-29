@@ -146,7 +146,7 @@ Deno.test("answerOf: a color and a reason, or nothing", () => {
   assertEquals(answerOf("not json"), undefined);
 });
 
-Deno.test("judge: one structured call, metered as a decision; a failure judges nothing", async () => {
+Deno.test("judge: one structured call, metered as a decision; a failure judges nothing, and an answer that cannot be read is a yellow", async () => {
   const asked: { params: Parameters<ModelTransport>[0]; kind?: string }[] = [];
   const answering = (text: string): ModelTransport => (params, _e, meta) => {
     asked.push({ params, kind: meta?.kind });
@@ -178,10 +178,22 @@ Deno.test("judge: one structured call, metered as a decision; a failure judges n
   assertEquals(config?.effort, "low");
   assertEquals(config?.format?.type, "json_schema");
   const error = console.error;
-  console.error = () => {};
+  const said: string[] = [];
+  console.error = (line: string) => said.push(line);
   try {
     const failing: ModelTransport = () => Promise.reject(new Error("overloaded"));
     assertEquals(await judge(failing, { model: "m", effort: null }, "i", "s"), undefined);
+    assertEquals(said, ["[decision] the judge failed: overloaded"]);
+    // an answer that is no judgment, or none at all, was paid for: yellow, which leaves the
+    // ladder as it is and covers the news
+    for (const text of ["They can wait: yellow.", '{"reason":"cut', ""]) {
+      said.length = 0;
+      const j = await judge(answering(text), { model: "m", effort: null }, "i", "s");
+      assertEquals(j?.color, "yellow");
+      assertEquals(said, [
+        "[decision] m's answer could not be read: the room waits for the next look",
+      ]);
+    }
   } finally {
     console.error = error;
   }

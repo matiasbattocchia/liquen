@@ -201,7 +201,9 @@ has hysteresis: whoever holds it keeps it until the judge lights the other way. 
 agent holds wakes it on any news but red, the goodbye; a room the principal holds stays
 theirs on anything but green; a room nobody holds goes by its color. News the judge has
 not lit, because the call failed or has not run, goes by the floor alone, and with the
-model off the ladder is as it stands above.
+model off the ladder is as it stands above. An answer that cannot be read is said in the run
+log and lights the room yellow, which the ladder weighs the same way: a failed call is made
+again at the next look, but this one was paid for, and the same lines would get it again.
 The judge works at every hour, so it is what lets a room pull in an agent that is not in
 it, and what keeps an engaged one from answering a goodbye; at night a green is the one way
 the world wakes the mind. Nothing is judged for a named session, or when a summons, an

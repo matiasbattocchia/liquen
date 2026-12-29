@@ -8,8 +8,8 @@
  * who holds the floor there, the day's calendar, and the principal's standing word, which
  * is the agent's own notes about people and rooms (`standingOf`, `aboutOf`). Its words are
  * `system/decision.md`, an org's own copy like every instruction. Its answer is structured
- * (a reason, then a color), and a call that fails or answers out of shape judges nothing:
- * the room falls back to the ladder as if no model were configured.
+ * (a reason, then a color). A call that fails judges nothing, and an answer that cannot be
+ * read is a yellow: either way the room goes by the ladder as if no model were configured.
  *
  * What it writes is a `light` row (types.ts), in the mind's room: `xi` sets lights aside
  * from the window before any rule reads it, so a light is never news and never input.
@@ -196,9 +196,12 @@ function floorOf(lines: MessageEvent[], seat: Seat, clock: Clock): string {
   return "Nobody on your side has spoken here in these lines: nobody on your side holds the floor.";
 }
 
-/** Ask the model for one room's light; nothing when the call fails or answers out of shape.
- *  The instruction and the standing word are the same for every room an agent judges, so
- *  the system closes on a cache mark and a burst of rooms reads it back. */
+/** Ask the model for one room's light; nothing when the call fails, which costs nothing and
+ *  is made again at the next look. An answer that cannot be read was paid for, and the same
+ *  lines would get it again, so it is a yellow: the ladder weighs yellow as it weighs news
+ *  with no light, and the light covers the news. The instruction and the standing word are
+ *  the same for every room an agent judges, so the system closes on a cache mark and a burst
+ *  of rooms reads it back. */
 export async function judge(
   transport: ModelTransport,
   { model, effort }: { model: string; effort: Effort | null },
@@ -226,8 +229,12 @@ export async function judge(
       { kind: "decision" },
       signal,
     );
-    const text = message.content.find((b) => b.type === "text")?.text;
-    return text === undefined ? undefined : answerOf(text);
+    const judgment = answerOf(message.content.find((b) => b.type === "text")?.text ?? "");
+    if (judgment) return judgment;
+    console.error(
+      `[decision] ${model}'s answer could not be read: the room waits for the next look`,
+    );
+    return { color: "yellow", reason: "the judge's answer could not be read" };
   } catch (err) {
     if (!signal?.aborted) console.error(`[decision] the judge failed: ${(err as Error).message}`);
     return undefined;

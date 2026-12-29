@@ -9696,6 +9696,24 @@ Open:
 - A gateway that serves no `people` never says what an account is called, so its row and its
   note carry the address alone.
 
+### The judge works on Google (2026-12-29) — FIXED, not run live
+
+The decision model asks for its answer in a shape, and its prompt says nothing of JSON since
+the shape does. The Google edge carried the request's effort and not the shape, so a Gemini
+judge would have answered in prose: nothing read, nothing said, no light, and the same news
+paid for again at every look. The shape now goes as the Interactions API takes it,
+`response_format` with the JSON schema.
+
+The answer that cannot be read had the same loop on either provider, for a cut one or a
+model that ignores the shape. It is said in the run log and lights the room yellow, which the
+ladder weighs as it weighs news with no light. A third state, a light with no color, would
+have been a new thing for every reader of lights to know, for the same result. The words of
+the answer stay out of the run log: they are about somebody's chats. A call that fails is
+still made again at the next look, since it costs nothing.
+
+Open: a call on a real Gemini, to see it answer in the shape at `low` within the cap of 1,024
+tokens, which counts its thinking there.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones
