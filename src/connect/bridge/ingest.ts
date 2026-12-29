@@ -19,7 +19,9 @@
  * A post is taken on one bearer alone, the one the account it names is spoken about with
  * (`child.ts`), so whoever holds an agent's own writes on that agent's accounts and on no
  * other's. Any other bearer is refused, a 401, and only once the account has both a live row,
- * which says whose it is, and a bearer: until then the post is not taken yet either.
+ * which says whose it is, and a bearer: until then the post is not taken yet either. Whoever
+ * posts may be anybody then, so a post not taken yet is answered that alone, and why is said
+ * in the run log.
  *
  * What an account says changes its own lines alone, whichever way its page came: anything it
  * would write on another account's row is said in the run log and let go. A bridge's ids carry
@@ -146,6 +148,8 @@ export interface BridgeIngestDeps {
   /** What the platform calls a session's account, for a row that names it nothing. Absent ⇒
    *  its own messages name it. */
   self?: (session: string, account: string) => Promise<{ name?: string; username?: string }>;
+  /** Told why a post is not taken yet, at each one. Whoever posted is not. */
+  onError?: (err: unknown) => void;
   now?: () => string;
 }
 
@@ -490,7 +494,8 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
       // asked before the bearer is, which a landing in between would change
       const landed = account === undefined || !deps.store || await live(account);
       if (await deps.bearer(account) === bearer) continue;
-      if (!landed) throw new Error(`${service} ${account} is nobody's yet`);
+      // said in the run log, where a poster nobody knows yet has no word: not which account
+      if (!landed) throw new Error("its account is nobody's yet, as while a sign-in lands");
       return false;
     }
     return true;
@@ -511,7 +516,8 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
       if (!(await theirs(bearer, page.items))) return text(401, "unauthorized");
       await take(page);
     } catch (err) {
-      return text(503, err instanceof Error ? err.message : String(err));
+      deps.onError?.(err);
+      return text(503, "not taken yet: post it again");
     }
     return new Response(null, { status: 204 });
   };

@@ -152,6 +152,8 @@ interface World {
   restart: () => Promise<void>;
   post: (who: Who, token: string, item?: BridgeItem) => Promise<number>;
   lines: () => Promise<string[]>;
+  /** The run log, a line each. */
+  run: string[];
 }
 
 /** An org on a gateway of `kind`, its connection running with the secret `env` answers alone in
@@ -186,7 +188,8 @@ async function org(
       engagedMinutes: () => Promise.resolve(0),
     });
   const { error } = console;
-  console.error = () => {};
+  const run: string[] = [];
+  console.error = (...said) => run.push(said.join(" "));
   let stop: (() => Promise<void>) | undefined;
   try {
     await members(log, ...WHO);
@@ -200,6 +203,7 @@ async function org(
       kind,
       at,
       log,
+      run,
       file,
       connect: (agent, mode, phone = `+${PHONES[agent]}`) =>
         connectAccount(deps, { service, agent, mode, phone }),
@@ -445,7 +449,7 @@ Deno.test("disconnectAccount: the last account of a service disables it, and con
 
 Deno.test("an account whose agent has no key, in an org with no secret of its own, is spoken about on no key at all, and a post about it waits", async () => {
   for (const kind of BRIDGES) {
-    await org(kind, async ({ at, connect, post, lines }) => {
+    await org(kind, async ({ at, run, connect, post, lines }) => {
       await assertRejects(
         () => connect("ana", "full"),
         Error,
@@ -454,6 +458,10 @@ Deno.test("an account whose agent has no key, in an org with no secret of its ow
       assertEquals(at.asked, []);
       for (const token of ["undefined", KEYS.ana]) assertEquals(await post("ana", token), 503);
       assertEquals([await post("ana", ""), await lines()], [401, []]);
+      // a gateway posts it again for hours, and why it waits is said once
+      assertEquals(run.filter((line) => line.includes("not taken yet")), [
+        `[ingest] a post is not taken yet: no key for ${at.url}: ${kind.tokenEnv} is unset`,
+      ]);
     }, { own: false });
   }
 });

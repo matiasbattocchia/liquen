@@ -9667,6 +9667,9 @@ What followed from it:
   bridge drops what is refused, and a refused send has failed for good, so an org that ran
   without its secret for an hour would lose the hour. A post about an account with no live row
   is the same case, since a gateway may post before the sign-in has written whose it is.
+- A post that waits is answered one fixed sentence, whatever it waits for. Nobody knows yet
+  who is posting, and the reason names the bridge, the secret and the agent. The run log says
+  it, once for as long as it is the same one, and quotes nothing of a post nobody vouches for.
 - A page writes on the lines of the account it is about and on no other's. The store merges by
   the id alone, so a post on bo's key that named the id of a line of ana's put new words in it
   or marked it deleted. The rule is the bridges' ingest's and not the store's: a message that

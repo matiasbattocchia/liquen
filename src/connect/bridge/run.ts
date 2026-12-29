@@ -105,6 +105,15 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
     return await reads.of(person, waitMs);
   };
 
+  // what keeps failing is said once, and again when it fails another way
+  const said = new Map<string, string>();
+  const failing = (what: string, err: unknown) => {
+    const why = messageOf(err);
+    if (said.get(what) === why) return;
+    said.set(what, why);
+    console.error(`[ingest] ${what}: ${why}`);
+  };
+
   const read: Log["read"] = (q) => log.read(q);
   const ingest = createBridgeIngest(service, {
     publish: keptToSelf(marked(log.publish, createMarks({ read, knobs })), log),
@@ -120,6 +129,7 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
       (await (account === undefined ? bridge(undefined) : bridgeOf(account))).token,
     held: async (session, account) => await statusOf(await bridgeOf(account), session) !== null,
     self: async (session, account) => await selfOf(await bridgeOf(account), session),
+    onError: (err) => failing("a post is not taken yet", err),
   });
   const server = await serveIngest(
     root,
@@ -129,14 +139,6 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
   );
   console.error(`[ingest] bridge → ${server.addr.path} → ${root}/data/log`);
 
-  // a read that keeps failing is said once, and again when it fails another way
-  const said = new Map<string, string>();
-  const failing = (what: string, err: unknown) => {
-    const why = messageOf(err);
-    if (said.get(what) === why) return;
-    said.set(what, why);
-    console.error(`[ingest] ${what}: ${why}`);
-  };
   const readers = createReaders(async () => {
     const wanted = new Map<string, Read>();
     for (const row of (await log.connections()).filter((r) => r.service === service)) {

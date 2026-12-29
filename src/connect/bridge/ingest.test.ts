@@ -311,12 +311,14 @@ Deno.test("the marked publish reads a group's facts: a crowded group is silenced
 
 Deno.test("a post is taken on the bearer of every account it names, a batch's and a word's, and on no other's", async () => {
   const bearers: Record<string, string> = { "549111": "ana's", "549222": "bo's" };
+  const why: string[] = [];
   const { handler, published } = harness({
     bearer: (account) => {
-      if (account === "549333") throw new DispatchError("no key for it", 503);
+      if (account === "549333") throw new DispatchError("no key for https://bridge.example", 503);
       if (account === "549444") throw new Error("the vault is away");
       return Promise.resolve(account && bearers[account] || TOKEN);
     },
+    onError: (err) => why.push((err as Error).message),
   });
   const line = (account: string) =>
     batch({ organization_address: account, messages: [textMessage()] });
@@ -333,12 +335,16 @@ Deno.test("a post is taken on the bearer of every account it names, a batch's an
   assertEquals(await status("ana's", line("549111"), word("549222")), 401);
   assertEquals(await status("ana's", { ...line("549111"), address: "549222" } as BridgeBatch), 401);
   // for an account there is no key for yet, or whose cannot be looked up now, it is posted again
+  // whoever posts, on a bearer nobody could judge, is told that alone: why is the run's to say
   for (const account of ["549333", "549444"]) {
     for (const token of [TOKEN, "ana's"]) {
-      assertEquals(await status(token, line(account)), 503, `${account} on ${token}`);
+      const res = await handler(posted(page(line(account)), token));
+      assertEquals([res.status, await res.text()], [503, "not taken yet: post it again"]);
     }
     assertEquals(await status("", line(account)), 401);
   }
+  const [noKey, away] = ["no key for https://bridge.example", "the vault is away"];
+  assertEquals(why, [noKey, noKey, away, away]);
   assertEquals(published, []);
 
   assertEquals(await status("ana's", line("549111"), word("549111")), 204);
@@ -1727,7 +1733,7 @@ Deno.test("a page is its items in order; one the log cannot take yet stops it th
   });
   const stream = page(one("a"), one("b"), one("c"));
   const res = await handler(posted(stream));
-  assertEquals([res.status, await res.text()], [503, "the log is away"]);
+  assertEquals([res.status, await res.text()], [503, "not taken yet: post it again"]);
   assertEquals(landed, ["a"]);
   // asked for, it is not taken either
   await assertRejects(() => take(stream), Error, "the log is away");
