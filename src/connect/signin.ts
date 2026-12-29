@@ -206,8 +206,9 @@ export interface SignIns {
   /** The services it can sign in: one per flow it was handed. */
   services: string[];
   /** Open a sign-in, or join the one open under the same key: its first word, the link or
-   *  the code. `listen` hears every word, that first one included and the outcome last.
-   *  Throws the sentence that refuses it. */
+   *  the code, or the account when it is in with nothing asked of anyone. `listen` hears
+   *  every word, that first one included and the outcome last. Throws the sentence that
+   *  refuses it. */
   open(ask: SignInAsk, listen?: (w: Word) => void): Promise<Word>;
   /** At boot: lapse what ran out, serve what is open, take the polls up. */
   resume(): Promise<void>;
@@ -465,7 +466,7 @@ export function createSignIns(
       );
       try {
         const word = await first.promise;
-        if (ends(word)) throw new Error(outcomeText(ask.service, word));
+        if (ends(word) && !("landed" in word)) throw new Error(outcomeText(ask.service, word));
         return word;
       } finally {
         clearTimeout(timer);

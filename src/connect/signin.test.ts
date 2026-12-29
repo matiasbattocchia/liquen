@@ -421,6 +421,29 @@ Deno.test("a code sign-in answers with its first code; a joiner gets the same on
   }
 });
 
+Deno.test("a code sign-in whose account is in before any code answers with the account", async () => {
+  const flow: SignInFlow = {
+    life: () => 60_000,
+    prepare: () => Promise.resolve({}),
+    async run(t, _ctx, gate) {
+      const v = await gate.judge(t.ticket, { address: "5491100000000" });
+      if (!("refused" in v)) await gate.landed(t.ticket, "5491100000000");
+    },
+  };
+  const h = await harness({ code: flow });
+  try {
+    const over = Promise.withResolvers<Word>();
+    const landed = { landed: "5491100000000" };
+    const ask = { service: "code", agent: "ana", caller: caller("u1") };
+    assertEquals(await h.signIns.open(ask, over.resolve), landed);
+    assertEquals(await over.promise, landed);
+    assertEquals(updates(h.published)[0].output, "signed in: code 5491100000000");
+    assertEquals(h.declared, ["code"]);
+  } finally {
+    await h.close();
+  }
+});
+
 Deno.test("a code sign-in that fails before its first code refuses the ask", async () => {
   const flow: SignInFlow = {
     life: () => 60_000,
