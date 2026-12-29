@@ -131,6 +131,11 @@ Deno.test("answer: a line or a reaction finds its cards by one rule, wherever it
     refs: [older.payload.ref_id],
     verdict: { behavior: "deny", scope: "once", reason: "too early" },
   });
+  // a quote has pointed already: a number in the reason is no handle
+  assertEquals(answer({ line: "/n say 150000 net" }, open, older), {
+    refs: [older.payload.ref_id],
+    verdict: { behavior: "deny", scope: "once", reason: "say 150000 net" },
+  });
   // `all` is every card open now, in the order they were asked
   assertEquals((answer({ line: "/y all" }, open) as { refs: string[] }).refs, [
     older.payload.ref_id,

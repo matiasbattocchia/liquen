@@ -124,7 +124,8 @@ export function isRefusal(x: unknown): x is Refusal {
 
 /** What `said` answers among the `open` cards (oldest first), or why it settles none.
  *  `quoted` is the card a surface's reply or reaction points at, open or not. A handle in
- *  the line is lifted out before the verdict is read, so it is not taken for a reason. */
+ *  the line is lifted out before the verdict is read, so it is not taken for a reason; and
+ *  with a card quoted, a word of the reason that looks like one (`150000`) is the reason's. */
 export function answer(
   said: Said,
   open: PermissionRequestEvent[],
@@ -136,7 +137,7 @@ export function answer(
     ? reactionVerdict(said.glyph)
     : parseVerdict(words.filter((w) => !named || w !== shortId(named.payload.ref_id)).join(" "));
   if (!verdict) return { refusal: "not_verdict" };
-  const stale = named ? undefined : words.find((w) => HANDLE.test(w));
+  const stale = named || quoted ? undefined : words.find((w) => HANDLE.test(w));
   if (stale) return { refusal: "no_card", handle: stale };
   const live = (c: PermissionRequestEvent) => open.some((o) => o.id === c.id);
   if (!named && quoted && !live(quoted)) return { refusal: "answered", waiting: open.length };
