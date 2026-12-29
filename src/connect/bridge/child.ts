@@ -82,7 +82,8 @@ const CAN_MS = 60_000;
 /** The org's bridge as this process reaches it about an account of `agentId`, undefined for
  *  one nobody owns, for `bridgeUrl` as the org states it at the call: a URL over HTTP on the
  *  agent's own bearer, else the org's; or null, the socket of the bridge liquen runs. The
- *  vault is read on each call. `dir` is the org's data folder. */
+ *  vault is read on each call, so a bearer that is not there is one that may come: a 503, as
+ *  a bridge that is away. `dir` is the org's data folder. */
 export function bridgeReach(
   kind: BridgeKind,
   dir: string,
@@ -115,7 +116,7 @@ export function bridgeReach(
       const token = own?.value.token || env(kind.tokenEnv);
       if (!token) {
         const whose = agentId === undefined ? "" : `, and the vault holds none of ${agentId}'s own`;
-        throw new DispatchError(`no key for ${url}: ${kind.tokenEnv} is unset${whose}`, 401);
+        throw new DispatchError(`no key for ${url}: ${kind.tokenEnv} is unset${whose}`, 503);
       }
       return at({ base: url, token, fetch, where: url });
     }

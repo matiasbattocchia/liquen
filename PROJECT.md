@@ -9663,7 +9663,10 @@ one secret and no keys goes on as it was.
 What followed from it:
 
 - Nothing refuses to start for a missing secret. The call that needs a bearer and finds none
-  says so, on the account it is about, and the others go on.
+  says so, on the account it is about, and the others go on. It is a 503 and never a 401: a
+  bridge drops what is refused, and a refused send has failed for good, so an org that ran
+  without its secret for an hour would lose the hour. A post about an account with no live row
+  is the same case, since a gateway may post before the sign-in has written whose it is.
 - The probe judges each account by its own answers. It used to take one silence for the whole
   bridge's, and a bridge that refuses one key serves the rest.
 - What a bridge says it can do is kept by bearer, since it may answer two of them differently.

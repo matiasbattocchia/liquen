@@ -14,6 +14,7 @@ import type { Credentials } from "../store/credentials.ts";
 import type { Log } from "../store/log.ts";
 import { openStore } from "../store/mod.ts";
 import { fileStorage } from "../store/storage.ts";
+import { retried } from "../store/sweep.ts";
 import { members } from "../testing.ts";
 import type { Draft } from "../types.ts";
 import { connectAccount, disconnectAccount } from "./account.ts";
@@ -149,24 +150,29 @@ interface World {
   disconnect: (who: Who) => Promise<string[]>;
   /** The connection's process ends and starts again. */
   restart: () => Promise<void>;
-  post: (who: Who, token: string) => Promise<number>;
+  post: (who: Who, token: string, item?: BridgeItem) => Promise<number>;
   lines: () => Promise<string[]>;
 }
 
-/** An org on a gateway of `kind`, its connection running with `env` alone in its environment. */
+/** An org on a gateway of `kind`, its connection running with the secret `env` answers alone in
+ *  its environment. */
 async function org(
   kind: BridgeKind,
   work: (w: World) => Promise<void>,
-  opts: { delivery?: "push" | "pull"; env?: string; at?: ReturnType<typeof gateway> } = {},
+  opts: {
+    delivery?: "push" | "pull";
+    env?: () => string | undefined;
+    at?: ReturnType<typeof gateway>;
+  } = {},
 ) {
-  const { delivery = "pull", env, at = gateway(kind) } = opts;
+  const { delivery = "pull", env = () => undefined, at = gateway(kind) } = opts;
   const { service } = kind;
   const root = await Deno.makeTempDir();
   await Deno.writeTextFile(`${root}/config.yaml`, materialize(starterConfig()));
   const store = await openStore(root);
   const log = await store.log();
   const creds = await store.vault();
-  const reach = bridgeReach(kind, `${root}/data`, creds, () => env);
+  const reach = bridgeReach(kind, `${root}/data`, creds, env);
   const start = () =>
     seam(kind, {
       root,
@@ -205,7 +211,7 @@ async function org(
         await stop!();
         stop = await start();
       },
-      post: async (who, token) => {
+      post: async (who, token, item = said(kind, who, "posted")) => {
         const path = socketOf(root, service, "ingest");
         const client = Deno.createHttpClient({ proxy: { transport: "unix", path } });
         try {
@@ -213,7 +219,7 @@ async function org(
             client,
             method: "POST",
             headers: { authorization: `Bearer ${token}` },
-            body: JSON.stringify({ session: sessionOf(who), items: [said(kind, who, "posted")] }),
+            body: JSON.stringify({ session: sessionOf(who), items: [item] }),
           });
           await res.body?.cancel();
           return res.status;
@@ -437,17 +443,37 @@ Deno.test("disconnectAccount: the last account of a service disables it, and con
   }
 });
 
-Deno.test("an account whose agent has no key, in an org with no secret of its own, is spoken about on no key at all", async () => {
+Deno.test("an account whose agent has no key, in an org with no secret of its own, is spoken about on no key at all, and a post about it waits", async () => {
   for (const kind of BRIDGES) {
-    await org(kind, async ({ at, connect, post }) => {
+    await org(kind, async ({ at, connect, post, lines }) => {
       await assertRejects(
         () => connect("ana", "full", { key: undefined }),
         Error,
         `${kind.tokenEnv} is unset, and the vault holds none of ana's own`,
       );
       assertEquals(at.asked, []);
-      for (const token of ["", "undefined", KEYS.ana]) assertEquals(await post("ana", token), 401);
+      for (const token of ["undefined", KEYS.ana]) assertEquals(await post("ana", token), 503);
+      assertEquals([await post("ana", ""), await lines()], [401, []]);
     });
+  }
+});
+
+Deno.test("a gateway that posts before the sign-in has landed: the post waits, and is taken once it has, the first sign-in and a later one by somebody else", async () => {
+  for (const kind of BRIDGES) {
+    // a gateway where both keys open ana's account
+    const at = gateway(kind, { [KEYS.ana]: "ana", [KEYS.bo]: "ana" });
+    await org(kind, async ({ log, connect, disconnect, post, lines }) => {
+      const taken = async () => [await post("ana", KEYS.ana), await post("ana", KEYS.bo)];
+      assertEquals([await taken(), await lines()], [[503, 503], []]);
+      await connect("ana", "full");
+      assertEquals([await taken(), (await lines()).length], [[204, 401], 1]);
+
+      await disconnect("ana");
+      assertEquals(await post("ana", KEYS.bo), 503);
+      await connect("bo", "full", { phone: PHONES.ana });
+      assertEquals((await log.connection(kind.service, addressOf(kind, "ana")))?.agentId, "bo");
+      assertEquals(await taken(), [401, 204]);
+    }, { at, delivery: "push" });
   }
 });
 
@@ -481,7 +507,44 @@ Deno.test("an org on one secret goes on with it: every agent's account, both way
         assertEquals(await post("ana", "another"), 401);
         assertEquals((await lines()).length, 1);
         assertEquals((await log.connections()).filter((r) => r.service === service).length, 1);
-      }, { at, env: "the org's", delivery: "push" });
+      }, { at, env: () => "the org's", delivery: "push" });
+    } finally {
+      if (was === undefined) Deno.env.delete(tokenEnv);
+      else Deno.env.set(tokenEnv, was);
+    }
+  }
+});
+
+Deno.test("an org on one secret whose process runs without it: what is posted waits and what is sent is tried again, until it is there", async () => {
+  for (const kind of BRIDGES) {
+    const { tokenEnv } = kind;
+    const was = Deno.env.get(tokenEnv);
+    Deno.env.set(tokenEnv, "the org's");
+    try {
+      let secret: string | undefined = "the org's";
+      const at = gateway(kind, { "the org's": "ana" });
+      await org(kind, async ({ log, connect, post, lines }) => {
+        await connect("ana", "full", { key: undefined });
+        secret = undefined;
+        assertEquals([await post("ana", "the org's"), await lines()], [503, []]);
+        await log.publish({
+          ts: new Date().toISOString(),
+          type: "message",
+          envelope: {
+            service: kind.service,
+            connection_address: addressOf(kind, "ana"),
+            conversation: { address: "777000111", kind: "direct" },
+          },
+          agent: { id: "ana", session_id: "mind" },
+          parts: [{ type: "text", kind: "text", text: "a reply" }],
+        } as Draft);
+        const failed = async () => (await log.read({ state: "failed" }))[0];
+        await until(async () => !!await failed(), "the send stamped failed");
+        assertEquals([(await failed()).status?.error_code, retried(await failed())], [503, true]);
+
+        secret = "the org's";
+        assertEquals([await post("ana", "the org's"), (await lines()).length], [204, 1]);
+      }, { at, env: () => secret, delivery: "push" });
     } finally {
       if (was === undefined) Deno.env.delete(tokenEnv);
       else Deno.env.set(tokenEnv, was);

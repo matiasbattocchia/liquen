@@ -18,7 +18,8 @@
  *
  * A post is taken on one bearer alone, the one the account it names is spoken about with
  * (`child.ts`), so whoever holds an agent's own writes on that agent's accounts and on no
- * other's. An account with no bearer takes no post.
+ * other's. Any other bearer is refused, a 401, and only once the account has both a live row,
+ * which says whose it is, and a bearer: until then the post is not taken yet either.
  *
  * Mapping (§3, §4). The connection is the account's address, `organization_address`, and
  * every other address is the platform's own spelling. `external_id` is `<service>:<the
@@ -85,7 +86,6 @@ import type {
   Service,
 } from "../../types.ts";
 import { roomPart } from "../../room.ts";
-import { DispatchError } from "../errors.ts";
 import { signedOutLine } from "../health.ts";
 import { withMarkers } from "./entities.ts";
 import type { Files } from "./files.ts";
@@ -125,8 +125,8 @@ export interface BridgeIngestDeps {
     & Partial<Pick<Registry, "agents">>;
   /** Where a batch's files come from (`files.ts`). Absent ⇒ each is named as it came. */
   files?: Files;
-  /** The bearer required of a post about an account, or of one that names none. Throws a 401
-   *  where there is none. */
+  /** The bearer required of a post about an account, or of one that names none. Throws while
+   *  there is none. */
   bearer: (account: string | undefined) => Promise<string>;
   /** The conversation's newest rows, where a typing stamp lands, and the row a delete is of.
    *  Absent ⇒ typing is dropped (it has no row of its own to make), and a delete says what
@@ -208,12 +208,15 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
   const told = new Set<string>(); // sender + conversation: the about text is on a line there
   const waited = new Set<string>(); // sender + conversation: a line there has waited for it
 
-  /** Whether an account was removed: no live row, and a session the bridge no longer holds. */
-  const removed = async (session: string, account: string): Promise<boolean> => {
-    if (!deps.store || !deps.held) return false;
-    const row = await deps.store.connection(service, account);
-    return (!row || !!row.deletedAt) && !(await deps.held(session, account));
+  /** Whether an account has a live row: a sign-in's landing writes it, a removal ends it. */
+  const live = async (account: string): Promise<boolean> => {
+    const row = await deps.store?.connection(service, account);
+    return !!row && !row.deletedAt;
   };
+
+  /** Whether an account was removed: no live row, and a session the bridge no longer holds. */
+  const removed = async (session: string, account: string): Promise<boolean> =>
+    !!deps.store && !!deps.held && !(await live(account)) && !(await deps.held(session, account));
 
   /** The account's own name is a fact of the CONNECTION: it lands on the row (`extra.name`,
    *  what `<conn name>` reads, §5). The bridge is asked for it at the sign-in, and the traffic
@@ -451,16 +454,16 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
     }
   };
 
-  /** Whether `bearer` is the one of every account these items name. */
+  /** Whether `bearer` is the one of every account these items name. Throws while it cannot be
+   *  told: whose an account is stands on its row. */
   const theirs = async (bearer: string, items: unknown[]): Promise<boolean> => {
     const accounts = accountsOf(items);
-    try {
-      for (const account of accounts.length ? accounts : [undefined]) {
-        if (await deps.bearer(account) !== bearer) return false;
-      }
-    } catch (err) {
-      if (err instanceof DispatchError && err.code === 401) return false;
-      throw err;
+    for (const account of accounts.length ? accounts : [undefined]) {
+      // asked before the bearer is, which a landing in between would change
+      const landed = account === undefined || !deps.store || await live(account);
+      if (await deps.bearer(account) === bearer) continue;
+      if (!landed) throw new Error(`${service} ${account} is nobody's yet`);
+      return false;
     }
     return true;
   };

@@ -78,17 +78,18 @@ Deno.test("bridgeReach: an agent with its own key goes on it and nobody else doe
   }
 });
 
-Deno.test("bridgeReach: an account with no key to go on is refused before anything is asked, naming what is missing", async () => {
+Deno.test("bridgeReach: a call with no key to go on fails before anything is asked, as one to try again, naming what is missing", async () => {
   for (const kind of BRIDGES) {
     const creds = vault();
     await creds.put({ key: bridgeKey(kind, "ana"), value: { token: "ana's" }, agentId: "ana" });
     const reach = bridgeReach(kind, "/org/data", creds, () => undefined);
     assertEquals((await reach(ELSEWHERE, "ana")).token, "ana's");
-    await assertRejects(
+    const err = await assertRejects(
       () => reach(ELSEWHERE, "bo"),
       DispatchError,
       `no key for ${ELSEWHERE}: ${kind.tokenEnv} is unset, and the vault holds none of bo's own`,
     );
+    assertEquals(err.code, 503);
     await assertRejects(() => reach(ELSEWHERE, undefined), DispatchError, `${kind.tokenEnv} is`);
   }
 });

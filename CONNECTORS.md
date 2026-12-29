@@ -614,9 +614,14 @@ bridge, `WA_BRIDGE_TOKEN` or `TG_BRIDGE_TOKEN`. It holds both ways. A pairing, a
 rule and an end go on the bearer of whoever owns the account, and a posted page is taken on
 the bearer of the accounts it names and on no other. So agents with an account each on one
 gateway never go on each other's keys, and an org whose agents all have theirs shares no
-secret with it. An account with neither is spoken about on none: the call that needed one
-fails and says so, and no post is taken for it. No shell is handed one of these keys, and an
-agent's leaves the vault with the agent.
+secret with it. No shell is handed one of these keys, and an agent's leaves the vault with the
+agent.
+
+A key that is not there may still come, so nothing is refused for want of one. A call about an
+account with neither fails as it does on a bridge that is away, naming what is missing, and a
+send is tried again; a post about it is not taken yet, and comes again. The same holds of a post
+about an account whose sign-in has not written its row, which is what says whose it is. A bearer
+that is not the account's is refused for good.
 
 **An account connected by a program.** A gateway may hold accounts their owners signed in
 elsewhere, and answer a pairing `paired` at once. Nobody has to be there for it, so a

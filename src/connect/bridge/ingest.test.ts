@@ -313,7 +313,7 @@ Deno.test("a post is taken on the bearer of every account it names, a batch's an
   const bearers: Record<string, string> = { "549111": "ana's", "549222": "bo's" };
   const { handler, published } = harness({
     bearer: (account) => {
-      if (account === "549333") throw new DispatchError("no key for it", 401);
+      if (account === "549333") throw new DispatchError("no key for it", 503);
       if (account === "549444") throw new Error("the vault is away");
       return Promise.resolve(account && bearers[account] || TOKEN);
     },
@@ -332,11 +332,13 @@ Deno.test("a post is taken on the bearer of every account it names, a batch's an
   assertEquals(await status("ana's", line("549111"), line("549222")), 401);
   assertEquals(await status("ana's", line("549111"), word("549222")), 401);
   assertEquals(await status("ana's", { ...line("549111"), address: "549222" } as BridgeBatch), 401);
-  // an account there is no key for takes none, and what cannot be looked up now is posted again
-  for (const token of ["", TOKEN, "ana's"]) {
-    assertEquals(await status(token, line("549333")), 401, token);
+  // for an account there is no key for yet, or whose cannot be looked up now, it is posted again
+  for (const account of ["549333", "549444"]) {
+    for (const token of [TOKEN, "ana's"]) {
+      assertEquals(await status(token, line(account)), 503, `${account} on ${token}`);
+    }
+    assertEquals(await status("", line(account)), 401);
   }
-  assertEquals(await status(TOKEN, line("549444")), 503);
   assertEquals(published, []);
 
   assertEquals(await status("ana's", line("549111"), word("549111")), 204);
