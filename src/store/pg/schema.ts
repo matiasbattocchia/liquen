@@ -368,13 +368,13 @@ CREATE OR REPLACE VIEW aliases AS
     AND agent_runs(d.key)
   UNION ALL
   SELECT c.service, c.address, r.value #>> '{}', r.key, NULL,
-         (c.extra ->> 'state' IS DISTINCT FROM 'signed_out')::integer,
+         (c.deleted_at IS NULL AND c.extra ->> 'state' IS DISTINCT FROM 'signed_out'
+           AND EXISTS (SELECT 1 FROM agents a WHERE a.agent_id = r.key))::integer,
          (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer
   FROM mirrored c
     CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(c.extra #> '{mirrors,rooms}') = 'object'
                                        THEN c.extra #> '{mirrors,rooms}' END) r
-    JOIN agents a ON a.agent_id = r.key
-  WHERE c.deleted_at IS NULL AND c.agent_id IS NULL AND jsonb_typeof(r.value) = 'string';
+  WHERE c.agent_id IS NULL AND jsonb_typeof(r.value) = 'string';
 DROP VIEW IF EXISTS speaks;
 DROP FUNCTION IF EXISTS same_handle(text, text);
 `;

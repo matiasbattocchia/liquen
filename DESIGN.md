@@ -4293,8 +4293,10 @@ rows, and its turn leases â€” named for its rooms, which no key can reference â€
 in the same transaction. `events`, `usage` and `egress` are history and reference nothing:
 their `agent_id` stamps stay. Nothing the agent saw leaks by it: with its connection rows
 and memberships gone its traffic is visible through no branch of the law, other agents'
-memberships in shared rooms are their own, and a `mirrors.rooms` entry naming it drops
-out of `aliases` by the join. A name added again is the agent coming back: its mind room
+memberships in shared rooms are their own, and a `mirrors.rooms` entry naming it stays in
+`aliases`, `live` 0: the room it was steered in is on an account every agent reads, and
+what was said there is hidden from the others as it was. The account revoked, its rooms
+stay hidden by the same row. A name added again is the agent coming back: its mind room
 is `mind@<name>`, the log keeps it, and the new membership grants it whole. An agent the
 file declares and a command removed stays removed, the apply leaving it so while the file
 says of it what it said. An undeclared agent with no turn for 30 days

@@ -25,6 +25,7 @@ import { connectionsSuite } from "./suite/connections.ts";
 import { credentialsSuite } from "./suite/credentials.ts";
 import { docsSuite } from "./suite/docs.ts";
 import { gatesSuite } from "./suite/gates.ts";
+import { lawSuite } from "./suite/law.ts";
 import { lockSuite } from "./suite/lock.ts";
 import { logSuite } from "./suite/log.ts";
 import { rosterSuite } from "./suite/roster.ts";
@@ -54,6 +55,7 @@ if (url === undefined) {
   retentionSuite(pg);
   sealSuite(pg);
   rosterSuite(pg);
+  lawSuite(pg);
   credentialsSuite(pg);
 
   /** A store, opened, and a plain connection on its schema for `fn` to query. */

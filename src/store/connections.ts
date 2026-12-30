@@ -192,10 +192,10 @@ export interface AliasRow {
   /** Who is on the other side of it — a roster username. Absent on a steering room,
    *  where whoever writes steers and each line is signed by its own sender. */
   principal?: string;
-  /** The grant still stands (no `deleted_at`) and is signed in (`state` not `signed_out`):
-   *  the surface is one somebody holds, so a mind copy sent there reaches them. A revoked or
-   *  signed-out binding is listed too — it keeps recognizing the history it ingested — but
-   *  nothing is sent to it. */
+  /** The grant still stands (no `deleted_at`) and is signed in (`state` not `signed_out`),
+   *  and a steering room's agent is on the roster: the surface is one somebody holds, so a
+   *  mind copy sent there reaches them. Any other binding is listed too — it keeps
+   *  recognizing the history it ingested — but nothing is sent to it. */
   live: boolean;
   /** The connection's `extra.raw`: its dispatcher renders a crossing itself, so the mind
    *  copy carries the event's own parts instead of the tagged line. */
@@ -207,7 +207,8 @@ export interface AliasRow {
  *  workspace (the workspace or bot anchor vs the grant `<team>:<user>`), the address up to
  *  the first `:`; on Microsoft the domain past the `@` of the account's name, since a chat
  *  two connected accounts are in is delivered to both and the row anchors to whichever
- *  delivery landed first. Any other address, like a WA number, compares whole. */
+ *  delivery landed first. Any other address, like a WA number, compares whole. A room one
+ *  agent left and another took is on two rows: the live one answers. */
 export function aliasOf(
   rows: AliasRow[],
   service: string,
@@ -219,10 +220,11 @@ export function aliasOf(
     if (colon >= 0) return a.slice(0, colon);
     return service === "microsoft" ? a.slice(a.lastIndexOf("@") + 1) : a;
   };
-  return rows.find((r) =>
+  const bound = rows.filter((r) =>
     r.service === service && r.conversation === conversation &&
     root(r.connection) === root(connection)
   );
+  return bound.find((r) => r.live) ?? bound[0];
 }
 
 export interface Connections {

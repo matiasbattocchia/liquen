@@ -9720,6 +9720,17 @@ still made again at the next look, since it costs nothing.
 Open: a call on a real Gemini, to see it answer in the shape at `low` within the cap of 1,024
 tokens, which counts its thinking there.
 
+### A room keeps its secret when its agent is gone (2026-12-30) — FIXED
+
+An agent's steering room on a shared account is hidden from every agent by its row in
+`aliases`, and that row was joined to the roster: with the agent removed the row went, and the
+room, on an account every agent reads, was open to all of them, the old lines and the new,
+live and in `search`. A revoked account did the same to all its rooms. The row now stays, with
+`live` 0, as an owned account's self chat already did: nothing is sent there, and the hiding
+holds. A room one agent left and another took is on two rows, and the live one says whose it
+is. The law is held on both engines by a suite of its own (`store/suite/law.ts`); until now
+only SQLite ran it.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

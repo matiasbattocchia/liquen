@@ -223,35 +223,60 @@ export function connectionsSuite(s: Substrate): void {
           agentId: "sonar",
           extra: { mirrors: { rooms: { sonar: "sonar" } } },
         }, // owned: a room is a shared account's, and the agent's account leaves its rooms be
-        { service: "sonar", address: "t3", extra: { mirrors: { rooms: { nobody: "x" } } } }, // names no roster entry
         { service: "slack", address: "T1:B1", extra: { mirrors: { rooms: { sonar: "C7" } } } },
       ]);
+      const slack = {
+        service: "slack",
+        connection: "T1:B1",
+        conversation: "C7",
+        agentId: "sonar",
+        live: true,
+      };
+      const room = {
+        service: "sonar",
+        connection: "t1",
+        conversation: "sonar",
+        agentId: "sonar",
+        live: true,
+        raw: true,
+      };
       // nobody on the roster steers it, and the room still does: whoever writes there
       assertEquals(await log.principalsOf("sonar"), []);
-      assertEquals(await log.aliases(), [
-        {
-          service: "slack",
-          connection: "T1:B1",
-          conversation: "C7",
-          agentId: "sonar",
-          live: true,
-        },
-        {
-          service: "sonar",
-          connection: "t1",
-          conversation: "sonar",
-          agentId: "sonar",
-          live: true,
-          raw: true,
-        },
-      ]);
+      assertEquals(await log.aliases(), [slack, room]);
       // a released room is no surface: the record's key removed by a null patch
       await log.upsertConnections([
         { service: "slack", address: "T1:B1", extra: { mirrors: { rooms: { sonar: null } } } },
       ]);
-      // a revoked shared account takes its room with it, as every derived surface goes
+      // a revoked shared account still names its room, and nothing is sent there
       await log.deleteConnections([{ service: "sonar", address: "t1" }]);
-      assertEquals(await log.aliases(), []);
+      assertEquals(await log.aliases(), [{ ...room, live: false }]);
+    } finally {
+      await log.close();
+      await store.drop();
+    }
+  });
+
+  Deno.test("aliases: a room whose agent is off the roster still names it, and the live agent that takes the room answers for it (§4)", async () => {
+    const store = await s.fresh();
+    const log = await store.open();
+    try {
+      const rooms = async () =>
+        (await log.aliases()).map((a) => [a.agentId, a.conversation, a.live]);
+      const taking = (rooms: Record<string, string | null>) =>
+        log.upsertConnections([{ service: "sonar", address: "t1", extra: { mirrors: { rooms } } }]);
+      await log.putAgents([{ agentId: "ana", mind: "mind@ana", principals: [] }]);
+      await taking({ ana: "r1" });
+      assertEquals(await rooms(), [["ana", "r1", true]]);
+      await log.dropAgent("ana");
+      assertEquals(await rooms(), [["ana", "r1", false]]);
+      // the name added again is the agent coming back
+      await log.putAgents([{ agentId: "ana", mind: "mind@ana", principals: [] }]);
+      assertEquals(await rooms(), [["ana", "r1", true]]);
+      await log.dropAgent("ana");
+      await log.putAgents([{ agentId: "bo", mind: "mind@bo", principals: [] }]);
+      await taking({ bo: "r1" });
+      assertEquals(await rooms(), [["ana", "r1", false], ["bo", "r1", true]]);
+      assertEquals(aliasOf(await log.aliases(), "sonar", "t1", "r1")?.agentId, "bo");
     } finally {
       await log.close();
       await store.drop();

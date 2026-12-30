@@ -76,9 +76,11 @@ export function bindRoster(db: DatabaseSync): void {
  *                      (`mirrors.dms`, principal → conversation); on a live shared one, a
  *                      member's DM recorded there, their own agent's when it runs and
  *                      counts them among its principals
- *               rooms  on a live shared account, each agent's steering room
+ *               rooms  on a shared account, each agent's steering room
  *                      (`mirrors.rooms`, agent → conversation), `principal` null because
- *                      whoever writes there steers
+ *                      whoever writes there steers — one whose account is revoked or whose
+ *                      agent is off the roster still listed, `live` 0: what was said there
+ *                      was said to that agent alone
  *               `live` is 0 on a signed-out account too: nothing sent there reaches
  *               anyone until it signs in again
  *               `raw` is the connection's `extra.raw`: its dispatcher renders a crossing
@@ -146,8 +148,8 @@ CREATE TEMP VIEW IF NOT EXISTS aliases AS
           'true') <> 'false'
   UNION ALL
   SELECT c.service, c.address, r.value, r.key, NULL,
-         json_extract(c.extra, '$.state') IS NOT 'signed_out',
+         c.deleted_at IS NULL AND json_extract(c.extra, '$.state') IS NOT 'signed_out'
+           AND EXISTS (SELECT 1 FROM agents a WHERE a.agent_id = r.key),
          json_extract(c.extra, '$.raw') IS 1
   FROM mirrored c, json_each(json_extract(c.extra, '$.mirrors.rooms')) r
-    JOIN agents a ON a.agent_id = r.key
-  WHERE c.deleted_at IS NULL AND c.agent_id IS NULL AND r.type = 'text';`;
+  WHERE c.agent_id IS NULL AND r.type = 'text';`;
