@@ -695,6 +695,88 @@ Deno.test("send: a name is looked for on the account the call names first, and e
   );
 });
 
+Deno.test("an address needs no address book, and a name waits for one that cannot be asked — on WhatsApp and Telegram alike", async () => {
+  const call = (name: string, input: Record<string, Json>) =>
+    ok([{ kind: "tool_use", name, input }], "tool_use");
+  const wrote: Record<string, unknown>[] = [];
+  const down = {
+    lookup: () => Promise.reject(new Error("HTTP 503")),
+    write: (req: Record<string, unknown>) => {
+      wrote.push(req);
+      return Promise.resolve({ name: "Vero" });
+    },
+  };
+  await scenario(
+    [
+      call("send", { to: "+54 9 11 5555-0177", text: "hola!" }),
+      call("send", { to: "@vero_prado", text: "hola!" }),
+      call("send", { to: "Vero", text: "hola!" }),
+      call("contact", { who: "+54 9 11 5555-0177", connection: "whatsapp" }),
+      call("contact", { who: "@vero_prado" }),
+      call("contact", { who: "vero@acme.co" }),
+      call("contact", { who: "Vero" }),
+      call("search", { from: "Vero" }),
+      ok([{ kind: "assistant", text: "listo" }], "end_turn"),
+    ],
+    async ({ publish, read }) => {
+      await publish(principalMsg("escribile a vero"));
+      await waitFor(async () => (await read("tool_result")).length === 8);
+      const sent = (await read("message")).filter((e) => JSON.stringify(e.parts).includes("hola!"));
+      assertEquals(
+        sent.map((e) => [e.envelope.connection_address, e.envelope.conversation.address]),
+        [["5491100000000", "5491155550177"], ["7001", "@vero_prado"]],
+      );
+      assertEquals(wrote, [
+        { connection: "5491100000000", address: "5491155550177" },
+        { connection: "7001", address: "@vero_prado" },
+      ]);
+      const said = (await read("tool_result")).map((e) => JSON.stringify(e.parts));
+      const unasked = 'cannot tell who \\"Vero\\" is — address book not reached on ' +
+        "7001, 5491100000000; give their address, or try again";
+      for (const i of [2, 6, 7]) assertStringIncludes(said[i], unasked);
+      assertStringIncludes(said[5], "no account of yours saves a mail address");
+    },
+    {},
+    [],
+    { contact: { whatsapp: down, telegram: down } },
+    [{ agentId: "a1", mind: "mind@a1" }],
+    [
+      { service: "whatsapp", address: "5491100000000", agentId: "a1" },
+      { service: "telegram", address: "7001", agentId: "a1" },
+    ],
+  );
+});
+
+Deno.test("nobody found: the address books are spoken of only where there is one to ask", async () => {
+  const call = (name: string, input: Record<string, Json>) =>
+    ok([{ kind: "tool_use", name, input }], "tool_use");
+  const said = async (ports: Partial<XiPorts>) => {
+    let out: string[] = [];
+    await scenario(
+      [
+        call("send", { to: "Nadie Conocido", text: "hola!" }),
+        call("search", { from: "Nadie Conocido" }),
+        ok([{ kind: "assistant", text: "listo" }], "end_turn"),
+      ],
+      async ({ publish, read }) => {
+        await publish(principalMsg("escribile"));
+        await waitFor(async () => (await read("tool_result")).length === 2);
+        out = (await read("tool_result")).map((e) => JSON.stringify(e.parts));
+      },
+      {},
+      [],
+      ports,
+    );
+    return out;
+  };
+  const nobody = 'nobody named \\"Nadie Conocido\\" has spoken here';
+  for (const s of await said({})) assertStringIncludes(s, `${nobody} — give their address`);
+  const asked = { contact: { whatsapp: { lookup: () => Promise.resolve([]) } } };
+  for (const s of await said(asked)) {
+    assertStringIncludes(s, `${nobody} and no address book of yours has them — give their address`);
+  }
+});
+
 Deno.test("send: an allowed send goes where its card said or nowhere, and a rule is pinned to that place or to none", async () => {
   // the book gives the name to somebody else between the ask and the yes
   let address = "5491177778888";

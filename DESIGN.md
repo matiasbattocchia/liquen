@@ -1805,7 +1805,12 @@ are rarer than `#`/`[` in real message bodies, so honest text seldom needs escap
   the name proper beats a relation's parenthesis (`Isabel (Mamá De Ibañez Marcos)`). A full
   name nobody answers to is a send's error, never first contact with a stranger wearing it
   (landed 2026-09-23). Where `connection` names the account, a name is looked for there
-  first: the same one on another account is somebody the call does not mean. Where a send
+  first: the same one on another account is somebody the call does not mean. A book that
+  could not be asked stops a name the log has nobody by, for `send`, `contact` and a room's
+  `who` alike, since nobody by that name is no fact while a book has not said so; and
+  `search` says the same where its page would be empty. It stops no address (`isAddress`: a
+  phone number, or one word with an `@` in it), which says who is meant without a book. An
+  error speaks of the address books only where there was one to ask. Where a send
   cannot land is refused before the gate, so no card is
   raised for it (`unreachable` in xi.ts): a broadcast the agent receives — nobody answers
   there; a stranger on no account — first contact names the account, since `x@y` may be

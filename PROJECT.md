@@ -9755,6 +9755,21 @@ with the send.
 Rejected: a mark on the agent's name in the roster, or telling the agent to say which one it
 means. The model does not know that two share a name until somebody looks.
 
+### An address needs no address book (2026-12-30) — FIXED
+
+With a bridge's address book out of reach, a first message to a number was refused: "cannot
+tell who +54… is, give their address". An address says who is meant whatever a book holds.
+And `search` said "no address book of yours has them" of a book that never answered, as
+`send` did of an account that keeps none.
+
+- `isAddress` (xi.ts) is the line: a phone number, or one word with an `@` in it, which is a
+  mailbox, a public handle or a platform's own id. `send`, `contact` and a room's `who` go on
+  with one when no book answers; a name still waits.
+- One sentence (`unfound`) for all of them and for `search`: which book did not answer, or
+  that nobody by the name is known, with the books named only where there is one.
+- `contact` takes an address of any shape, where it took a number alone, and the account is
+  one whose wire takes it: `@vero` is saved on Telegram as a number is on WhatsApp.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

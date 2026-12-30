@@ -2656,7 +2656,7 @@ async function peerOf(
 ): Promise<Party | null> {
   const named = sessionsCalled(to, agents);
   if (parseSession(to) !== null || named.every((p) => same(p, me))) return named[0] ?? null;
-  const { people, unreached } = await lookUp(to, { id: me.agentId }, ports, via);
+  const { people, books } = await lookUp(to, { id: me.agentId }, ports, via);
   const others = people.filter((p) => addressReads(p.kind) && goesBy(to, p.name));
   if (via && others.length > 0) return null;
   const addresses = named.map((p) => sessionAddress(p.agentId, p.sessionId));
@@ -2668,9 +2668,9 @@ async function peerOf(
         `${addresses.map((a) => `${a} (agent)`).join(", ")}, ${candidatesOf(others)}`,
     );
   }
-  if (unreached.length > 0) {
+  if (books?.unreached) {
     throw new Error(
-      `${unasked(to, unreached)}; if you mean the agent, send to ${addresses.join(" or ")}`,
+      `${unfound(to, books)}; if you mean the agent, send to ${addresses.join(" or ")}`,
     );
   }
   return sessionTarget(to, agents);
@@ -2933,9 +2933,8 @@ function unresolvedWords(u: Unresolved): string {
 /** The `conversation` verbs on a wire (§9): each through the wire's port, as the acting
  *  agent on the account the conversation is on — the one `send` there rides. The wire
  *  says the change in a line of its own, which the ingest brings back as the room's
- *  `room` line, so nothing is said here. `who` names people the way `contact` takes one — by their address, or the name
- *  they go by here — and a bare handle nobody has spoken as is taken as an address: the
- *  line between a name and a handle is the space. */
+ *  `room` line, so nothing is said here. `who` names people the way `contact` takes one, by
+ *  their address or the name they go by here (`personOn`). */
 async function wireRoom(
   action: RoomAction,
   wire: NonNullable<Room["wire"]>,
@@ -2969,14 +2968,7 @@ async function wireRoom(
     if (parts.length === 0) throw new Error(`\`who\` names whom to ${action}`);
     const out: string[] = [];
     for (const p of parts) {
-      const person = await personOn(p, self, ports, wire.connection);
-      if (person) out.push(person.address);
-      else if (/\s/.test(p)) {
-        throw new Error(
-          `nobody named "${p}" has spoken here and no address book of yours has them — ` +
-            "give their address",
-        );
-      } else out.push(p);
+      out.push((await personOn(p, self, ports, oneWord, wire.connection)).address);
     }
     return [...new Set(out)];
   };
@@ -3085,12 +3077,11 @@ async function aimOf(
 
 /** A list of people on one wire (§9): a room opened there through the wire's port, on
  *  the account the model names or the one the people are on. Each part is a person the
- *  way `contact` takes one — by address, or the name they go by here — and a bare handle
- *  nobody has spoken as is an address. Unnamed, the direct room of the list, with the
- *  same cap as a local one; named by `subject`, a group (`ops`) or a channel (`#ops`).
- *  The opening is the send's own, once the call is judged. `undefined` when no port can
- *  open it: the list stays whole for the wire, the way a mail to several addresses is
- *  one conversation. */
+ *  way `contact` takes one, by address or the name they go by here (`personOn`). Unnamed,
+ *  the direct room of the list, with the same cap as a local one; named by `subject`, a
+ *  group (`ops`) or a channel (`#ops`). The opening is the send's own, once the call is
+ *  judged. `undefined` when no port can open it: the list stays whole for the wire, the
+ *  way a mail to several addresses is one conversation. */
 async function wireList(
   parts: string[],
   subject: string,
@@ -3100,25 +3091,18 @@ async function wireList(
 ): Promise<Aim | undefined> {
   const members = new Map<string, string>(); // address → as the card names them
   const on = new Map<string, Account>(); // the accounts they are on
-  for (const p of parts.map(spelled)) {
-    const person = await personOn(p, self, ports, via?.address);
-    if (person) {
-      const { address, name = person.spoken?.envelope.sender?.name } = person;
-      members.set(address, name ? landing({ name, address }) : address);
-      if (person.spoken) {
-        const { service, connection_address: address } = person.spoken.envelope;
-        on.set(address, { service, address });
-      } else if (person.entry) {
-        const book = person.entry.connection;
-        const c = (await accounts(self, ports)).find((c) => c.address === book);
-        if (c) on.set(c.address, c);
-      }
-    } else if (/\s/.test(p)) {
-      throw new Error(
-        `nobody named "${p}" has spoken here and no address book of yours has them — ` +
-          "give their address",
-      );
-    } else members.set(p, p);
+  for (const p of parts) {
+    const person = await personOn(p, self, ports, oneWord, via?.address);
+    const { address, name = person.spoken?.envelope.sender?.name } = person;
+    members.set(address, name ? landing({ name, address }) : address);
+    if (person.spoken) {
+      const { service, connection_address: address } = person.spoken.envelope;
+      on.set(address, { service, address });
+    } else if (person.entry) {
+      const book = person.entry.connection;
+      const c = (await accounts(self, ports)).find((c) => c.address === book);
+      if (c) on.set(c.address, c);
+    }
   }
   let account = via;
   if (!account && on.size > 1) {
@@ -3193,14 +3177,14 @@ function candidatesOf(found: Named[]): string {
 /** Everybody a name reaches (§5): the conversations of the log that go by it, by the name
  *  rule (`store/names.ts`), and the entries of the agent's address books, a person both hold
  *  once. On an account the call names, whoever is there: the same name on another account is
- *  somebody the call does not mean, unless nobody there goes by it. `unreached` are the
- *  accounts whose book could not be asked. */
+ *  somebody the call does not mean, unless nobody there goes by it. `books` is what the
+ *  address books answered, when there was one to ask. */
 async function lookUp(
   name: string,
   self: { id: string },
   ports: XiPorts,
   via?: Account,
-): Promise<{ people: Named[]; unreached: string[] }> {
+): Promise<{ people: Named[]; books?: Contacts }> {
   const rows = await ports.log.read({
     conversationName: name,
     ...(via ? { service: via.service } : {}),
@@ -3213,17 +3197,22 @@ async function lookUp(
     if (via && !sameAnchor(service, on, via.address)) continue;
     if (!people.has(address)) people.set(address, { address, name, ...(kind ? { kind } : {}) });
   }
-  const saved = await booked(self, ports, name, via?.address);
-  for (const h of saved?.hits ?? []) if (!people.has(h.address)) people.set(h.address, h);
+  const books = await booked(self, ports, name, via?.address);
+  for (const h of books?.hits ?? []) if (!people.has(h.address)) people.set(h.address, h);
   if (via && people.size === 0) return await lookUp(name, self, ports);
-  return { people: [...people.values()], unreached: saved?.unreached ?? [] };
+  return { people: [...people.values()], ...(books ? { books } : {}) };
 }
 
-/** A name nobody could look up, said as that: nobody by the name is no fact while a book has
- *  not said so. */
-function unasked(name: string, unreached: string[]): string {
-  return `cannot tell who "${name}" is — address book not reached on ${unreached.join(", ")}; ` +
-    "give their address, or try again";
+/** Nobody found by a name, said as far as it is known (§5): a book that could not be asked
+ *  rules nobody out, and one is spoken of only where there was one to ask. */
+function unfound(name: string, books: Contacts | undefined): string {
+  const by = isAddress(name);
+  if (books?.unreached) {
+    return `cannot tell who "${name}" is — address book not reached on ` +
+      books.unreached.join(", ") + (by ? "" : "; give their address, or try again");
+  }
+  return `nobody named "${name}" has spoken here` +
+    (books ? " and no address book of yours has them" : "") + (by ? "" : " — give their address");
 }
 
 /** What a `to` names. The tool takes a name or an address, and only the wire's addresses
@@ -3239,7 +3228,9 @@ function unasked(name: string, unreached: string[]): string {
  *
  *  A name nobody answers to is not an address: `Edgardo Vidal` unknown everywhere is an
  *  error to raise, where a bare handle (`5491100000000`, `wa:x`) is first contact (§5). The
- *  line between them is the space — no address has one. */
+ *  line between them is the space — no address has one. A book that could not be asked stops
+ *  a name the log has nobody by, since a stranger wearing it is worse than a send asked again
+ *  later; it stops no address (`isAddress`), which says who is meant without it. */
 async function namesTo(
   to: string,
   self: { id: string },
@@ -3247,7 +3238,7 @@ async function namesTo(
   via?: Account,
 ): Promise<Aim> {
   // the book answers a name the log has only ever seen as a number — or never at all
-  const { people, unreached } = await lookUp(to, self, ports, via);
+  const { people, books } = await lookUp(to, self, ports, via);
   // `Isabel (Mamá De Ibañez Marcos)` answers to IBAÑEZ MARCOS too: the name proper wins
   const found = preferProper(to, people);
   if (found.length > 1) {
@@ -3263,14 +3254,9 @@ async function namesTo(
       ...(connection !== undefined ? { book: connection } : {}),
     };
   }
-  // a book that could not be asked is a send's stop while the log has nobody: a send to a
-  // stranger wearing the name is worse than one asked again later
-  if (unreached.length > 0) throw new Error(unasked(to, unreached));
-  if (/\s/.test(to.trim())) {
-    throw new Error(
-      `nobody named "${to}" has spoken here and no address book of yours has them — ` +
-        "give their address",
-    );
+  // a list no room opens for is left whole to the wire, and is one of addresses or is not
+  if (!to.split(",").every(isAddress) && (books?.unreached || /\s/.test(to.trim()))) {
+    throw new Error(unfound(to, books));
   }
   return { address: to };
 }
@@ -3280,42 +3266,47 @@ async function namesTo(
  *  way `search from:` looks it up — a person is in two places, the rows they wrote and
  *  the books of the accounts that have them saved, and both are asked, because a name
  *  that one place answers once and the other answers with somebody else names two
- *  people; a book that could not be asked is a stop, since "nobody by that name" is not a
- *  fact while a book has not said so. Two people wearing the name is refused, never
- *  picked. Nobody wearing it is `undefined`: whether a bare handle is then an address is
- *  the caller's own rule. `on` keeps the lookup to one account — the one a room is on —
- *  so a name worn on another wire is not in the way. */
+ *  people; a book that could not be asked stops a name, since "nobody by that name" is not a
+ *  fact while a book has not said so, and stops no address. Two people wearing the name is
+ *  refused, never picked. Nobody wearing it is the address it is when `bare` takes it for
+ *  one, the caller's own rule, and an error when it does not. `on` keeps the lookup to one
+ *  account — the one a room is on — so a name worn on another wire is not in the way. */
 async function personOn(
-  who: string,
+  named: string,
   self: { id: string },
   ports: XiPorts,
+  bare: (who: string) => boolean,
   on?: string,
-): Promise<{ address: string; name?: string; spoken?: Event; entry?: ContactHit } | undefined> {
+): Promise<{ address: string; name?: string; spoken?: Event; entry?: ContactHit }> {
+  const who = spelled(named);
   const where = on === undefined ? {} : { connection: on };
   const spoken = (await ports.log.read({ ...where, from: who, limit: 1 }))[0] ??
     (await ports.log.read({ ...where, conversation: who, limit: 1 }))[0];
   if (spoken) return { address: who, spoken };
   const people = new Map<string, string | undefined>(); // address → the name it wears
   const rows = new Map<string, Event>(); // address → their newest row, when the log has one
-  const named = await ports.log.read({ ...where, senderName: who, limit: NAME_REACH });
-  for (const e of named) {
+  const lines = await ports.log.read({ ...where, senderName: who, limit: NAME_REACH });
+  for (const e of lines) {
     const at = e.envelope.sender?.address;
     if (at && !people.has(at)) {
       people.set(at, e.envelope.sender?.name);
       rows.set(at, e);
     }
   }
-  const saved = await booked(self, ports, who, on);
-  if (saved?.unreached?.length) throw new Error(unasked(who, saved.unreached));
-  for (const h of saved?.hits ?? []) if (!people.has(h.address)) people.set(h.address, h.name);
+  const books = await booked(self, ports, who, on);
+  if (books?.unreached && !isAddress(who)) throw new Error(unfound(who, books));
+  for (const h of books?.hits ?? []) if (!people.has(h.address)) people.set(h.address, h.name);
   // the name proper wins over a relation's parenthesis (`store/names.ts`)
   const picked = preferProper(who, [...people].map(([address, name]) => ({ address, name })));
   if (picked.length > 1) {
     throw new Error(`"${who}" names ${picked.length} people — say which: ${candidatesOf(picked)}`);
   }
-  if (picked.length === 0) return undefined;
+  if (picked.length === 0) {
+    if (bare(who)) return { address: who };
+    throw new Error(unfound(who, books));
+  }
   const [{ address, name }] = picked;
-  const entry = saved?.hits.find((h) => h.address === address);
+  const entry = books?.hits.find((h) => h.address === address);
   const newest = rows.get(address);
   return {
     address,
@@ -3422,25 +3413,6 @@ async function accountNamed(
   );
 }
 
-/** Who a `contact` call writes for (`personOn`). Nobody wearing the name leaves a bare
- *  address — a number the model has and nobody has heard from yet is exactly what saving
- *  is for. */
-async function personToSave(
-  who: string,
-  self: { id: string },
-  ports: XiPorts,
-): Promise<{ person?: Awaited<ReturnType<typeof personOn>>; address: string }> {
-  const person = await personOn(who, self, ports);
-  if (person) return { person, address: person.address };
-  if (!/^[+\d][\d\s().-]*$/.test(who)) {
-    throw new Error(
-      `nobody named "${who}" has spoken here and no address book of yours has them — ` +
-        "give their address",
-    );
-  }
-  return { address: who.replace(/\D/g, "") };
-}
-
 /** How many of a conversation's latest rows are read to tell which accounts it is on. */
 const ACCOUNT_REACH = 20;
 
@@ -3488,6 +3460,17 @@ function shapeOf(address: string): Shape | undefined {
 function spelled(address: string): string {
   return shapeOf(address) === "phone" && digits(address) !== "" ? digits(address) : address;
 }
+
+/** An address as anybody writes one: a phone number, or one word with an `@` in it (a mailbox,
+ *  a public handle, a platform's own id). It says who is meant by itself, where a name does
+ *  once the log or a book has somebody by it. */
+function isAddress(who: string): boolean {
+  return shapeOf(who) === "phone" || /^\S*@\S+$/.test(who);
+}
+
+/** What a room's `who` takes for an address when nobody goes by it: any one word, for a wire's
+ *  ids wear every shape. */
+const oneWord = (who: string) => !/\s/.test(who);
 
 /** The services whose wire has a map pin, a contact card and a forward, each a message of
  *  its own kind. */
@@ -3917,23 +3900,30 @@ async function settleContact(
   if (forget && name !== undefined) {
     throw new Error("`forget` takes no `name` — it removes the entry");
   }
-  const { person, address } = await personToSave(who, self, ports);
-  const prior = person?.spoken ?? (await ports.log.read({ conversation: address, limit: 1 }))[0] ??
+  // an address nobody has heard from yet is exactly what saving is for
+  const person = await personOn(who, self, ports, isAddress);
+  const { address } = person;
+  const prior = person.spoken ?? (await ports.log.read({ conversation: address, limit: 1 }))[0] ??
     (await ports.log.read({ from: address, limit: 1 }))[0];
   const mine = await accounts(self, ports);
   let via = account ??
     (prior
       ? { service: prior.envelope.service, address: prior.envelope.connection_address }
       // the book that holds them is the account that keeps them
-      : mine.find((c) => c.address === person?.entry?.connection));
+      : mine.find((c) => c.address === person.entry?.connection));
   if (!via) {
     const writable = writers(ports);
-    const able = mine.filter((c) => writable.includes(c.service));
+    // digits are a phone, or the number a platform knows them by: any book may take them
+    const shape = shapeOf(address);
+    const fit = shape === "phone" ? mine : await reachersOf(address, self, ports);
+    const able = fit.filter((c) => writable.includes(c.service));
     if (able.length !== 1) {
       throw new Error(
-        able.length === 0
-          ? "no account of yours keeps an address book"
-          : `${address} is new here — say \`connection\`: which of your accounts saves them`,
+        able.length > 1
+          ? `${address} is new here — say \`connection\`: which of your accounts saves them`
+          : shape && mine.some((c) => writable.includes(c.service))
+          ? `${address} is new here, and no account of yours saves a ${SHAPE_WORD[shape]}`
+          : "no account of yours keeps an address book",
       );
     }
     via = able[0];
@@ -3942,7 +3932,7 @@ async function settleContact(
   const write = ports.contact?.[service]?.write;
   if (!write) throw new Error(`${service} keeps no address book`);
   const shown = await landingAt(ports.log.read, address, { service, connection }) ??
-    (person?.name !== undefined ? { name: person.name, address } : undefined);
+    (person.name !== undefined ? { name: person.name, address } : undefined);
   return {
     target: { service, connection },
     place: `${address} on ${connection} (${service})`,
@@ -5066,11 +5056,7 @@ async function search(
   const profiles = await profiled(log, [args.in, asked], contacts, account, self, ports);
   // a number in neither place is still somebody's to the wire: who it reaches is the page
   if (senders !== undefined && senders.length === 0 && profiles.length === 0 && docs.length === 0) {
-    throw new Error(
-      contacts !== undefined
-        ? `nobody named "${asked}" has spoken here, and no address book of yours has them`
-        : `nobody named "${asked}" has spoken here`,
-    );
+    throw new Error(unfound(asked!, contacts));
   }
   const [before, after] = await Promise.all([
     edgeOf(log, args.before, conversations),
