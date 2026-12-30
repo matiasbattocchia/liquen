@@ -143,6 +143,7 @@ export function gatesSuite(s: Substrate): void {
       await log.publish(rule(u1!.id));
       assertEquals((await owed()).map((o) => o.use.id), [u1!.id]);
       assertEquals((await owed())[0].verdict, { behavior: "allow", scope: "once" });
+      assertEquals((await owed())[0].ask, ask(u1!.id).parts[0].data); // the card it was given on
       // the derivation over the whole log says the same
       assertEquals(owedOf(await log.read(), SESSION).map((o) => o.use.id), [u1!.id]);
       // a second ruling on the same use is not stored: one errand per use, the first word

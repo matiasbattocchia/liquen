@@ -154,7 +154,7 @@ Deno.test("describeCall: the line cut never splits a character", () => {
   assertEquals(line.isWellFormed(), true);
 });
 
-Deno.test("nameResolver: the directory shows both halves — who, and which", async () => {
+Deno.test("nameResolver: an address gains the name it goes by, and a name stands as written", async () => {
   const chat = (address: string, name: string, kind = "direct"): Event => ({
     id: `01-${address}`,
     ts: "2026-09-15T15:20:12.000Z",
@@ -169,18 +169,9 @@ Deno.test("nameResolver: the directory shows both halves — who, and which", as
   } as unknown as Event);
 
   const rows = [chat("5492615550105", "Verónica Prado"), chat("5492615550112", "Verónica Luna")];
-  const read = (q: { conversation?: string; conversationName?: string }) =>
-    Promise.resolve(
-      q.conversation !== undefined
-        ? rows.filter((r) => r.envelope.conversation.address === q.conversation)
-        : rows.filter((r) =>
-          (r.envelope.conversation.name ?? "").toLowerCase().includes(
-            (q.conversationName ?? "").toLowerCase(),
-          )
-        ),
-    );
+  const read = (q: { conversation?: string }) =>
+    Promise.resolve(rows.filter((r) => r.envelope.conversation.address === q.conversation));
 
-  // an ADDRESS gains the name it goes by
   const byAddress = await nameResolver(read as never, [
     { name: "send", input: { to: "5492615550105" } },
   ]);
@@ -190,22 +181,11 @@ Deno.test("nameResolver: the directory shows both halves — who, and which", as
     kind: "direct",
   });
 
-  // …and a NAME renders the same, so the card says where the send will LAND, not what was typed
+  // who a NAME means is the call's to settle: nothing here answers for it
   const byName = await nameResolver(read as never, [
     { name: "send", input: { to: "Verónica Prado" } },
   ]);
-  assertEquals(byName("Verónica Prado"), {
-    name: "Verónica Prado",
-    address: "5492615550105",
-    kind: "direct",
-  });
-
-  // a name two conversations answer to promises nothing — the send refuses it with the list
-  const ambiguous = await nameResolver(read as never, [{
-    name: "send",
-    input: { to: "Verónica" },
-  }]);
-  assertEquals(ambiguous("Verónica"), undefined);
+  assertEquals(byName("Verónica Prado"), undefined);
 
   // an address nobody knows stands as written
   const stranger = await nameResolver(read as never, [
@@ -238,6 +218,7 @@ Deno.test("nameResolver: the newest name speaks, not the first one the log kept"
 Deno.test("describeSendCard: rows a person judges — where, what it answers, what it says", () => {
   const labels = {
     conversation: "Conversación",
+    agent: "agente",
     last: "Último mensaje",
     message: "Mensaje",
     toEdit: "Mensaje a editar",
@@ -324,6 +305,25 @@ Deno.test("describeSendCard: rows a person judges — where, what it answers, wh
     ),
     "**Conversación**: 5491100000000\n\n" +
       "**Contactos**: Carlos (+54 9 261 555-0101), Ana (+54 9 261 555-0102, 5550120)",
+  );
+  // a room of agents: each reads as one, whoever else wears its name
+  assertEquals(
+    describeSendCard(
+      { conversation: { address: "mind@ana,mind@bo", agents: ["Bo Ruiz"] }, text: "hola" },
+      labels,
+    ),
+    "**Conversación**: Bo Ruiz (agente)\n\n**Respuesta**:\nhola",
+  );
+  // a room the send opens has no address: it is who is in it
+  assertEquals(
+    describeSendCard(
+      {
+        conversation: { name: "Bo Ruiz (5491100000001), Ana", address: "", kind: "direct" },
+        text: "hola",
+      },
+      labels,
+    ),
+    "**Conversación**: Bo Ruiz (5491100000001), Ana\n\n**Respuesta**:\nhola",
   );
   // a mail opening a thread: the subject is a row of its own, above the words
   assertEquals(
@@ -450,12 +450,9 @@ Deno.test("describe: a publish's list of conversations reads by name, and the ca
     },
     { envelope: { conversation: { address: "1203@g.us", kind: "group", name: "Ops" } } },
   ] as unknown as Event[];
-  const read = (q: { conversation?: string; conversationName?: string }) =>
-    Promise.resolve(rows.filter((r) =>
-      r.envelope.conversation.address === q.conversation ||
-      (q.conversationName !== undefined && r.envelope.conversation.name === q.conversationName)
-    ));
-  const call = { name: "publish", input: { path: "app", with: ["5491100000001", "Ops"] } };
+  const read = (q: { conversation?: string }) =>
+    Promise.resolve(rows.filter((r) => r.envelope.conversation.address === q.conversation));
+  const call = { name: "publish", input: { path: "app", with: ["5491100000001", "1203@g.us"] } };
   const resolve = await nameResolver(read as never, [call]);
   assertEquals(describeCall(call, { resolve }), "publish(path: app, with: Ana, Ops)");
   assertEquals(

@@ -578,6 +578,209 @@ Deno.test("send: a name two conversations answer to is handed back, never guesse
   );
 });
 
+/** The cards up, each as its principal reads it, and what the gate was asked about. */
+const cardsOf = (events: Event[]) =>
+  events.flatMap((e) => e.type === "permission_request" ? [e.parts[0].data] : []);
+
+Deno.test("send: a name an agent and a person share is refused with both; an address or an account says which, and the card shows it", async () => {
+  const send = (input: Record<string, Json>) =>
+    ok([{ kind: "tool_use", name: "send", input: { text: "hola!", ...input } }], "tool_use");
+  await scenario(
+    [
+      send({ to: "Bo Ruiz" }),
+      send({ to: "bo" }),
+      send({ to: "cora, bo" }),
+      send({ to: "Bo Ruiz", connection: "wa" }),
+      send({ to: "mind@bo" }),
+      send({ to: "Cora Díaz" }),
+      ok([{ kind: "assistant", text: "pedí permiso" }], "end_turn"),
+    ],
+    async ({ publish, publishAll, read }) => {
+      await publish(
+        wireRow(
+          "whatsapp",
+          "5491100000000",
+          { address: "5491177778888", kind: "direct", name: "Bo Ruiz" },
+          { address: "5491177778888", name: "Bo Ruiz" },
+          "whatsapp:1",
+        ),
+      );
+      // her name holds the word, and she does not go by it
+      await publish(
+        wireRow(
+          "whatsapp",
+          "5491100000000",
+          { address: "5491177779999", kind: "direct", name: "Corazón Paz" },
+          { address: "5491177779999", name: "Corazón Paz" },
+          "whatsapp:2",
+        ),
+      );
+      await publish(principalMsg("saludá a bo"));
+      await waitFor(async () => (await read("tool_result")).length === 6);
+      const said = (await read("tool_result")).map((e) => JSON.stringify(e.parts));
+      const both = "an agent and a person — say which: mind@bo (agent), Bo Ruiz (5491177778888)";
+      assertStringIncludes(said[0], both);
+      assertStringIncludes(said[1], both); // an agent's id is a name like any other
+      assertStringIncludes(said[2], both); // and each of a list's
+
+      // whose room it is, by what the call lands on and never by the name it was given
+      const cards = cardsOf(await read());
+      assertEquals(cards.map((c) => c.send?.conversation), [
+        { name: "Bo Ruiz", address: "5491177778888", kind: "direct" },
+        { address: "mind@a1,mind@bo", agents: ["Bo Ruiz"] },
+        { address: "mind@a1,mind@cora", agents: ["Cora Díaz"] },
+      ]);
+      assertEquals(cards.map((c) => c.lands), [
+        ["Bo Ruiz (5491177778888)"],
+        ["Bo Ruiz (mind@bo)"],
+        ["Cora Díaz (mind@cora)"],
+      ]);
+      await answering({ read, publishAll }, { line: "/y all" });
+      await waitFor(async () => (await read("tool_result")).length === 9);
+      const sent = (await read("message")).filter((e) => JSON.stringify(e.parts).includes("hola!"));
+      assertEquals(sent.map((e) => e.envelope.conversation.address).sort(), [
+        "5491177778888",
+        "mind@a1,mind@bo",
+        "mind@a1,mind@cora",
+      ]);
+    },
+    { gate: (name) => name === "send" ? "ask" : "allow" },
+    [],
+    {},
+    [
+      { agentId: "a1", mind: "mind@a1" },
+      { agentId: "bo", mind: "mind@bo", name: "Bo Ruiz" },
+      { agentId: "cora", mind: "mind@cora", name: "Cora Díaz" },
+    ],
+  );
+});
+
+Deno.test("send: a name is looked for on the account the call names first, and everywhere when nobody there goes by it", async () => {
+  const send = (to: string) =>
+    ok([{
+      kind: "tool_use",
+      name: "send",
+      input: { to, connection: "trabajo", text: "hola!" },
+    }], "tool_use");
+  const chat = (connection: string, address: string, name: string) =>
+    wireRow(
+      "whatsapp",
+      connection,
+      { address, kind: "direct", name },
+      { address, name },
+      `whatsapp:${address}`,
+    );
+  await scenario(
+    [send("Bo"), send("Cora"), ok([{ kind: "assistant", text: "listo" }], "end_turn")],
+    async ({ publish, read }) => {
+      await publish(chat("5491100000000", "5491177778888", "Bo Ruiz"));
+      await publish(chat("5491100000001", "5491177779999", "Bo Paz"));
+      await publish(chat("5491100000000", "5491177770000", "Cora Díaz"));
+      await publish(principalMsg("saludalos desde el trabajo"));
+      await waitFor(async () => (await read("tool_result")).length === 2);
+      const sent = (await read("message")).filter((e) => JSON.stringify(e.parts).includes("hola!"));
+      assertEquals(
+        sent.map((e) => [e.envelope.connection_address, e.envelope.conversation.address]),
+        [["5491100000001", "5491177779999"], ["5491100000001", "5491177770000"]],
+      );
+    },
+    {},
+    [],
+    {},
+    [{ agentId: "a1", mind: "mind@a1" }],
+    [
+      { service: "whatsapp", address: "5491100000000", agentId: "a1", extra: { name: "Casa" } },
+      { service: "whatsapp", address: "5491100000001", agentId: "a1", extra: { name: "Trabajo" } },
+    ],
+  );
+});
+
+Deno.test("send: an allowed send goes where its card said or nowhere, and a rule is pinned to that place or to none", async () => {
+  // the book gives the name to somebody else between the ask and the yes
+  let address = "5491177778888";
+  const contact = {
+    whatsapp: { lookup: () => Promise.resolve([{ name: "Bo Ruiz", address }]) },
+  };
+  await scenario(
+    [
+      ok(
+        [{ kind: "tool_use", name: "send", input: { to: "Bo Ruiz", text: "hola!" } }],
+        "tool_use",
+      ),
+      ok([{ kind: "assistant", text: "pedí permiso" }], "end_turn"),
+    ],
+    async ({ publish, publishAll, read }) => {
+      await publish(principalMsg("saludá a bo"));
+      await waitFor(async () => (await read("permission_request")).length === 1);
+      assertEquals(cardsOf(await read())[0].lands, ["Bo Ruiz (5491177778888)"]);
+      address = "5491177779999";
+      await answering({ read, publishAll }, { line: "/y conv" });
+      await waitFor(async () => (await read("tool_result")).length === 2);
+
+      const moved = "your principal approved it for 5491177778888 on 5491100000000 (whatsapp), " +
+        "and now it would go to 5491177779999 on 5491100000000 (whatsapp)";
+      assertStringIncludes(JSON.stringify((await read("tool_result"))[1].parts), moved);
+      assertStringIncludes(JSON.stringify((await read("error")).map((e) => e.parts)), moved);
+      const sent = (await read("message")).filter((e) => JSON.stringify(e.parts).includes("hola!"));
+      assertEquals(sent.length, 0);
+    },
+    { gate: undefined, rules: [{ tool: "send", action: "ask" }, { tool: "*", action: "allow" }] },
+    [],
+    { contact },
+    [{ agentId: "a1", mind: "mind@a1" }],
+  );
+});
+
+Deno.test("send: the card of a room the send opens says who is in it, and the yes opens it", async () => {
+  const opened: unknown[] = [];
+  const rooms: XiPorts["rooms"] = {
+    slack: {
+      open: (req) => {
+        opened.push(req);
+        return Promise.resolve({ address: "C1" });
+      },
+    },
+  };
+  await scenario(
+    [
+      ok([{
+        kind: "tool_use",
+        name: "send",
+        input: { to: "vero, U2", subject: "ops", text: "hola!" },
+      }], "tool_use"),
+      ok([{ kind: "assistant", text: "pedí permiso" }], "end_turn"),
+    ],
+    async ({ publish, publishAll, read }) => {
+      const chat = (address: string, sender: { address: string; name?: string }) =>
+        wireRow("slack", "T1", { address, kind: "direct" }, sender, `slack:${address}`);
+      await publish(chat("D1", { address: "U1", name: "Vero" }));
+      await publish(chat("D2", { address: "U2" }));
+      await publish(principalMsg("armá ops"));
+      await waitFor(async () => (await read("permission_request")).length === 1);
+      const [card] = cardsOf(await read());
+      assertEquals(card.send, {
+        conversation: { name: "Vero (U1), U2", address: "", kind: "group" },
+        subject: "ops",
+        text: "hola!",
+      });
+      assertEquals(opened, []);
+      await answering({ read, publishAll }, { line: "/y" });
+      await waitFor(async () => (await read("tool_result")).length === 2);
+      assertEquals(opened, [
+        { connection: "T1", agent: "a1", members: ["U1", "U2"], name: "ops", kind: "group" },
+      ]);
+      const [sent] = (await read("message"))
+        .filter((e) => JSON.stringify(e.parts).includes("hola!"));
+      assertEquals(sent.envelope.conversation.address, "C1");
+    },
+    { gate: (name) => name === "send" ? "ask" : "allow" },
+    [],
+    { rooms },
+    [{ agentId: "a1", mind: "mind@a1" }],
+    [{ service: "slack", address: "T1", agentId: "a1", extra: { name: "Acme" } }],
+  );
+});
+
 Deno.test("send `connection`: a named account places first contact on its wire", async () => {
   const dir = await Deno.makeTempDir();
   const log = await orgLog(dir);
@@ -1775,8 +1978,10 @@ Deno.test("contact: `who` resolves like a send, the write rides the person's own
     assertStringIncludes(results[2], "`forget` takes no `name`");
     assertStringIncludes(results[3], '"forgot":"5492615550105"');
     assertStringIncludes(results[4], 'nobody named \\"Nadie\\" has spoken here');
-    // a rule pinned to the account matches: the gate saw which book the write goes in
-    assertEquals(gated[0].target, undefined); // derived from the rows, not named — unscoped
+    // a rule pinned to the account matches: the gate saw which book the write goes in, named
+    // by the call or not, and was asked only of the calls that can be made
+    const book = { service: "whatsapp", connection: "5491100000000" };
+    assertEquals(gated.map((g) => g.target), [book, book, book]);
   } finally {
     await log.close();
     await Deno.remove(dir, { recursive: true });
@@ -2113,7 +2318,8 @@ Deno.test("contact: two accounts and a stranger — the model must say which boo
     assertStringIncludes(results[1], '"connection":"5491100000001"');
     assertStringIncludes(results[2], "keeps no address book");
     assertEquals(wrote, [{ connection: "5491100000001", address: "5491155550177", name: "Ana" }]);
-    assertEquals(gated[1], { service: "whatsapp", connection: "5491100000001" });
+    // nobody is asked about a call that has no book to write in
+    assertEquals(gated, [{ service: "whatsapp", connection: "5491100000001" }]);
   } finally {
     await log.close();
     await Deno.remove(dir, { recursive: true });

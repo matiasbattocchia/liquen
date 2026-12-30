@@ -202,27 +202,33 @@ export interface AliasRow {
   raw?: boolean;
 }
 
-/** Does this envelope land in an alias conversation? Events may anchor to a sibling of the
- *  binding row, so the connection matches on what the siblings share: on Slack the
- *  workspace (the workspace or bot anchor vs the grant `<team>:<user>`), the address up to
- *  the first `:`; on Microsoft the domain past the `@` of the account's name, since a chat
- *  two connected accounts are in is delivered to both and the row anchors to whichever
- *  delivery landed first. Any other address, like a WA number, compares whole. A room one
- *  agent left and another took is on two rows: the live one answers. */
+/** May two connections of a service hold one conversation's rows? Events anchor to a
+ *  sibling of the account they are seen through, so the two match on what the siblings
+ *  share: on Slack the workspace (the workspace or bot anchor vs the grant
+ *  `<team>:<user>`), the address up to the first `:`; on Microsoft the domain past the `@`
+ *  of the account's name, since a chat two connected accounts are in is delivered to both
+ *  and the row anchors to whichever delivery landed first. Any other address, like a WA
+ *  number, compares whole. */
+export function sameAnchor(service: string, one: string, other: string): boolean {
+  const root = (a: string) => {
+    const colon = a.indexOf(":");
+    if (colon >= 0) return a.slice(0, colon);
+    return service === "microsoft" ? a.slice(a.lastIndexOf("@") + 1) : a;
+  };
+  return root(one) === root(other);
+}
+
+/** Does this envelope land in an alias conversation (`sameAnchor`)? A room one agent left
+ *  and another took is on two rows: the live one answers. */
 export function aliasOf(
   rows: AliasRow[],
   service: string,
   connection: string,
   conversation: string,
 ): AliasRow | undefined {
-  const root = (a: string) => {
-    const colon = a.indexOf(":");
-    if (colon >= 0) return a.slice(0, colon);
-    return service === "microsoft" ? a.slice(a.lastIndexOf("@") + 1) : a;
-  };
   const bound = rows.filter((r) =>
     r.service === service && r.conversation === conversation &&
-    root(r.connection) === root(connection)
+    sameAnchor(service, r.connection, connection)
   );
   return bound.find((r) => r.live) ?? bound[0];
 }

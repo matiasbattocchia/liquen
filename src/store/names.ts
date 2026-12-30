@@ -47,6 +47,15 @@ export function properName(name: string): string {
   return name.replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/** Does somebody called `name` go by `query`? Every word of it a whole word of the name
+ *  proper: Ana Ríos goes by `ana`, and Juliana does not, though a search for `ana` finds
+ *  both. */
+export function goesBy(query: string, name: string | undefined): boolean {
+  const words = nameWords(query);
+  const worn = new Set(nameWords(properName(name ?? "")));
+  return words.length > 0 && words.every((w) => worn.has(w));
+}
+
 /** Of several people a query reached, the ones it names PROPERLY — all of them when it
  *  names none that way, so a person only ever saved as somebody's relation is still found. */
 export function preferProper<T extends { name?: string }>(query: string, hits: T[]): T[] {

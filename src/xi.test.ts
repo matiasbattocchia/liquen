@@ -72,6 +72,17 @@ const use = (id: string) =>
   } as Partial<Event>);
 const result = (refId: string) =>
   ev("tool_result", { ...SELF, payload: { turn_id: "T1", ref_id: refId } } as Partial<Event>);
+/** The card a use is asked on. */
+const card = (refId: string) =>
+  ev("permission_request", {
+    ...SELF,
+    payload: { ref_id: refId },
+    parts: [{
+      type: "data",
+      kind: "permission_request",
+      data: { tool: "echo", call: "echo()", detail: "echo()" },
+    }],
+  } as Partial<Event>);
 
 /* ── policy: a table, not a branch ────────────────────────────────────── */
 
@@ -251,7 +262,7 @@ Deno.test("decide: a closed chain with nothing new → quiescence (a poke that f
 
 Deno.test("decide: an answered ask whose call has not run yet → act (the harness's errand)", () => {
   const u = use("u1");
-  const req = ev("permission_request", { ...SELF, payload: { ref_id: "u1" } } as Partial<Event>);
+  const req = card("u1");
   const pending = result("u1"); // the `pending_approval` answer act gave the model
   const resp = ev("permission_response", {
     payload: { ref_id: "u1" },
@@ -294,7 +305,7 @@ Deno.test("decide: the principal's cancel idles the turn it cut until news, its 
 
 Deno.test("decide: the agent's own settlement (a cancel — turn_id) is never the errand", () => {
   const u = use("u1");
-  const req = ev("permission_request", { ...SELF, payload: { ref_id: "u1" } } as Partial<Event>);
+  const req = card("u1");
   const pending = result("u1");
   const settle = (payload: Record<string, string>, behavior: "allow" | "deny" = "deny") =>
     ev("permission_response", {
@@ -732,7 +743,7 @@ Deno.test("decide: the errand is the store's word — a ruling the window never 
 });
 
 Deno.test("decide: a waiting gate never mutes the mind — the principal is still answered", () => {
-  const req = ev("permission_request", { ...SELF, payload: { ref_id: "u1" } } as Partial<Event>);
+  const req = card("u1");
   const pending = result("u1"); // asked AND answered, in the same act
   // the principal says something while the ask is still up: the model is free to reply —
   // its tool_use is already answered (`pending_approval`), so a turn has nothing to re-issue

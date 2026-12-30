@@ -71,9 +71,14 @@ import {
 } from "./config.ts";
 import { aboutOf, judge, lightOf, sliceOf, standingOf } from "./judge.ts";
 import {
+  addressReads,
   cardNames,
   type Describe,
   describeCall,
+  isOn,
+  type Landing,
+  landing,
+  landingAt,
   landings,
   nameResolver,
   type Resolve,
@@ -84,11 +89,11 @@ import type { Appender, Reader } from "./store/log.ts";
 import type { AgentRow, Registry } from "./store/agents.ts";
 import type { RememberedRule, Standing } from "./store/rules.ts";
 import type { ConnectionRow, Connections } from "./store/connections.ts";
-import { aliasOf, selfOnly, SILENT_AFTER_MS } from "./store/connections.ts";
+import { aliasOf, sameAnchor, selfOnly, SILENT_AFTER_MS } from "./store/connections.ts";
 import type { DocContext, DocEntry, DocHeader, Docs, Where } from "./store/docs.ts";
 import { LeaseLost, type Locker } from "./store/lock.ts";
 import { digits, sameHandle, speaksThrough } from "./store/roster.ts";
-import { foldName, namesMatch, preferProper } from "./store/names.ts";
+import { foldName, goesBy, namesMatch, preferProper } from "./store/names.ts";
 import { type NameEntry, resolveMentions, type Unresolved } from "./mentions.ts";
 import { newId } from "./store/id.ts";
 import { roomOnly, roomPart } from "./room.ts";
@@ -838,6 +843,13 @@ function verdictOf(events: Event[], use: EventId): PermissionVerdict | undefined
   )?.parts[0].data;
 }
 
+/** The card a use was asked on, if it was. */
+function askOf(events: Event[], use: EventId): PermissionAsk | undefined {
+  return events.find((e): e is PermissionRequestEvent =>
+    e.type === "permission_request" && e.payload?.ref_id === use
+  )?.parts[0].data;
+}
+
 /** An answered ask whose OUTCOME is still owed: the model already holds its
  *  `pending_approval` result, the principal has since allowed it, and nothing has run or
  *  reported back. This is the second half of a non-blocking gate — the call the harness
@@ -868,7 +880,8 @@ export function owedOf(events: Event[], session: Session): Owed[] {
     );
     if (!use) continue;
     seen.add(ref);
-    out.push({ use, verdict: e.parts[0].data });
+    const ask = askOf(events, ref);
+    out.push({ use, verdict: e.parts[0].data, ...(ask ? { ask } : {}) });
   }
   return out;
 }
@@ -888,11 +901,13 @@ function harness(error: string, hereEnv: Envelope, use: EventId): Draft<ErrorEve
 /** A scoped verdict is STANDING (§9): it writes the remembered half of the table, pinned
  *  to where the call landed — `conv` the conversation, `conn` the whole connection, `all`
  *  the tool everywhere. Upserted, so the same verdict read again writes the same row. A
- *  conv/conn word on a call that lands nowhere, or in a room nobody can name now, cannot pin:
- *  the harness's word on it comes back, rather than a rule silently widened or for no room. */
+ *  conv/conn word on a call that lands nowhere, in a room nobody can name now, or in another
+ *  than the card's, cannot pin: the harness's word on it comes back, rather than a rule
+ *  silently widened or for no room. */
 async function remembered(
   use: ToolUseEvent,
   v: PermissionVerdict,
+  ask: PermissionAsk | undefined,
   self: { id: string; session_id: string },
   ports: XiPorts,
 ): Promise<string | undefined> {
@@ -902,13 +917,16 @@ async function remembered(
     await ports.log.remember({ agentId: self.id, tool, action: v.behavior });
     return undefined;
   }
-  const target = await targetOf(use, self, ports);
+  const settled = await settle(use, self, ports).catch((): Settled => ({}));
+  const { target } = settled;
+  const moved = target && movedFrom(ask, settled);
   const room = target?.unsure ? undefined : target?.conversation;
-  const pin = v.scope === "connection" ? target?.connection : room;
+  const pin = moved ? undefined : v.scope === "connection" ? target?.connection : room;
   if (!pin) {
-    const why = target?.unsure
-      ? "the platform cannot say now which room that is"
-      : "the call lands nowhere";
+    const why = moved ??
+      (target?.unsure
+        ? "the platform cannot say now which room that is"
+        : "the call lands nowhere");
     return `cannot pin a ${v.scope} rule for ${tool} — ${why}; \`all\` makes it tool-wide`;
   }
   await ports.log.remember({
@@ -948,7 +966,8 @@ async function standingDenies(
     if (refusedInline.has(ref)) continue;
     const [use] = await ports.log.read({ beforeId: `${ref}0`, limit: 1 });
     if (use?.id !== ref || use.type !== "tool_use") continue;
-    const said = await remembered(use, e.parts[0].data, self, ports);
+    const cards = await ports.log.read({ afterId: ref, types: ["permission_request"] });
+    const said = await remembered(use, e.parts[0].data, askOf(cards, ref), self, ports);
     if (said) out.push(harness(said, here, use.id));
   }
   return out;
@@ -2236,25 +2255,25 @@ async function act(
     ...pending,
     ...owed.map((o) => o.use),
   ]);
-  const runnable: { use: ToolUseEvent; call?: string }[] = [];
+  const runnable: { use: ToolUseEvent; ask?: PermissionAsk; call?: string }[] = [];
 
   // (a) the fresh batch: EVERY use is answered in the turn that made it — including a gated
   //     one, whose answer is `pending_approval`. Asking is part of executing, so the chain
   //     closes and the mind stays free while the principal decides (§9).
   for (const use of pending) {
-    if (await a.fresh(use, events, stolen)) runnable.push({ use });
+    if (await a.fresh(use, events, stolen)) runnable.push({ use, ask: askOf(events, use.id) });
   }
 
   // (b) the errand: asks the principal has allowed since. The tool_use is spent, so the
   //     outcome cannot be a `tool_result` block — it comes back as the harness's own line
   //     (§5), which is also what reaches the principal's surfaces.
-  for (const { use, verdict } of owed) {
-    await a.standing(use, verdict);
-    const call = a.describe(use);
+  for (const { use, verdict, ask } of owed) {
+    await a.standing(use, verdict, ask);
+    const call = ask?.call ?? a.describe(use);
     if (stolen) {
       a.out.push(await a.orphaned(use, call));
     } else {
-      runnable.push({ use, call });
+      runnable.push({ use, ask, call });
     }
   }
 
@@ -2262,7 +2281,7 @@ async function act(
   // turn's interrupt is the principal's cancel (§2): a tool it cuts reports `cancelled`,
   // one it reaches first never starts, and their row standing behind these results is what
   // keeps the agent idle instead of narrating what it was told to drop.
-  a.out.push(...await Promise.all(runnable.map(({ use, call }) => a.run(use, call))));
+  a.out.push(...await Promise.all(runnable.map(({ use, ask, call }) => a.run(use, ask, call))));
   return a.out;
 }
 
@@ -2404,14 +2423,23 @@ async function answerer(
   // the door with the use itself
   const out: Draft<Event>[] = [];
   // one rendering for every call this batch touches — the card, the anchor and the deferred
-  // report all read it, and resolving addresses to names takes the log (§9)
+  // report all read it, and resolving addresses to names takes the log (§9). Who a settled
+  // call reaches is the settlement's word, whatever the call calls them
   const describers = describersOf(ports);
-  const resolve = await nameResolver(ports.log.read, uses.map((u) => u.parts[0].data));
-  const describe = (use: ToolUseEvent, full = false) =>
+  const names = await nameResolver(ports.log.read, uses.map((u) => u.parts[0].data));
+  const resolverOf = (use: ToolUseEvent, { who }: Settled = {}): Resolve => {
+    const { to, who: person } = inputOf(use);
+    return (v) => who && (v === to || v === person) ? who : names(v);
+  };
+  const describe = (use: ToolUseEvent, resolve = resolverOf(use), full = false) =>
     describeCall(use.parts[0].data, { resolve, full, tools: describers });
 
-  const standing = async (use: ToolUseEvent, v: PermissionVerdict): Promise<void> => {
-    const said = await remembered(use, v, self, ports);
+  const standing = async (
+    use: ToolUseEvent,
+    v: PermissionVerdict,
+    ask: PermissionAsk | undefined,
+  ): Promise<void> => {
+    const said = await remembered(use, v, ask, self, ports);
     if (said) out.push(harness(said, here, use.id));
   };
 
@@ -2432,20 +2460,15 @@ async function answerer(
       out.push(await resultOf(use, (err as Error).message, { is_error: true }));
       return false;
     }
-    // a send AT THE MIND is refused before it is gated: the assistant channel already
-    // reaches the principal there, so this call has no destination to approve — asking
-    // would put a card in front of them whose only outcomes are a message they were already
-    // getting and a refusal. Cheap to raise, and the model reads the hint and says the thing
-    // instead. Where the call lands is asked once, and everything here judges that
-    const target = await targetOf(use, self, ports);
-    const nowhere = await selfSend(use, target, self, ports) ??
-      await unheld(input, self, ports) ??
-      await undeliverable(name, input, self, ports) ??
-      await unsaveable(name, input, self, ports);
-    if (nowhere) {
-      out.push(await resultOf(use, nowhere, { is_error: true }));
+    // where the call lands, asked once: everything here judges that and shows that
+    let settled: Settled;
+    try {
+      settled = await settle(use, self, ports);
+    } catch (err) {
+      out.push(await resultOf(use, (err as Error).message, { is_error: true }));
       return false;
     }
+    const { target } = settled;
     // the model writes only where it has read since its checkpoint (§8): the answer is the
     // reading, so the send made again goes. A script's send is its author's words, written
     // before any window, and goes as it is
@@ -2457,7 +2480,7 @@ async function answerer(
       return false;
     }
     const verdict = verdictOf(events, use.id);
-    if (verdict) await standing(use, verdict);
+    if (verdict) await standing(use, verdict, askOf(events, use.id));
     // the ruling (§9): where a send lands is part of the call, so the table can scope by
     // it. A verdict already given supersedes the table — the principal outranks policy. What
     // it allows in a room nobody can name now is asked: a rule for that room may deny it
@@ -2474,7 +2497,7 @@ async function answerer(
     if (ruling === "ask") {
       // the card goes to the principal-DM and crosses to their surfaces (mirror, §4);
       // a card already up is not asked twice — this use is simply being answered late
-      if (!events.some((e) => e.type === "permission_request" && e.payload?.ref_id === use.id)) {
+      if (askOf(events, use.id) === undefined) {
         // the rows a tool lays its own call out in, a publish's artifact: one that can't be
         // laid out is a call that can't run, answered with why before anyone is asked
         let card: Pick<PermissionAsk, "artifact"> | undefined;
@@ -2484,6 +2507,7 @@ async function answerer(
           out.push(await resultOf(use, (err as Error).message, { is_error: true }));
           return false;
         }
+        const resolve = resolverOf(use, settled);
         out.push(
           {
             ts: ts(),
@@ -2496,20 +2520,12 @@ async function answerer(
               kind: "permission_request",
               data: {
                 tool: name,
-                call: describe(use),
-                detail: describe(use, true),
+                call: describe(use, resolve),
+                detail: describe(use, resolve, true),
                 lands: landings(use.parts[0].data, resolve),
-                ...(name === "send"
-                  ? {
-                    send: await sendPreviewOf(
-                      use,
-                      resolve,
-                      target,
-                      self,
-                      ports,
-                      config.timezone,
-                    ),
-                  }
+                ...(settled.place !== undefined ? { place: settled.place } : {}),
+                ...(settled.send
+                  ? { send: await sendPreviewOf(use, settled, self, ports, config.timezone) }
                   : {}),
                 ...card,
               },
@@ -2531,8 +2547,13 @@ async function answerer(
     return true;
   };
 
-  /** Run a call the ruling let through, and answer it: `call` set for an errand's run. */
-  const run = async (use: ToolUseEvent, call?: string): Promise<Draft<ToolResultEvent>> => {
+  /** Run a call the ruling let through, and answer it: `ask` the card it was allowed on, when
+   *  it was asked, and `call` set for an errand's run. */
+  const run = async (
+    use: ToolUseEvent,
+    ask?: PermissionAsk,
+    call?: string,
+  ): Promise<Draft<ToolResultEvent>> => {
     if (signal.aborted) {
       return await resultOf(use, NOT_RUN, { is_error: true, cancelled: true }, call);
     }
@@ -2543,7 +2564,10 @@ async function answerer(
     const began = performance.now();
     const measure = () => (ran ? { facts, ms: performance.now() - began } : undefined);
     try {
-      const outcome = await execute(use, signal, self, config, gate, ports, report);
+      const settled = await settle(use, self, ports);
+      const moved = movedFrom(ask, settled);
+      if (moved) throw new Error(`not made: ${moved}. Make it again to ask them for that one`);
+      const outcome = await execute(use, settled, signal, self, config, gate, ports, report);
       return await resultOf(use, outcome, undefined, call, measure());
     } catch (err) {
       const measured = measure();
@@ -2584,28 +2608,72 @@ const NOT_RUN = "cancelled by your principal before it ran — the call did NOT 
 
 type Party = { agentId: string; sessionId: string };
 
-/** A send target that names a SESSION (§4): a peer agent's bare name (an agent IS its
- *  mind), a full session address wearing a roster agent's name, or the name the roster
- *  gives an agent (`Laura` → laura's mind — by the name rule, so `laura pérez` reaches
- *  her too). Anything else — a wire address, a local room — is not a session target. A
- *  name several agents answer to is an error to raise: the wrong recipient is the one
- *  send that cannot be taken back. */
+/** The SESSIONS a name reaches (§4): a peer agent's bare name (an agent IS its mind), a
+ *  full session address wearing a roster agent's name, or the name the roster gives an
+ *  agent (`Laura` → laura's mind — by the name rule, so `laura pérez` reaches her too).
+ *  Anything else — a wire address, a local room — reaches none. */
+function sessionsCalled(
+  name: string,
+  agents: { agentId: string; name?: string; runs?: boolean }[],
+): Party[] {
+  // a person alone (`mind: false`, §4) runs no session: their name is nowhere to send
+  const minds = agents.filter((a) => a.runs !== false);
+  if (minds.some((a) => a.agentId === name)) return [{ agentId: name, sessionId: MIND }];
+  const s = parseSession(name);
+  if (s !== null) return minds.some((a) => a.agentId === s.agentId) ? [s] : [];
+  return minds.filter((a) => namesMatch(name, a.name))
+    .map((a) => ({ agentId: a.agentId, sessionId: MIND }));
+}
+
+/** The one session a name reaches among the agents. Several answering to it is an error to
+ *  raise: the wrong recipient is the one send that cannot be taken back. */
 function sessionTarget(
   to: string,
   agents: { agentId: string; name?: string; runs?: boolean }[],
 ): Party | null {
-  // a person alone (`mind: false`, §4) runs no session: their name is nowhere to send
-  const minds = agents.filter((a) => a.runs !== false);
-  if (minds.some((a) => a.agentId === to)) return { agentId: to, sessionId: MIND };
-  const s = parseSession(to);
-  if (s !== null) return minds.some((a) => a.agentId === s.agentId) ? s : null;
-  const named = minds.filter((a) => namesMatch(to, a.name));
+  const named = sessionsCalled(to, agents);
   if (named.length > 1) {
     throw new Error(
       `"${to}" names ${named.length} agents — say which: ${named.map((a) => a.agentId).join(", ")}`,
     );
   }
-  return named.length === 1 ? { agentId: named[0].agentId, sessionId: MIND } : null;
+  return named[0] ?? null;
+}
+
+const same = (a: Party, b: Party) => a.agentId === b.agentId && a.sessionId === b.sessionId;
+
+/** The session a send's `to` names, when nobody else goes by it. An agent's id and the name
+ *  the roster gives it are names like any other: an agent called as the person it works for
+ *  shares theirs with that person's own chat, and which of the two is meant is the model's
+ *  to say. A session's address, `mind@laura`, is the agent's alone. On an account the call
+ *  names, a name is a person's there, whoever in the roster shares it. */
+async function peerOf(
+  to: string,
+  agents: AgentRow[],
+  me: Party,
+  ports: XiPorts,
+  via?: Account,
+): Promise<Party | null> {
+  const named = sessionsCalled(to, agents);
+  if (parseSession(to) !== null || named.every((p) => same(p, me))) return named[0] ?? null;
+  const { people, unreached } = await lookUp(to, { id: me.agentId }, ports, via);
+  const others = people.filter((p) => addressReads(p.kind) && goesBy(to, p.name));
+  if (via && others.length > 0) return null;
+  const addresses = named.map((p) => sessionAddress(p.agentId, p.sessionId));
+  if (others.length > 0) {
+    const count = (n: number, one: string, many: string) => n === 1 ? one : `${n} ${many}`;
+    throw new Error(
+      `"${to}" names ${count(named.length, "an agent", "agents")} and ` +
+        `${count(others.length, "a person", "people")} — say which: ` +
+        `${addresses.map((a) => `${a} (agent)`).join(", ")}, ${candidatesOf(others)}`,
+    );
+  }
+  if (unreached.length > 0) {
+    throw new Error(
+      `${unasked(to, unreached)}; if you mean the agent, send to ${addresses.join(" or ")}`,
+    );
+  }
+  return sessionTarget(to, agents);
 }
 
 /** How many a direct room holds besides the sender — Slack's group DM size, one rule on
@@ -2613,26 +2681,30 @@ function sessionTarget(
 const DIRECT_MAX = 8;
 
 /** Where a `send` lands, resolved before anything is written (§4, §5): the address, and —
- *  for a local room — the members to enroll and the room to record, so `targetOf` can
- *  name the conversation a rule is scoped to without creating anything. */
+ *  for a local room — the members to enroll and the room to record, so `settle` can name
+ *  the conversation a rule is scoped to without creating anything. */
 interface Aim {
   address: string;
   /** A local room the send opens or reaches: its members, and the row a named room is
    *  recorded in — `create` when this send is what makes it. */
   local?: { members: Party[]; room?: ConversationRow; create?: boolean };
   /** A room on a wire this send opens through the wire's port (§9), on the account
-   *  named: who is in it and what it is to be. The send opens it once the call is judged,
-   *  so `address` is empty until then. */
+   *  named: who is in it, by address and as the card names them, and what it is to be. The
+   *  send opens it once the call is judged, so `address` is empty until then. */
   wire?: {
     service: string;
     connection: string;
     open: { members: string[]; name?: string; kind: "direct" | "group" | "channel" };
+    people: string[];
   };
-  /** A name several conversations answer to — the caller's error to raise. */
-  candidates: Named[];
-  /** The account whose address book named the recipient, when one did. */
+  /** What the recipient a name reached goes by, and the account whose address book named
+   *  them, when one did. */
+  name?: string;
   book?: string;
 }
+
+/** An account a call names, as far as finding an address on it goes. */
+type Account = { service: string; address: string };
 
 /** The kind a `subject` opens on a local list (§3): `#ops` is a channel, `ops` a group. */
 function roomOf(subject: string): { name: string; kind: ConversationRow["kind"] } {
@@ -2850,16 +2922,12 @@ const CANDIDATES_SHOWN = 12;
 
 /** A token the send could not settle, in the words its refusal says. */
 function unresolvedWords(u: Unresolved): string {
-  const shown = u.candidates.slice(0, CANDIDATES_SHOWN)
-    .map((c) => `${c.name ?? "?"} (${c.address})`).join(", ");
-  const more = u.candidates.length > CANDIDATES_SHOWN
-    ? `, and ${u.candidates.length - CANDIDATES_SHOWN} more`
-    : "";
+  const shown = candidatesOf(u.candidates);
   return u.many
     ? `"${u.token}" names ${u.candidates.length} people here; say which, with more of the ` +
-      `name their lines wear or with @ and their address: ${shown}${more}`
+      `name their lines wear or with @ and their address: ${shown}`
     : `nobody here goes by "${u.token}"; mention someone with @ and the name their lines ` +
-      `wear or their address${shown ? `: ${shown}${more}` : ""}. For plain text, drop the @`;
+      `wear or their address${shown ? `: ${shown}` : ""}. For plain text, drop the @`;
 }
 
 /** The `conversation` verbs on a wire (§9): each through the wire's port, as the acting
@@ -2936,18 +3004,18 @@ async function wireRoom(
  * (`#ops`) of its own — found by the name when one exists with these members, refused when
  * the name is taken by other members, made when nobody wears it. A list nobody here answers
  * to is left whole for the wire (a mail to several addresses is one conversation); a list
- * that mixes agents and strangers spans two services and is nobody's.
+ * that mixes agents and strangers spans two services and is nobody's. `via` is the account
+ * the call names: a name is looked for there first.
  */
 async function aimOf(
   to: string,
   subject: string,
   self: { id: string; session_id: string },
   ports: XiPorts,
-  via?: { service: string; address: string },
+  via?: Account,
 ): Promise<Aim> {
   const agents = await ports.log.agents();
   const me = { agentId: self.id, sessionId: self.session_id };
-  const same = (a: Party, b: Party) => a.agentId === b.agentId && a.sessionId === b.sessionId;
   const localRoom = async (targets: Party[]): Promise<Aim> => {
     const members = [me, ...targets].filter((s, i, all) => all.findIndex((x) => same(x, s)) === i);
     if (!subject) {
@@ -2960,7 +3028,7 @@ async function aimOf(
       const address = directAddress(
         members.map((s) => sessionAddress(s.agentId, s.sessionId)),
       );
-      return { address, local: { members }, candidates: [] };
+      return { address, local: { members } };
     }
     const { name, kind } = roomOf(subject);
     const room = await roomNamed(name, ports);
@@ -2974,7 +3042,7 @@ async function aimOf(
             `${room.address}, or name a room of your own`,
         );
       }
-      return { address: room.address, local: { members, room }, candidates: [] };
+      return { address: room.address, local: { members, room } };
     }
     const made: ConversationRow = {
       service: "local",
@@ -2983,14 +3051,14 @@ async function aimOf(
       name,
       kind,
     };
-    return { address: made.address, local: { members, room: made, create: true }, candidates: [] };
+    return { address: made.address, local: { members, room: made, create: true } };
   };
-  const peer = sessionTarget(to, agents);
+  const peer = await peerOf(to, agents, me, ports, via);
   if (peer && !same(peer, me)) return localRoom([peer]);
   if (!peer) {
     // a room by its name: what the window prints beside the address
     const room = await roomNamed(to.replace(/^#/, ""), ports);
-    if (room) return { address: room.address, local: { members: [], room }, candidates: [] };
+    if (room) return { address: room.address, local: { members: [], room } };
   }
   if ((await ports.log.read({ conversation: to, broadcasts: false, limit: 1 })).length > 0) {
     return await knownRoom(to, ports);
@@ -2998,7 +3066,7 @@ async function aimOf(
   if (spelled(to) !== to) return await aimOf(spelled(to), subject, self, ports, via);
   const parts = to.split(",").map((p) => p.trim()).filter((p) => p !== "");
   if (parts.length > 1) {
-    const sessions = parts.map((p) => sessionTarget(p, agents));
+    const sessions = await Promise.all(parts.map((p) => peerOf(p, agents, me, ports, via)));
     const strangers = parts.filter((_, i) => sessions[i] === null);
     if (strangers.length === 0) {
       return localRoom(sessions.filter((s): s is Party => s !== null && !same(s, me)));
@@ -3012,7 +3080,7 @@ async function aimOf(
     const opened = await wireList(parts, subject, via, self, ports);
     if (opened) return opened;
   }
-  return await namesTo(to, self, ports);
+  return await namesTo(to, self, ports, via);
 }
 
 /** A list of people on one wire (§9): a room opened there through the wire's port, on
@@ -3026,16 +3094,17 @@ async function aimOf(
 async function wireList(
   parts: string[],
   subject: string,
-  via: { service: string; address: string } | undefined,
+  via: Account | undefined,
   self: { id: string },
   ports: XiPorts,
 ): Promise<Aim | undefined> {
-  const members: string[] = [];
-  const on = new Map<string, { service: string; address: string }>(); // the accounts they are on
+  const members = new Map<string, string>(); // address → as the card names them
+  const on = new Map<string, Account>(); // the accounts they are on
   for (const p of parts.map(spelled)) {
     const person = await personOn(p, self, ports, via?.address);
     if (person) {
-      members.push(person.address);
+      const { address, name = person.spoken?.envelope.sender?.name } = person;
+      members.set(address, name ? landing({ name, address }) : address);
       if (person.spoken) {
         const { service, connection_address: address } = person.spoken.envelope;
         on.set(address, { service, address });
@@ -3049,7 +3118,7 @@ async function wireList(
         `nobody named "${p}" has spoken here and no address book of yours has them — ` +
           "give their address",
       );
-    } else members.push(p);
+    } else members.set(p, p);
   }
   let account = via;
   if (!account && on.size > 1) {
@@ -3073,31 +3142,31 @@ async function wireList(
     account = able[0];
   }
   if (!account || !ports.rooms?.[account.service]?.open) return undefined;
-  const wire = { service: account.service, connection: account.address };
-  const people = [...new Set(members)];
+  const wire = {
+    service: account.service,
+    connection: account.address,
+    people: [...members.values()],
+  };
+  const addresses = [...members.keys()];
   if (!subject) {
-    if (people.length > DIRECT_MAX) {
+    if (addresses.length > DIRECT_MAX) {
       throw new Error(
         `a direct room holds up to ${DIRECT_MAX} besides you — name it with \`subject\` ` +
           "to open a group (`ops`) or a channel (`#ops`)",
       );
     }
-    return {
-      address: "",
-      wire: { ...wire, open: { members: people, kind: "direct" } },
-      candidates: [],
-    };
+    return { address: "", wire: { ...wire, open: { members: addresses, kind: "direct" } } };
   }
   const { name, kind } = roomOf(subject);
-  return { address: "", wire: { ...wire, open: { members: people, name, kind } }, candidates: [] };
+  return { address: "", wire: { ...wire, open: { members: addresses, name, kind } } };
 }
 
-/** A conversation the log holds, by address: a local room of its own carries its row. */
+/** A conversation the log holds, by address: a direct local room is one by its spelling, a
+ *  named one by its row. Whoever is in it is enrolled already. */
 async function knownRoom(address: string, ports: XiPorts): Promise<Aim> {
-  const row = parseDirect(address) === null
-    ? await ports.log.conversation("local", LOCAL_CONNECTION, address)
-    : null;
-  return { address, ...(row ? { local: { members: [], room: row } } : {}), candidates: [] };
+  if (parseDirect(address)) return { address, local: { members: [] } };
+  const room = await ports.log.conversation("local", LOCAL_CONNECTION, address);
+  return { address, ...(room ? { local: { members: [], room } } : {}) };
 }
 
 /** How many events a name is looked for in: the scan only has to see each conversation the
@@ -3105,11 +3174,56 @@ async function knownRoom(address: string, ports: XiPorts): Promise<Aim> {
 const NAME_SCAN = 50;
 
 /** Somebody a name reached: where they are, what they are called there, and — when a
- *  book answered — the account whose book holds them. */
+ *  book answered — the account whose book holds them. A conversation's `kind` when the log
+ *  is what named it. */
 interface Named {
   address: string;
   name?: string;
+  kind?: Conversation["kind"];
   connection?: string;
+}
+
+/** Candidates as a refusal lists them, `Name (address)`: what the call made again can say. */
+function candidatesOf(found: Named[]): string {
+  const shown = found.slice(0, CANDIDATES_SHOWN).map((c) => `${c.name ?? "?"} (${c.address})`);
+  const more = found.length - shown.length;
+  return shown.join(", ") + (more > 0 ? `, and ${more} more` : "");
+}
+
+/** Everybody a name reaches (§5): the conversations of the log that go by it, by the name
+ *  rule (`store/names.ts`), and the entries of the agent's address books, a person both hold
+ *  once. On an account the call names, whoever is there: the same name on another account is
+ *  somebody the call does not mean, unless nobody there goes by it. `unreached` are the
+ *  accounts whose book could not be asked. */
+async function lookUp(
+  name: string,
+  self: { id: string },
+  ports: XiPorts,
+  via?: Account,
+): Promise<{ people: Named[]; unreached: string[] }> {
+  const rows = await ports.log.read({
+    conversationName: name,
+    ...(via ? { service: via.service } : {}),
+    broadcasts: false,
+    limit: NAME_SCAN,
+  });
+  const people = new Map<string, Named>();
+  for (const { envelope: { service, connection_address: on, conversation } } of rows) {
+    const { address, name, kind } = conversation;
+    if (via && !sameAnchor(service, on, via.address)) continue;
+    if (!people.has(address)) people.set(address, { address, name, ...(kind ? { kind } : {}) });
+  }
+  const saved = await booked(self, ports, name, via?.address);
+  for (const h of saved?.hits ?? []) if (!people.has(h.address)) people.set(h.address, h);
+  if (via && people.size === 0) return await lookUp(name, self, ports);
+  return { people: [...people.values()], unreached: saved?.unreached ?? [] };
+}
+
+/** A name nobody could look up, said as that: nobody by the name is no fact while a book has
+ *  not said so. */
+function unasked(name: string, unreached: string[]): string {
+  return `cannot tell who "${name}" is — address book not reached on ${unreached.join(", ")}; ` +
+    "give their address, or try again";
 }
 
 /** What a `to` names. The tool takes a name or an address, and only the wire's addresses
@@ -3119,7 +3233,7 @@ interface Named {
  *  and in the address books of the agent's accounts, the way `search from:` and `contact`
  *  ask them: a person the account saved is reachable before they have ever written, and
  *  the calendar's `VIDAL EDGARDO` reaches the phone's `Edgardo Vidal`. A name several
- *  people answer to comes back as `candidates` rather than a guess, because the wrong
+ *  people answer to is refused with who they are, never guessed, because the wrong
  *  recipient is the one send that cannot be taken back. Resolution reads through the
  *  SCOPED log, so a name only ever reaches conversations the agent can already see.
  *
@@ -3130,53 +3244,35 @@ async function namesTo(
   to: string,
   self: { id: string },
   ports: XiPorts,
-): Promise<{ address: string; candidates: Named[]; book?: string }> {
-  if ((await ports.log.read({ conversation: to, broadcasts: false, limit: 1 })).length > 0) {
-    return { address: to, candidates: [] };
-  }
-  const named = await ports.log.read({
-    conversationName: to,
-    broadcasts: false,
-    limit: NAME_SCAN,
-  });
-  const people = new Map<string, Named>();
-  for (const e of named) {
-    const at = e.envelope.conversation.address;
-    if (at !== undefined && !people.has(at)) {
-      people.set(at, { address: at, name: e.envelope.conversation.name });
-    }
-  }
-  // the book answers a name the log has only ever seen as a number — or never at all. A
-  // book that could not be asked is a send's stop while the log has nobody: a send to a
-  // stranger wearing the name is worse than one asked again later
-  const saved = await booked(self, ports, to);
-  for (const h of saved?.hits ?? []) if (!people.has(h.address)) people.set(h.address, h);
+  via?: Account,
+): Promise<Aim> {
+  // the book answers a name the log has only ever seen as a number — or never at all
+  const { people, unreached } = await lookUp(to, self, ports, via);
   // `Isabel (Mamá De Ibañez Marcos)` answers to IBAÑEZ MARCOS too: the name proper wins
-  const found = preferProper(to, [...people.values()]);
+  const found = preferProper(to, people);
+  if (found.length > 1) {
+    throw new Error(
+      `"${to}" names ${found.length} conversations — say which: ${candidatesOf(found)}`,
+    );
+  }
   if (found.length === 1) {
-    const [one] = found;
+    const [{ address, name, connection }] = found;
     return {
-      address: one.address,
-      candidates: [],
-      ...(one.connection !== undefined ? { book: one.connection } : {}),
+      address,
+      ...(name !== undefined ? { name } : {}),
+      ...(connection !== undefined ? { book: connection } : {}),
     };
   }
-  if (found.length === 0) {
-    if (saved?.unreached?.length) {
-      throw new Error(
-        `cannot tell who "${to}" is — address book not reached on ${
-          saved.unreached.join(", ")
-        }; give their address, or try again`,
-      );
-    }
-    if (/\s/.test(to.trim())) {
-      throw new Error(
-        `nobody named "${to}" has spoken here and no address book of yours has them — ` +
-          "give their address",
-      );
-    }
+  // a book that could not be asked is a send's stop while the log has nobody: a send to a
+  // stranger wearing the name is worse than one asked again later
+  if (unreached.length > 0) throw new Error(unasked(to, unreached));
+  if (/\s/.test(to.trim())) {
+    throw new Error(
+      `nobody named "${to}" has spoken here and no address book of yours has them — ` +
+        "give their address",
+    );
   }
-  return { address: to, candidates: found };
+  return { address: to };
 }
 
 /** Somebody `who` names, the way `contact` and a wire room's `who` take one: an address
@@ -3209,27 +3305,13 @@ async function personOn(
       rows.set(at, e);
     }
   }
-  const saved = await booked(self, ports, who);
-  if (saved?.unreached?.length && (on === undefined || saved.unreached.includes(on))) {
-    throw new Error(
-      `cannot tell who "${who}" is — address book not reached on ${
-        saved.unreached.join(", ")
-      }; give their address, or try again`,
-    );
-  }
-  for (const h of saved?.hits ?? []) {
-    if ((on === undefined || h.connection === on) && !people.has(h.address)) {
-      people.set(h.address, h.name);
-    }
-  }
+  const saved = await booked(self, ports, who, on);
+  if (saved?.unreached?.length) throw new Error(unasked(who, saved.unreached));
+  for (const h of saved?.hits ?? []) if (!people.has(h.address)) people.set(h.address, h.name);
   // the name proper wins over a relation's parenthesis (`store/names.ts`)
   const picked = preferProper(who, [...people].map(([address, name]) => ({ address, name })));
   if (picked.length > 1) {
-    throw new Error(
-      `"${who}" names ${picked.length} people — say which: ${
-        picked.map(({ address: at, name: n }) => `${n ?? "?"} (${at})`).join(", ")
-      }`,
-    );
+    throw new Error(`"${who}" names ${picked.length} people — say which: ${candidatesOf(picked)}`);
   }
   if (picked.length === 0) return undefined;
   const [{ address, name }] = picked;
@@ -3275,13 +3357,17 @@ function writers(ports: XiPorts): string[] {
  *
  * `undefined` when no account of the agent's keeps a book: then there was nothing to ask,
  * which is a different fact from every book having been asked and none holding the name.
+ * `on` asks one account's alone.
  */
 async function booked(
   self: { id: string },
   ports: XiPorts,
   query: string,
+  on?: string,
 ): Promise<Contacts | undefined> {
-  const asked = (await accounts(self, ports)).filter((c) => ports.contact?.[c.service]?.lookup);
+  const asked = (await accounts(self, ports)).filter((c) =>
+    (on === undefined || c.address === on) && ports.contact?.[c.service]?.lookup
+  );
   if (asked.length === 0) return undefined;
   const answers = await Promise.all(asked.map(async (c) => {
     try {
@@ -3336,24 +3422,6 @@ async function accountNamed(
   );
 }
 
-/** A call that names an account (`connection`) the agent does not hold, or names two:
- *  refused before it is gated, with `accountNamed`'s sentence — the account is whose name
- *  the call goes out in, so there is nothing to approve until the model says which. */
-async function unheld(
-  input: Json,
-  self: { id: string },
-  ports: XiPorts,
-): Promise<string | undefined> {
-  const handle = (input as { connection?: unknown } | null)?.connection;
-  if (typeof handle !== "string" || handle === "") return undefined;
-  try {
-    await accountNamed(handle, self, ports);
-    return undefined;
-  } catch (err) {
-    return (err as Error).message;
-  }
-}
-
 /** Who a `contact` call writes for (`personOn`). Nobody wearing the name leaves a bare
  *  address — a number the model has and nobody has heard from yet is exactly what saving
  *  is for. */
@@ -3371,51 +3439,6 @@ async function personToSave(
     );
   }
   return { address: who.replace(/\D/g, "") };
-}
-
-/** A `contact` whose `who` is nobody, or several people, judged before the gate with
- *  `personToSave`'s sentence: the card would name nobody, and the model says which. */
-async function unsaveable(
-  name: string,
-  input: Json,
-  self: { id: string },
-  ports: XiPorts,
-): Promise<string | undefined> {
-  if (name !== "contact") return undefined;
-  const who = (input as { who?: unknown } | null)?.who;
-  if (typeof who !== "string" || who.trim() === "") return undefined;
-  try {
-    await personToSave(who.trim(), self, ports);
-    return undefined;
-  } catch (err) {
-    return (err as Error).message;
-  }
-}
-
-/** A `send` with nowhere to land, judged before the gate with `unreachable`'s sentence — the
- *  same rule the send runs again when it executes. A `to` or a `connection` that does not
- *  resolve is the call's own error to raise, so here it is simply no verdict. */
-async function undeliverable(
-  name: string,
-  input: Json,
-  self: { id: string; session_id: string },
-  ports: XiPorts,
-): Promise<string | undefined> {
-  if (name !== "send") return undefined;
-  const args = (input ?? {}) as { to?: unknown; connection?: unknown; subject?: unknown };
-  if (typeof args.to !== "string" || args.to === "") return undefined;
-  try {
-    const via = typeof args.connection === "string" && args.connection !== ""
-      ? await accountNamed(args.connection, self, ports)
-      : undefined;
-    const subject = typeof args.subject === "string" ? args.subject.trim() : "";
-    const aimed = await aimOf(args.to, subject, self, ports, via);
-    if (aimed.candidates.length > 0 || aimed.local || aimed.wire) return undefined;
-    const ride = await rideOf(aimed, via, self, ports);
-    return await unreachable(aimed.address, ride, self, ports);
-  } catch {
-    return undefined;
-  }
 }
 
 /** How many of a conversation's latest rows are read to tell which accounts it is on. */
@@ -3510,10 +3533,10 @@ async function reachersOf(
  *  only one an address nobody has written to fits. */
 async function rideOf(
   aimed: Aim,
-  via: ConnectionRow | undefined,
+  via: Account | undefined,
   self: { id: string },
   ports: XiPorts,
-): Promise<ConnectionRow | undefined> {
+): Promise<Account | undefined> {
   return via ??
     (aimed.book === undefined
       ? undefined
@@ -3548,7 +3571,8 @@ async function firstRideOf(
  *    A wire that cannot be asked, or cannot answer now, is no verdict. */
 async function unreachable(
   to: string,
-  via: { address: string } | undefined,
+  via: Account | undefined,
+  prior: Event | undefined,
   self: { id: string },
   ports: XiPorts,
 ): Promise<string | undefined> {
@@ -3557,7 +3581,6 @@ async function unreachable(
     return `${to} is a broadcast you receive — nobody answers there; to reach its people, ` +
       "send to their addresses";
   }
-  const prior = await recordOf(to, via, ports);
   const account = via?.address ?? prior?.envelope.connection_address;
   if (account === undefined) {
     const shape = shapeOf(to);
@@ -3655,112 +3678,101 @@ async function roomDocs(
   );
 }
 
-/** Where a call LANDS (§9): a send's destination — the same anchoring read, name
- *  resolution and peer-name canonicalization `execute` does, and for an address the log has
- *  no line under, the room its wire files that person's lines in (`RoomsPort.direct`), so
- *  whichever name of theirs was typed, a scoped rule matches the conversation the log will
- *  record — and a contact write's account. Tools that dispatch nowhere have no target. */
-async function targetOf(
-  use: ToolUseEvent,
-  self: { id: string; session_id: string },
-  ports: XiPorts,
-): Promise<Target | undefined> {
-  const { name, input } = use.parts[0].data;
-  const args = (input ?? {}) as { to?: unknown; connection?: unknown };
-  // a named account is the target's connection wherever the call goes; a name nobody
-  // wears is the call's own error to raise, so here it is simply no scope
-  const account = typeof args.connection === "string" && args.connection !== ""
-    ? await (async () => {
-      try {
-        return await accountNamed(args.connection as string, self, ports);
-      } catch {
-        return undefined;
-      }
-    })()
-    : undefined;
-  const named = account?.address;
-  if (name === "contact") {
-    return account === undefined ? undefined : { service: account.service, connection: named };
-  }
-  if (name === "conversation") {
-    const which = (input as { which?: unknown } | null)?.which;
-    if (typeof which !== "string" || which.trim() === "") return undefined;
-    try {
-      const room = await roomFor(which.trim(), ports);
-      return room.wire
-        ? {
-          service: room.wire.service,
-          connection: room.wire.connection,
-          conversation: room.address,
-        }
-        : { service: "local", connection: LOCAL_CONNECTION, conversation: room.address };
-    } catch {
-      return undefined;
-    }
-  }
-  if (name !== "send") return undefined;
-  const raw = args.to;
-  if (typeof raw !== "string" || raw === "") return undefined;
-  let aim: Aim;
-  // a name nobody answers to is the call's own error to raise; here it is simply no scope
-  try {
-    const subject = typeof (input as { subject?: unknown })?.subject === "string"
-      ? String((input as { subject: string }).subject).trim()
-      : "";
-    aim = await aimOf(raw, subject, self, ports, account);
-  } catch {
-    return undefined;
-  }
-  // a room on a wire is opened by the send itself, after the judgement: the account is
-  // known here, the address is not yet
-  if (aim.wire) return { service: aim.wire.service, connection: aim.wire.connection };
-  const to = aim.address;
-  // an address on two accounts with none named is the call's own error to raise; here it
-  // is simply no connection. A local room rides the local channel from its first line on.
-  const prior = await recordOf(to, account, ports).catch(() => undefined);
-  const ride = aim.local ? account : await rideOf(aim, account, self, ports);
-  const where = ride
-    ? { service: ride.service, connection: ride.address }
-    : prior
-    ? { service: prior.envelope.service, connection: prior.envelope.connection_address }
-    : aim.local
-    ? { service: "local", connection: LOCAL_CONNECTION }
-    : {};
-  const typed = { ...where, conversation: to };
-  if (!ride || prior || aim.local) return typed;
-  const at = { connection: ride.address, agent: self.id, member: to };
-  try {
-    const room = await ports.rooms?.[ride.service]?.direct?.(at);
-    return { ...typed, conversation: room ?? to };
-  } catch {
-    return { ...typed, unsure: true };
-  }
+/** A call settled (§9): where it lands and who is there. The rule that judges it, the card
+ *  its principal reads and the run that makes it take it from here, so what is approved is
+ *  what happens. A tool that dispatches nowhere settles nothing. */
+interface Settled {
+  /** What a scoped rule matches on. */
+  target?: Target;
+  /** The place whole, the account included: what an approved call is held to. */
+  place?: string;
+  /** Who is there, as the card names them. */
+  who?: Landing;
+  send?: Sending;
+  contact?: Saving;
 }
 
-/**
- * Is this a `send` aimed at the agent's own mind? Then it lands NOWHERE and the tool says so
- * instead of dispatching (§9). The mind's session and the chats that mirror it (§4) are one
- * destination, the assistant channel, which the model is already writing when the turn
- * closes. Sending there either invents a local conversation nobody reads or dies on the
- * alias's visibility rule; both read to the principal as the agent talking about them in the
- * third person. The error carries the hint because the fix is a channel choice, not a retry.
- *
- * A chat that mirrors nothing is a conversation like any other, whoever is in it: an
- * account's own chat with itself, its own mailbox, a principal's number. So the question is
- * asked of where the call lands (`targetOf`), the chat and the account it is on, since one
- * address can mirror the mind on one account and be an ordinary chat on another. A call
- * with no account settled goes nowhere as it is, so there the address alone says it.
- */
-async function selfSend(
+/** A send's destination, for the run to write: what `to` aims at, the account it rides when
+ *  that is not the record's, and the record. */
+interface Sending {
+  aim: Aim;
+  via?: Account;
+  prior?: Event;
+  /** In a room of agents, the others there, as the card names them. */
+  agents?: string[];
+}
+
+/** An address book write: the book's account and port, the entry's address, and what is done
+ *  with it — saved as `name`, or taken out. */
+interface Saving {
+  via: Account;
+  write: NonNullable<ContactPort["write"]>;
+  address: string;
+  name?: string;
+  forget: boolean;
+}
+
+/** What an approved call that would land elsewhere now is told: its principal said yes to the
+ *  place on their card, and the call does not go anywhere else on that word. A name is what
+ *  moves: somebody else goes by it since. Undefined ⇒ it is the same place. */
+function movedFrom(ask: PermissionAsk | undefined, settled: Settled): string | undefined {
+  if (ask?.place === undefined || ask.place === settled.place) return undefined;
+  return `your principal approved it for ${ask.place}, and now it would go to ${settled.place}`;
+}
+
+/** Settle a call, or say why it can't be made. Nothing is written, and it is asked before the
+ *  call is judged and again when it runs: a call that has nowhere to go is the model's to
+ *  make again, never a card whose only outcomes are a refusal and an error. */
+async function settle(
   use: ToolUseEvent,
-  target: Target | undefined,
   self: { id: string; session_id: string },
   ports: XiPorts,
-): Promise<string | undefined> {
-  const { name, input } = use.parts[0].data;
-  if (name !== "send") return undefined;
-  const to = (input as { to?: unknown } | null)?.to;
-  if (typeof to !== "string" || to === "") return undefined;
+): Promise<Settled> {
+  const { name } = use.parts[0].data;
+  const args = inputOf(use);
+  // the account is whose name the call goes out in: one the agent does not hold, or a name
+  // two of them wear, is the model's to say again
+  const via = typeof args.connection === "string" && args.connection !== ""
+    ? await accountNamed(args.connection, self, ports)
+    : undefined;
+  if (name === "send") return await settleSend(args, via, self, ports);
+  if (name === "contact") return await settleContact(args, via, self, ports);
+  if (name === "conversation" && typeof args.which === "string" && args.which.trim() !== "") {
+    // a room nobody here answers to is the tool's own error to raise: the call has no scope
+    const room = await roomFor(args.which.trim(), ports).catch(() => undefined);
+    if (!room) return {};
+    const { service, connection } = room.wire ?? { service: "local", connection: LOCAL_CONNECTION };
+    return { target: { service, connection, conversation: room.address } };
+  }
+  return {};
+}
+
+/** What a `send` to the agent's own mind is told (§9). The mind's session and the chats that
+ *  mirror it (§4) are one destination, the assistant channel, which the model is already
+ *  writing when the turn closes. Sending there either invents a local conversation nobody
+ *  reads or dies on the alias's visibility rule; both read to the principal as the agent
+ *  talking about them in the third person. It carries the hint because the fix is a channel
+ *  choice, not a retry. */
+const OWN_MIND =
+  "that address is your principal, where they already read you — what you say to them is the " +
+  "assistant channel: write it as your reply and it reaches them when the turn closes.";
+
+/** The name a send's conversation opens under: a mail thread's subject — and on a list, the
+ *  room's name, what makes it a group or a channel rather than a direct room. */
+const subjectOf = (args: Record<string, unknown>): string =>
+  args.subject === undefined ? "" : String(args.subject).trim();
+
+/** Where a send lands (§9). For an address the log has no line under it is the room its wire
+ *  files that person's lines in (`RoomsPort.direct`), so whichever name of theirs was typed,
+ *  a scoped rule matches the conversation the log will record. */
+async function settleSend(
+  args: Record<string, unknown>,
+  account: Account | undefined,
+  self: { id: string; session_id: string },
+  ports: XiPorts,
+): Promise<Settled> {
+  const to = String(args.to ?? "");
+  if (to.trim() === "") throw new Error("say `to`: who or where this goes");
   // the session's own room and, from the mind, the agent's name and its principals', who
   // read it there. From a sibling the agent's name is a real target, the direct room with
   // the mind
@@ -3768,17 +3780,175 @@ async function selfSend(
     sessionAddress(self.id, self.session_id),
     ...(self.session_id === MIND ? [self.id, ...await ports.log.principalsOf(self.id)] : []),
   ];
-  if (!home.includes(to)) {
-    const lands: Target = target ?? { conversation: spelled(to) };
-    const { service, connection, conversation = "" } = lands;
-    const mirrors = (await ports.log.aliases()).filter((r) => r.agentId === self.id);
-    const mirrored = service && connection
-      ? aliasOf(mirrors, service, connection, conversation) !== undefined
-      : mirrors.some((r) => r.conversation === conversation);
-    if (!mirrored) return undefined;
+  if (home.includes(to)) throw new Error(OWN_MIND);
+  const subject = subjectOf(args);
+  const aim = await aimOf(to, subject, self, ports, account);
+  if (aim.wire) {
+    // opened by the send itself, after the judgement: the account is known here, the
+    // address is not yet
+    const { service, connection, open, people } = aim.wire;
+    const room = `the ${open.kind} ${open.name ? `"${open.name}" ` : ""}of ` +
+      [...open.members].sort().join(", ");
+    return {
+      target: { service, connection },
+      place: `${room} on ${connection} (${service})`,
+      who: { name: people.join(", "), address: "", kind: open.kind },
+      send: { aim },
+    };
   }
-  return "that address is your principal, where they already read you — what you say to them " +
-    "is the assistant channel: write it as your reply and it reaches them when the turn closes.";
+  const { address } = aim;
+  if (aim.local) return await settleLocal(aim, aim.local, subject, account, self, ports);
+  const via = await rideOf(aim, account, self, ports);
+  const prior = await recordOf(address, via, ports);
+  const { service, connection } = via
+    ? { service: via.service, connection: via.address }
+    : { service: prior?.envelope.service, connection: prior?.envelope.connection_address };
+  let conversation: string | undefined = address;
+  if (via && !prior) {
+    const at = { connection: via.address, agent: self.id, member: address };
+    const direct = ports.rooms?.[via.service]?.direct;
+    conversation = await Promise.resolve(direct?.(at)).then((r) => r ?? address, () => undefined);
+  }
+  const target: Target = {
+    ...(service !== undefined ? { service } : {}),
+    ...(connection !== undefined ? { connection } : {}),
+    conversation: conversation ?? address,
+    ...(conversation === undefined ? { unsure: true as const } : {}),
+  };
+  // A chat that mirrors nothing is a conversation like any other, whoever is in it: an
+  // account's own chat with itself, its own mailbox, a principal's number. So the question is
+  // asked of the chat and the account it is on, since one address can mirror the mind on one
+  // account and be an ordinary chat on another. With no account settled the send goes nowhere
+  // as it is, so there the address alone says it
+  const mirrors = (await ports.log.aliases()).filter((r) => r.agentId === self.id);
+  const mirrored = service !== undefined && connection !== undefined
+    ? aliasOf(mirrors, service, connection, target.conversation!) !== undefined
+    : mirrors.some((r) => r.conversation === target.conversation);
+  if (mirrored) throw new Error(OWN_MIND);
+  const why = await unreachable(address, via, prior, self, ports);
+  if (why) throw new Error(why);
+  // a wire conversation's name is its record's — a send carries no rename; on first contact
+  // the subject names the thread this send opens, and the wire's Re: on a reply is the
+  // dispatcher's to spell
+  const called = prior?.envelope.conversation.name;
+  if (prior && subject && foldName(subject) !== foldName(called ?? "")) {
+    throw new Error(
+      `${address} is ${called ? `"${called}"` : "unnamed"} — a send carries no rename; a new ` +
+        "subject is a new conversation: send to the addresses",
+    );
+  }
+  const who = await landingAt(ports.log.read, target.conversation!, { service, connection }) ??
+    (aim.name !== undefined ? { name: aim.name, address: target.conversation! } : undefined);
+  return {
+    target,
+    place: `${address} on ${connection} (${service})`,
+    ...(who ? { who } : {}),
+    send: { aim, ...(via ? { via } : {}), ...(prior ? { prior } : {}) },
+  };
+}
+
+/** A send into a local room (§4): it rides no account, and it is its members. */
+async function settleLocal(
+  aim: Aim,
+  { members, room, create }: NonNullable<Aim["local"]>,
+  subject: string,
+  account: Account | undefined,
+  self: { id: string; session_id: string },
+  ports: XiPorts,
+): Promise<Settled> {
+  const { address } = aim;
+  if (account) throw new Error(`${address} is a local room — it rides no account`);
+  if (subject && !room) {
+    throw new Error("a direct room has no name — `subject` opens a group or a channel");
+  }
+  if (subject && room && !create && foldName(roomOf(subject).name) !== foldName(room.name)) {
+    throw new Error(
+      `this room is named "${room.name}" — send carries no rename; open a room ` +
+        "of your own with a list, or drop `subject`",
+    );
+  }
+  const spell = (p: Party) => sessionAddress(p.agentId, p.sessionId);
+  const me = { agentId: self.id, sessionId: self.session_id };
+  const others = (members.length > 0 ? members : parseDirect(address) ?? [])
+    .filter((p) => !same(p, me));
+  const roster = await ports.log.agents();
+  // a sibling session is not the agent its name says: it reads by its address
+  const agents = others.map((p) =>
+    p.sessionId === MIND ? roster.find((a) => a.agentId === p.agentId)?.name ?? p.agentId : spell(p)
+  );
+  return {
+    target: {
+      service: "local",
+      connection: room?.connection ?? LOCAL_CONNECTION,
+      conversation: address,
+    },
+    // a room a list names is its name and its members: the send that makes it gives it an
+    // address of its own each time it is settled
+    place: room && members.length > 0
+      ? `the ${room.kind} "${room.name}" of ${members.map(spell).sort().join(", ")}`
+      : address,
+    ...(agents.length > 0
+      ? { who: { name: agents.join(", "), address: others.map(spell).join(", ") } }
+      : room
+      ? { who: { name: room.name, address, kind: room.kind } }
+      : {}),
+    send: { aim, ...(agents.length > 0 ? { agents } : {}) },
+  };
+}
+
+/** Where a `contact` writes (§9): `who` points at a person the way `send(to:)` points at a
+ *  conversation — an address, or the name they go by here — and the write rides the account
+ *  their traffic already does, or the one the model names. */
+async function settleContact(
+  args: Record<string, unknown>,
+  account: Account | undefined,
+  self: { id: string },
+  ports: XiPorts,
+): Promise<Settled> {
+  if (!writers(ports).length) throw new Error("no account of yours keeps an address book");
+  const who = String(args.who ?? "").trim();
+  if (!who) throw new Error("say `who`: their address, or the name they go by here");
+  const verb = args.action === undefined ? "save" : String(args.action);
+  if (verb !== "save" && verb !== "forget") {
+    throw new Error(`unknown action "${verb}" — save or forget`);
+  }
+  const name = args.name === undefined ? undefined : String(args.name).trim() || undefined;
+  const forget = verb === "forget";
+  if (forget && name !== undefined) {
+    throw new Error("`forget` takes no `name` — it removes the entry");
+  }
+  const { person, address } = await personToSave(who, self, ports);
+  const prior = person?.spoken ?? (await ports.log.read({ conversation: address, limit: 1 }))[0] ??
+    (await ports.log.read({ from: address, limit: 1 }))[0];
+  const mine = await accounts(self, ports);
+  let via = account ??
+    (prior
+      ? { service: prior.envelope.service, address: prior.envelope.connection_address }
+      // the book that holds them is the account that keeps them
+      : mine.find((c) => c.address === person?.entry?.connection));
+  if (!via) {
+    const writable = writers(ports);
+    const able = mine.filter((c) => writable.includes(c.service));
+    if (able.length !== 1) {
+      throw new Error(
+        able.length === 0
+          ? "no account of yours keeps an address book"
+          : `${address} is new here — say \`connection\`: which of your accounts saves them`,
+      );
+    }
+    via = able[0];
+  }
+  const { service, address: connection } = via;
+  const write = ports.contact?.[service]?.write;
+  if (!write) throw new Error(`${service} keeps no address book`);
+  const shown = await landingAt(ports.log.read, address, { service, connection }) ??
+    (person?.name !== undefined ? { name: person.name, address } : undefined);
+  return {
+    target: { service, connection },
+    place: `${address} on ${connection} (${service})`,
+    ...(shown ? { who: shown } : {}),
+    contact: { via, write, address, ...(name !== undefined ? { name } : {}), forget },
+  };
 }
 
 /** The schema a call is held to: the harness's own tool's, or the exec plane's. */
@@ -3803,6 +3973,7 @@ function describersOf(ports: XiPorts): Record<string, Describe> {
 
 async function execute(
   use: ToolUseEvent,
+  settled: Settled,
   signal: AbortSignal,
   self: { id: string; session_id: string },
   config: AgentConfig,
@@ -3902,41 +4073,25 @@ async function execute(
   if (name === "send") {
     // the only dispatch path (§9): directed message + sent result (two appends on
     // files — atomic pair on DB later; the steal-sweep covers the crash window)
-    let to = String(args.to);
+    // where it lands is the settlement's: the account it rides (§4), named by the model or
+    // the conversation's own, and the record it anchors to
+    const { aim, via, prior } = settled.send!;
+    let to = aim.address;
     // the messages a forward copies, found before any room is opened or row recorded: a
     // wrong id is the model's to fix while nothing has happened yet
     const originals = Array.isArray(args.forward)
       ? await originalsOf(args.forward.map(String), ports)
       : [];
-    // the name a conversation opens under: a mail thread's subject — and on a local list,
-    // the room's name, what makes the list a group or a channel rather than a direct room
-    const subject = args.subject === undefined ? "" : String(args.subject).trim();
-    // the account it rides (§4): named by the model, else the conversation's own record
-    // below. A local room rides no account — it is the local channel by construction.
-    let via = args.connection === undefined || args.connection === ""
-      ? undefined
-      : await accountNamed(String(args.connection), self, ports);
-    // A name is as good as an address (§5) — and `targetOf` resolved the same way, so the
-    // rule that judged this call named the conversation the log is about to record.
-    const aimed = await aimOf(to, subject, self, ports, via);
-    if (aimed.candidates.length > 0) {
-      throw new Error(
-        `"${to}" names ${aimed.candidates.length} conversations — say which: ${
-          aimed.candidates.map((c) => `${c.name ?? "?"} (${c.address})`).join(", ")
-        }`,
-      );
-    }
-    to = aimed.address;
     const body = args.text === undefined ? "" : String(args.text);
     // the people a room this send opens is for are the ones its mentions can name, settled
     // before the wire makes the room: a refusal leaves nothing opened
-    let mentions = aimed.wire
+    let mentions = aim.wire
       ? await mentionsOf(
         body,
         {
-          service: aimed.wire.service,
-          connection: aimed.wire.connection,
-          members: aimed.wire.open.members,
+          service: aim.wire.service,
+          connection: aim.wire.connection,
+          members: aim.wire.open.members,
         },
         self,
         ports,
@@ -3945,33 +4100,20 @@ async function execute(
     // a list on a wire is a room opened now, the call judged (§9): through the wire's
     // port, on the account, as this agent — and the send lands in what the wire answered,
     // under the kind and name it gave the room
-    const opened = aimed.wire
-      ? await ports.rooms![aimed.wire.service]!.open!({
-        connection: aimed.wire.connection,
+    const opened = aim.wire
+      ? await ports.rooms![aim.wire.service]!.open!({
+        connection: aim.wire.connection,
         agent: self.id,
-        ...aimed.wire.open,
+        ...aim.wire.open,
       })
       : undefined;
-    if (aimed.wire && opened) to = opened.address;
+    if (opened) to = opened.address;
     // team chat (§6): a local room is its members' — they are enrolled as the SESSIONS they
     // are, and membership is what makes it visible to exactly them (upsert-only and live,
     // so the scoped publish below already passes WITH CHECK). A room of its own is
     // recorded first; its name is the row's, and a send never changes it.
-    const local = aimed.local;
+    const { local } = aim;
     if (local) {
-      if (via) throw new Error(`${to} is a local room — it rides no account`);
-      if (subject && !local.room) {
-        throw new Error("a direct room has no name — `subject` opens a group or a channel");
-      }
-      if (
-        subject && local.room && !local.create &&
-        foldName(roomOf(subject).name) !== foldName(local.room.name)
-      ) {
-        throw new Error(
-          `this room is named "${local.room.name}" — send carries no rename; open a room ` +
-            "of your own with a list, or drop `subject`",
-        );
-      }
       if (local.create && local.room) await ports.log.createConversation(local.room);
       if (local.members.length > 0) {
         await ports.log.upsertMemberships(local.members.map((m) => ({
@@ -4012,51 +4154,29 @@ async function execute(
         );
       }
     }
-    // a wire address the send cannot reach — a broadcast, a stranger on no account — is
-    // refused here as it was before the gate
-    if (!local && !aimed.wire) {
-      via = await rideOf(aimed, via, self, ports);
-      const why = await unreachable(to, via, self, ports);
-      if (why) throw new Error(why);
-    }
     // The tool gave us an address; the envelope is ours to write (§2). The conversation's
     // events ARE its record: complete service · connection · kind from the latest visible
     // one, so a reply carries the envelope its conversation always had — and the SCOPED
     // read bounds anchoring by visibility. A named account overrides the connection and
     // settles the service where there is no record, as does the one account whose wire
-    // takes a stranger's address. A local room rides the local channel.
-    const prior = await recordOf(to, via, ports);
-    // a local room's kind and name are its own (the row's; a direct room's is its shape),
-    // stamped on every row so the window names the room by its newest line
+    // takes a stranger's address. A local room rides the local channel, and its kind and
+    // name are its own (the row's; a direct room's is its shape), stamped on every row so
+    // the window names the room by its newest line
     const kind = local
       ? local.room?.kind ?? ("direct" as const)
       : opened
-      ? opened.kind ?? aimed.wire!.open.kind
+      ? opened.kind ?? aim.wire!.open.kind
       : prior?.envelope.conversation.kind;
     const target = args.re === undefined
       ? undefined
       : await referent(ports, to, String(args.re), prior?.envelope.connection_address);
-    // a wire conversation's name is its record's — a send carries no rename; on first
-    // contact the subject names the thread this send opens, and the wire's Re: on a reply
-    // is the dispatcher's to spell
-    if (
-      !local && !opened && prior && subject &&
-      foldName(subject) !== foldName(prior.envelope.conversation.name ?? "")
-    ) {
-      throw new Error(
-        `${to} is ${
-          prior.envelope.conversation.name ? `"${prior.envelope.conversation.name}"` : "unnamed"
-        } — ` +
-          "a send carries no rename; a new subject is a new conversation: send to the addresses",
-      );
-    }
     const name = local?.room
       ? local.room.name
       : opened
-      ? opened.name ?? aimed.wire!.open.name
+      ? opened.name ?? aim.wire!.open.name
       : prior
       ? prior.envelope.conversation.name
-      : subject;
+      : subjectOf(args);
     const conversation = {
       address: to,
       ...(kind !== undefined ? { kind } : {}),
@@ -4064,10 +4184,10 @@ async function execute(
     };
     const envelope = via
       ? { service: via.service as Service, connection_address: via.address, conversation }
-      : aimed.wire
+      : aim.wire
       ? {
-        service: aimed.wire.service as Service,
-        connection_address: aimed.wire.connection,
+        service: aim.wire.service as Service,
+        connection_address: aim.wire.connection,
         conversation,
       }
       : prior
@@ -4252,58 +4372,19 @@ async function execute(
       };
   }
   if (name === "contact") {
-    // the address book (§9): `who` points at a person the way `send(to:)` points at a
-    // conversation — an address, or the name they go by here — and the write rides the
-    // account their traffic already does, or the one the model names. One bounded call
-    // with nothing pending behind it: the result IS the outcome and a failed one is the
-    // model's own to make again, where a `send` hands the log a work item and reads its
-    // fate off that row later. The standing evidence of the entry is the next line from
-    // them, which wears the name and reads `contact=`.
-    if (!writers(ports).length) throw new Error("no account of yours keeps an address book");
-    const who = String(args.who ?? "").trim();
-    if (!who) throw new Error("say `who`: their address, or the name they go by here");
-    const verb = args.action === undefined ? "save" : String(args.action);
-    if (verb !== "save" && verb !== "forget") {
-      throw new Error(`unknown action "${verb}" — save or forget`);
-    }
-    const name = args.name === undefined ? undefined : String(args.name).trim() || undefined;
-    if (verb === "forget" && name !== undefined) {
-      throw new Error("`forget` takes no `name` — it removes the entry");
-    }
-    const { person, address } = await personToSave(who, self, ports);
-    const spoken = person?.spoken;
-    const entry = person?.entry; // the book that has them, when a book answered
-    const prior = spoken ?? (await ports.log.read({ conversation: address, limit: 1 }))[0] ??
-      (await ports.log.read({ from: address, limit: 1 }))[0];
-    let via: { service: string; address: string };
-    if (args.connection !== undefined && args.connection !== "") {
-      via = await accountNamed(String(args.connection), self, ports);
-    } else if (prior) {
-      via = { service: prior.envelope.service, address: prior.envelope.connection_address };
-    } else if (entry) {
-      // the book that holds them is the account that keeps them
-      via = (await accounts(self, ports)).find((c) => c.address === entry!.connection)!;
-    } else {
-      const writable = writers(ports);
-      const mine = (await accounts(self, ports)).filter((c) => writable.includes(c.service));
-      if (mine.length !== 1) {
-        throw new Error(
-          mine.length === 0
-            ? "no account of yours keeps an address book"
-            : `${address} is new here — say \`connection\`: which of your accounts saves them`,
-        );
-      }
-      via = mine[0];
-    }
-    const port = ports.contact?.[via.service]?.write;
-    if (!port) throw new Error(`${via.service} keeps no address book`);
-    const wrote = await port({
+    // the address book (§9), at the entry the settlement found. One bounded call with
+    // nothing pending behind it: the result IS the outcome and a failed one is the model's
+    // own to make again, where a `send` hands the log a work item and reads its fate off
+    // that row later. The standing evidence of the entry is the next line from them, which
+    // wears the name and reads `contact=`.
+    const { via, write, address, name, forget } = settled.contact!;
+    const wrote = await write({
       connection: via.address,
       address,
       ...(name !== undefined ? { name } : {}),
-      ...(verb === "forget" ? { remove: true } : {}),
+      ...(forget ? { remove: true } : {}),
     });
-    return verb === "forget"
+    return forget
       ? { forgot: address, connection: via.address }
       : { saved: address, connection: via.address, ...(wrote.name ? { as: wrote.name } : {}) };
   }
@@ -4316,7 +4397,6 @@ async function execute(
       throw new Error(`\`action\` is one of ${ROOM_ACTIONS.join(", ")}, not "${action}"`);
     }
     const me: Party = { agentId: self.id, sessionId: self.session_id };
-    const same = (a: Party, b: Party) => a.agentId === b.agentId && a.sessionId === b.sessionId;
     const which = args.which === undefined ? "" : String(args.which).trim();
     if (!which) {
       if (action !== "show") throw new Error("`which` names the room");
@@ -4498,7 +4578,7 @@ const REF_REACH = 500;
  * which no platform can be asked to quote.
  */
 /** What a pending `send` will do, for its card (§9). The conversation is where the call
- *  LANDS (the resolver's address, or the argument as typed when nothing answers to it);
+ *  LANDS (`settle`), by the name it goes by there, whichever name of the person's was typed;
  *  the line it answers is the referent when it replies, else the other side's last word
  *  there — the agent's own rows and the account's own hand are not the other side, and a
  *  mark on a line (a reaction, a transcript) is not a line. Best effort throughout: a
@@ -4506,28 +4586,26 @@ const REF_REACH = 500;
  *  when it runs. */
 async function sendPreviewOf(
   use: ToolUseEvent,
-  resolve: Resolve,
-  target: Target | undefined,
+  { target, who, send }: Settled,
   self: { id: string },
   ports: XiPorts,
   zone?: string,
 ): Promise<SendPreview> {
-  const input = use.parts[0].data.input;
-  const a = input && typeof input === "object" && !Array.isArray(input)
-    ? input as Record<string, unknown>
-    : {};
-  const to = a.to === undefined ? "" : String(a.to);
-  const lands = target?.conversation ?? to;
-  // the room it lands in goes by its name there, whichever name of the person's was typed
-  const who = resolve(to) ??
-    (await nameResolver(ports.log.read, [{ name: "send", input: { to: lands } }]))(lands);
-  const address = who?.address ?? lands;
-  const recent = await ports.log.read({ conversation: address, types: ["message"], limit: 50 });
-  const profile = recent.length === 0 ? await profileOf(address, target, self, ports) : undefined;
+  const a = inputOf(use);
+  // a room the send opens has no address yet, and nothing said in it
+  const address = target?.conversation ?? "";
+  const recent = address === ""
+    ? []
+    : (await ports.log.read({ conversation: address, types: ["message"], limit: 50 }))
+      .filter((e) => isOn(e, target ?? {}));
+  const profile = address !== "" && recent.length === 0
+    ? await profileOf(address, target, self, ports)
+    : undefined;
   // the line named, else what the chat shows last, whoever wrote it: a send that never
   // went out, failed or taken back, is no line of it
   const answered = a.re !== undefined
-    ? await referent(ports, address, String(a.re)).catch(() => undefined)
+    ? await referent(ports, address, String(a.re), send?.prior?.envelope.connection_address)
+      .catch(() => undefined)
     : recent.findLast((e) =>
       spoken(e as MessageEvent) && e.envelope.status !== "failed" &&
       e.envelope.status !== "withdrawn"
@@ -4573,7 +4651,7 @@ async function sendPreviewOf(
     : [];
   return {
     conversation: {
-      ...(who ? { name: who.name } : {}),
+      ...(send?.agents ? { agents: send.agents } : who ? { name: who.name } : {}),
       address,
       ...(who?.kind ? { kind: who.kind } : {}),
     },

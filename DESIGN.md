@@ -1804,7 +1804,9 @@ are rarer than `#`/`[` in real message bodies, so honest text seldom needs escap
   `VIDAL EDGARDO` is the phone's `Edgardo Vidal`, and where one person must be picked
   the name proper beats a relation's parenthesis (`Isabel (Mamá De Ibañez Marcos)`). A full
   name nobody answers to is a send's error, never first contact with a stranger wearing it
-  (landed 2026-09-23). Where a send cannot land is refused before the gate, so no card is
+  (landed 2026-09-23). Where `connection` names the account, a name is looked for there
+  first: the same one on another account is somebody the call does not mean. Where a send
+  cannot land is refused before the gate, so no card is
   raised for it (`unreachable` in xi.ts): a broadcast the agent receives — nobody answers
   there; a stranger on no account — first contact names the account, since `x@y` may be
   Gmail or Outlook and a number WhatsApp or Teams; and a stranger the wire's `profile` says
@@ -2505,7 +2507,8 @@ with a time bound.
   **Local is a team chat**: a local conversation is visible iff you're a member, and
   `send` is what opens rooms. Its `to` takes one recipient or a `,`-separated list of
   them, each resolved as one would be — an agent's id, a session address, or the name
-  the roster gives an agent. A list of agents unnamed is a DIRECT room: the sorted
+  the roster gives an agent, when no person goes by it too (§8). A list of agents
+  unnamed is a DIRECT room: the sorted
   members joined by `,`, the sender always among them, up to 8 besides — Slack's group
   DM size, one rule on every service — so a copy of the address in any order lands in
   the same room and nobody can write themselves into a room they are not in. Named by
@@ -2733,13 +2736,30 @@ that name the room, whole, and the send after it goes the first time. A page of 
 shows the room without its last word, so it reads nothing. A script's send is exempt: it
 carries its author's words. A room with no line at all has nothing to read.
 
-**A send is judged by the room it lands in** (`targetOf`, xi.ts). A person goes by several
-addresses on some wires, and the log files their lines under one. So for an address it has no
-line under, the wire is asked which room that is (`RoomsPort.direct`), and everything before
-the send judges that one, on every service alike: whether it is the agent's own mind (§4),
-whether it was read, what the standing rules say, and what the card shows the principal. A
-wire that cannot be asked leaves the address as it was typed, which a rule for that one room
-may not know: what the rules allow there is asked of the principal.
+**What the principal approves is what happens** (`settle`, xi.ts). Where a `send` or a
+`contact` lands is settled by one piece of code, and everything takes it from there: the
+standing rules that judge the call, the card that shows it and the run that makes it. A call
+that lands nowhere (a name nobody or several go by, an account the agent does not hold, a
+broadcast) is answered with why before anyone is asked. The card says the place on it
+(`PermissionAsk.place`), and the run settles the call again and holds it to that: a name that
+means somebody else by the time of the yes is not sent on that word, the answer says where it
+would go now, and no rule is pinned for it.
+
+**A send is judged by the room it lands in.** A person goes by several addresses on some
+wires, and the log files their lines under one. So for an address it has no line under, the
+wire is asked which room that is (`RoomsPort.direct`), and everything before the send judges
+that one, on every service alike: whether it is the agent's own mind (§4), whether it was
+read, what the standing rules say, and what the card shows the principal. A wire that cannot
+be asked leaves the address as it was typed, which a rule for that one room may not know:
+what the rules allow there is asked of the principal.
+
+**A name an agent and a person share is refused with both** (`peerOf`, xi.ts). An agent is
+often called as the person it works for, and that person has a chat too. An agent's id and its
+name in the roster are names like any other: where somebody the agent can write to goes by the
+same one, every word of it a whole word of theirs, the send says who they are and goes to
+neither. A session's address, `mind@laura`, is the agent's alone; a chat's address, or a
+`connection`, says the person. The card of a room of agents marks each as one: `Laura Pérez
+(agent)`.
 
 **One discovery rule, every scope** (2026-08-04): walk the scope directory recursively; a
 file is a doc **iff it is `.md` and opens with a `--- … ---` header** — *a doc declares

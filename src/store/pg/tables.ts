@@ -507,7 +507,9 @@ export function pgGates(db: Db, eventOf: (row: unknown) => Event): Gates {
       return owedOf(
         await rows<RulingRow>(
           db,
-          `SELECT u.*, a.parts AS ruling
+          `SELECT u.*, a.parts AS ruling,
+             (SELECT r.parts FROM events r WHERE r.type = 'permission_request'
+                AND r.payload ->> 'ref_id' = u.id ORDER BY r.id LIMIT 1) AS ask
            FROM events a
            JOIN events u ON u.id = a.payload ->> 'ref_id'
            WHERE a.type = 'permission_response'

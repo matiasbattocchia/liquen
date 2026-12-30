@@ -17,7 +17,8 @@ what they said.
 - to: target <conv> `name` or `address` — or recipients separated by `,` (agents by name, or
   mail addresses) to open a room with them: unnamed, a direct room of up to 8 besides you;
   with `subject`, a group (`ops`) or a channel (`#ops`). A room's address in any order lands
-  in the same room
+  in the same room. A name an agent and a person share is refused with the address of each:
+  send to the one you mean
 - connection: which of your accounts it rides — a <conn> `name` or `address`, or a service
   like `whatsapp` where you hold one account. Needed only when `to` is an address nobody here
   has written to yet, and more than one of your accounts could reach it

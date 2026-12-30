@@ -26,16 +26,19 @@
 import type { DatabaseSync } from "node:sqlite";
 import type {
   Event,
+  PermissionAsk,
   PermissionRequestEvent,
   PermissionResponseEvent,
   PermissionVerdict,
   ToolUseEvent,
 } from "../types.ts";
 
-/** A ruling that still owes an outcome: the use to run or refuse, and the word on it. */
+/** A ruling that still owes an outcome: the use to run or refuse, the word on it, and the
+ *  card it was given on. */
 export interface Owed {
   use: ToolUseEvent;
   verdict: PermissionVerdict;
+  ask?: PermissionAsk;
 }
 
 export interface Gates {
@@ -57,19 +60,20 @@ export const GATES_DDL = `CREATE INDEX IF NOT EXISTS events_ref
 
 const REF = "json_extract(payload, '$.ref_id')";
 
-/** A use's row beside the parts of a ruling on it, in the ruling's order. */
-export type RulingRow = { ruling: string } & Record<string, unknown>;
+/** A use's row beside the parts of a ruling on it and of its card, in the ruling's order. */
+export type RulingRow = { ruling: string; ask: string | null } & Record<string, unknown>;
 
 /** The rulings still owed, one per use — the earliest when several landed. */
 export function owedOf(rows: RulingRow[], eventOf: (row: unknown) => Event): Owed[] {
   const out: Owed[] = [];
   const seen = new Set<string>();
-  for (const { ruling, ...row } of rows) {
+  for (const { ruling, ask, ...row } of rows) {
     const use = eventOf(row) as ToolUseEvent;
     if (seen.has(use.id)) continue;
     seen.add(use.id);
     const parts = JSON.parse(ruling) as PermissionResponseEvent["parts"];
-    out.push({ use, verdict: parts[0].data });
+    const card = ask === null ? undefined : JSON.parse(ask) as PermissionRequestEvent["parts"];
+    out.push({ use, verdict: parts[0].data, ...(card ? { ask: card[0].data } : {}) });
   }
   return out;
 }
@@ -86,10 +90,12 @@ export function createGates(db: DatabaseSync, eventOf: (row: unknown) => Event):
      ORDER BY r.id`;
   const all = db.prepare(open(false));
   const mine = db.prepare(open(true));
-  // the ruling and its use, side by side: the use's columns under a prefix, the ruling's
-  // parts as its own column — one row per (use, ruling), the ruling's order
+  // the ruling, its use and its card, side by side: the use's columns under a prefix, the
+  // ruling's parts and the card's each a column — one row per (use, ruling), the ruling's order
   const rulings = db.prepare(
-    `SELECT u.*, a.parts AS ruling
+    `SELECT u.*, a.parts AS ruling,
+       (SELECT r.parts FROM events r WHERE r.type = 'permission_request'
+          AND ${REF.replace("payload", "r.payload")} = u.id ORDER BY r.id LIMIT 1) AS ask
      FROM events a
      JOIN events u ON u.id = json_extract(a.payload, '$.ref_id')
      WHERE a.type = 'permission_response'

@@ -9731,6 +9731,30 @@ holds. A room one agent left and another took is on two rows, and the live one s
 is. The law is held on both engines by a suite of its own (`store/suite/law.ts`); until now
 only SQLite ran it.
 
+### What the principal approves is what happens (2026-12-30) — FIXED
+
+An agent is often called as the person it works for. `send` to that name went to the agent,
+since the roster is asked first, while the card had looked the name up in the log alone and
+showed the person's chat, with its last line. The principal said yes to one and the message
+went to the other. Two resolvers answered one question, and a third, for the rules, agreed
+with the send.
+
+- `settle` (xi.ts) is the only one: it says where a `send` or a `contact` lands, for the
+  rules, the card and the run. `describe.ts` no longer looks a name up; a name nobody settled
+  prints as it was written.
+- A name an agent and a person share is refused with the address of each. "A person" is
+  somebody the name would have reached with no such agent, whose name holds every word of it
+  whole: `Ana` is not Juliana, though a search for it finds both.
+- Every reason a call cannot be made is said before anyone is asked: a new subject on a
+  thread, an account that keeps no address book. They were asked and then failed.
+- The card carries the place (`place`), account included, and the run is held to it. The name
+  is what moves, in an address book or in the log, between the ask and the yes.
+- A `contact` is judged on the account it writes to, named by the call or not, so a rule for
+  one account holds for it.
+
+Rejected: a mark on the agent's name in the roster, or telling the agent to say which one it
+means. The model does not know that two share a name until somebody looks.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

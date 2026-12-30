@@ -639,6 +639,9 @@ export interface PermissionAsk {
    *  `landings`). A surface that already shows the call as the model wrote it prints
    *  this alone — the address is what the model's own words could not say. */
   lands?: string[];
+  /** The same place as the call settled it, for the harness to compare: an allowed call
+   *  that would land anywhere else by the time it runs is not made. */
+  place?: string;
   /** A `send`, laid out for the person judging it (§9): where it lands, the line it
    *  answers, and what it will say — the text with its line breaks, the attachments, the
    *  pin and the cards counted apart. */
@@ -680,7 +683,15 @@ export interface BinDir {
 export type Carried = MediaKind | "location" | "contacts";
 
 export interface SendPreview {
-  conversation: { name?: string; address: string; kind?: Conversation["kind"] };
+  /** Where it lands. A room the send opens has no address yet, and its name says who is in
+   *  it. `agents` are the other agents of a room of agents, by name: one of them may be
+   *  called as a person the principal knows. */
+  conversation: {
+    name?: string;
+    address: string;
+    kind?: Conversation["kind"];
+    agents?: string[];
+  };
   /** The line the send answers: the referent when it replies, else the conversation's last
    *  message, whoever wrote it. `from` is its author: the other side by their name, our side
    *  by the account's. `at` is already on the org's clock. `text` is every word the line

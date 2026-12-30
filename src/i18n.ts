@@ -34,6 +34,7 @@ const TONGUES = {
     // the send card's rows (§9): the labels a person reads the call under
     card: {
       conversation: "Conversation",
+      agent: "agent",
       last: "Last message",
       message: "Message",
       toEdit: "Message to edit",
@@ -125,6 +126,7 @@ const TONGUES = {
       "responder /y para aprobar · /n <motivo> para rechazar · o reaccionar 👍 / 👎 · 🤖 aprueba toda la conversación",
     card: {
       conversation: "Conversación",
+      agent: "agente",
       last: "Último mensaje",
       message: "Mensaje",
       toEdit: "Mensaje a editar",

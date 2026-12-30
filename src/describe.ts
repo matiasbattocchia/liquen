@@ -36,6 +36,7 @@ import type {
   ToolCall,
 } from "./types.ts";
 import type { Reader } from "./store/log.ts";
+import { sameAnchor } from "./store/connections.ts";
 import { clipEnd } from "./exec/truncate.ts";
 import { type Words, words } from "./i18n.ts";
 import { textOf } from "./render.ts";
@@ -49,6 +50,7 @@ export type Resolve = (addressed: string) => Landing | undefined;
 
 export interface Landing {
   name: string;
+  /** Empty for a room the call opens, which has none yet: `name` says who is in it. */
   address: string;
   kind?: Conversation["kind"];
 }
@@ -161,10 +163,15 @@ export function describeAsk(ask: PermissionAsk, w: Words = words()): string {
  *  or a pin ride along. Every line it quotes says who wrote it and when. Labels are the
  *  surface's tongue; the values are the call's. */
 export function describeSendCard(p: SendPreview, labels: SendCardLabels): string {
-  const { address, kind } = p.conversation;
+  const { address, kind, agents } = p.conversation;
   // a first contact goes by the name its wire shows, like any conversation that has one
   const name = p.conversation.name ?? p.profile?.name;
-  const who = !name ? address : addressReads(kind) ? `${name} (${address})` : name;
+  // an agent reads as one, whoever else wears its name
+  const who = agents
+    ? agents.map((a) => `${a} (${labels.agent})`).join(", ")
+    : name
+    ? landing({ name, address, kind })
+    : address;
   // and by what they wrote about themselves there, the line under their name
   const about = p.profile?.about ? `\n_${p.profile.about}_` : "";
   const rows = [`**${labels.conversation}**: ${who}${about}`];
@@ -271,6 +278,7 @@ export interface ArtifactCardLabels {
 
 export interface SendCardLabels {
   conversation: string;
+  agent: string;
   last: string;
   message: string;
   toEdit: string;
@@ -382,8 +390,8 @@ function named(key: string, v: Json, opts: DescribeOpts): Json {
 }
 
 /** `Name (address)`, or the name alone where the address reads as nothing. */
-function landing(who: Landing): string {
-  return addressReads(who.kind) ? `${who.name} (${who.address})` : who.name;
+export function landing(who: Landing): string {
+  return who.address !== "" && addressReads(who.kind) ? `${who.name} (${who.address})` : who.name;
 }
 
 /** Where a call LANDS: each addressed argument that resolved, as `Name (address)` — the
@@ -404,18 +412,11 @@ export function landings(call: ToolCall, resolve: Resolve): string[] {
 /** How far back a name is looked for — a conversation names itself within a page or two. */
 const NAME_REACH = 200;
 
-/** The directory `resolve` needs, built from the log: every addressed argument in `calls`
- *  looked up once, and answered with BOTH halves — the name to know them by, the address
- *  the call lands on — so the consumer decides which its reader needs. An argument nothing
- *  is known about is simply absent; it then stands as written, which is what it is for.
- *
- *  `to` takes a name as readily as an address (§5), so a name is looked up as one too and
- *  answers with the address it resolves to: the card then says where the call will LAND
- *  rather than what was typed, and two calls that behave the same can no longer read
- *  differently — nor two that differ read the same, which is how a name that reached
- *  nobody once passed for an address that reached someone (live, 2026-09-15). A name
- *  several conversations answer to resolves to none of them: the send refuses it with the
- *  list, and the card has nothing to promise. */
+/** The directory `resolve` needs, built from the log: every address in `calls` looked up
+ *  once and answered with the name its conversation goes by. Only an address is looked up:
+ *  who a NAME means is the call's to settle (xi.ts `settle`), which asks the roster and the
+ *  address books as well as the log, so a name stands here as written. An address nothing is
+ *  known about stands as written too. */
 export async function nameResolver(read: Reader["read"], calls: ToolCall[]): Promise<Resolve> {
   const shown = new Map<string, Landing>();
   for (const { input } of calls) {
@@ -424,20 +425,33 @@ export async function nameResolver(read: Reader["read"], calls: ToolCall[]): Pro
     );
     for (const v of asked) {
       if (v === "" || shown.has(v)) continue;
-      const rows = await read({ conversation: v, limit: NAME_REACH });
-      if (rows.length > 0) {
-        const name = nameIn(rows);
-        if (name) shown.set(v, { name, address: v, ...kindIn(rows) });
-        continue;
-      }
-      const named = await read({ conversationName: v, limit: NAME_REACH });
-      const at = [...new Set(named.map((r) => r.envelope.conversation.address))];
-      if (at.length === 1 && at[0] !== undefined) {
-        shown.set(v, { name: nameIn(named) ?? v, address: at[0], ...kindIn(named) });
-      }
+      const known = await landingAt(read, v);
+      if (known) shown.set(v, known);
     }
   }
   return (value) => shown.get(value);
+}
+
+/** What the conversation at an address goes by, as the log's newest rows of it say; `on` the
+ *  account named, when one is: one address may be somebody else's word on another. Undefined
+ *  where no row names it. */
+export async function landingAt(
+  read: Reader["read"],
+  address: string,
+  on: { service?: string; connection?: string } = {},
+): Promise<Landing | undefined> {
+  const rows = (await read({ conversation: address, limit: NAME_REACH })).filter((r) =>
+    isOn(r, on)
+  );
+  const name = nameIn(rows);
+  return name ? { name, address, ...kindIn(rows) } : undefined;
+}
+
+/** Whether a row is on the account named: every row is, when none is. */
+export function isOn(row: Event, on: { service?: string; connection?: string }): boolean {
+  if (on.service === undefined || on.connection === undefined) return true;
+  const { service, connection_address } = row.envelope;
+  return service === on.service && sameAnchor(service, connection_address, on.connection);
 }
 
 function kindIn(rows: Event[]): Pick<Landing, "kind"> {
