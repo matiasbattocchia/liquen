@@ -141,6 +141,7 @@ export async function statusOf(log: Log, creds: Credentials): Promise<OrgStatus>
         agent: a.agentId,
         mind: a.mind,
         ...(a.runs === false ? { paused: "yes" } : {}),
+        ...(a.reach ? { reach: a.reach } : {}),
         ...Object.fromEntries(Object.entries(said).filter(([, v]) => v) as [string, string][]),
       };
     }),

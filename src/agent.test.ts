@@ -87,10 +87,12 @@ Deno.test("liquen agent: the list says whose word each agent is, whether it runs
     listed([
       { agentId: "ana", declared: true, runs: true, last: "2026-11-12T10:30:00.000Z" },
       { agentId: "sonar", declared: false, runs: false },
+      { agentId: "bo", declared: false, runs: true, reach: "own" },
     ]),
     [
       "ana    declared in config.yaml  runs    last turn 2026-11-12 10:30Z",
       "sonar  made at runtime          paused  no turn yet",
+      "bo     made at runtime          runs    no turn yet  reach own",
     ],
   );
 });

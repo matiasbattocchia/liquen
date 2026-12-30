@@ -3,9 +3,10 @@
  *
  * The registry says who is in the org; the connections map says whose each account is and
  * where its mind surfaces are (`extra.mirrors`). Between them, nothing else is written
- * down: an agent speaks through the connections it owns and through every shared account,
- * and its principals are itself when it owns an account — it is a person's — or the org's
- * people when it owns none, unless the entry declares the list itself.
+ * down: an agent speaks through the connections it owns and, unless its `reach` is `own`,
+ * through every shared account, and its principals are itself when it owns an account — it
+ * is a person's — or the org's people when it owns none, unless the entry declares the list
+ * itself.
  *
  * The derivation is two VIEWS over `agents` and `connections` — `principals`, `aliases` —
  * so the visibility law (`policy.ts`) reads them as relations, the way the RLS `USING`
@@ -38,15 +39,25 @@ export function phoneOf(service: string, address: string): string | undefined {
   return service === "whatsapp" ? address : undefined;
 }
 
-/** The connections an agent speaks through (§4, §6): the ones it owns, where it speaks as
- *  their owner, and every shared account that holds a credential, where it speaks as the org.
- *  An ownerless row without a credential is a registration stub and nobody's voice, and a
- *  self-only account is its owner's chat with itself alone. */
-export function speaksThrough(agent: AgentRow, connections: ConnectionRow[]): ConnectionRow[] {
+/** The connections an agent holds (§4, §6): the ones it owns and, unless its reach is `own`,
+ *  every shared account that holds a credential. An ownerless row without a credential is a
+ *  registration stub and nobody's. The law's connection grants, said over rows
+ *  (`policy.ts`). */
+export function holds(
+  agent: Pick<AgentRow, "agentId" | "reach">,
+  connections: ConnectionRow[],
+): ConnectionRow[] {
   return connections.filter((c) =>
-    !selfOnly(c) &&
-    (c.agentId === agent.agentId || (c.agentId === undefined && !!c.credentialKey))
+    c.agentId === agent.agentId ||
+    (agent.reach !== "own" && c.agentId === undefined && !!c.credentialKey)
   );
+}
+
+/** The connections an agent speaks through (§4, §6), among those it holds: as their owner on
+ *  the ones it owns and as the org on the shared ones, save a self-only account, which is its
+ *  owner's chat with itself alone. */
+export function speaksThrough(agent: AgentRow, connections: ConnectionRow[]): ConnectionRow[] {
+  return holds(agent, connections).filter((c) => !selfOnly(c));
 }
 
 /** Bind the handle rule into the engine, under the name the views use. */

@@ -9770,6 +9770,33 @@ And `search` said "no address book of yours has them" of a book that never answe
 - `contact` takes an address of any shape, where it took a number alone, and the account is
   one whose wire takes it: `@vero` is saved on Telegram as a number is on WhatsApp.
 
+### An agent that reaches only what is its person's: `reach` (2026-12-30)
+
+Every agent read every shared account, by design: an agent was a colleague. In an org whose
+shared account is a Slack bot in many channels, a person's own agent then read, woke for and
+could write in rooms its person is not in. The way to quiet it was a digest a day long, which
+hid the noise and left the reading.
+
+- `reach: org | own`, a setting like `mind`: on one agent, or in `shared.agents` for all.
+  Nobody has to say it: `org` is what an agent had.
+- The law reads it (`policy.ts`), the same text on SQLite and Postgres, so it holds for
+  reading, waking, `search`, `send` and `cancel` at once and from the next event. At `own`
+  the shared accounts, the public channels and the rooms between agents are closed.
+- Talking between agents takes two at `org`. `send` says so before anybody is asked, and a
+  name an agent out of reach shares with a person is the person's.
+- `liquen status` and `liquen agent` print it.
+
+What an agent wrote before the setting changed stays, in its checkpoints and in its docs.
+
+**Open:** a person with a Slack account of their own, in an org that has a bot too. Slack
+records the rooms they are in on the workspace, and a line the bot also saw on the bot's
+account, so their agent at `own` reads their DMs and the rooms the bot is not in, and none it
+is in. Matching the two is not enough: a membership outlives the account it came from, so
+the removal of an account has to end the rooms it gave.
+
+Rejected: leaving the shared accounts out of each tool and of the wake, one check for each
+door, and a mark on the account saying who reads it.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

@@ -24,7 +24,7 @@ import {
 import { type Log, openLog } from "./store/log.ts";
 import { LOCK_TTL_MS } from "./store/lock.ts";
 import { MONTHS } from "./moment.ts";
-import type { AgentRow } from "./store/agents.ts";
+import type { AgentPut } from "./store/agents.ts";
 import type { ConnectionRow } from "./store/connections.ts";
 import { openFileDocs } from "./store/docs.ts";
 import { localFiles } from "./store/media.ts";
@@ -199,7 +199,7 @@ async function scenario(
   config: Partial<AgentConfig> = {},
   preload: Draft<Event>[] = [], // events in the log before the fan-out starts (recovery)
   ports: Partial<XiPorts> = {}, // what a scenario adds to the agent's ports (a tool, a scope)
-  roster: AgentRow[] = [], // the registry as the org declared it — handles included
+  roster: AgentPut[] = [], // the registry as the org declared it — handles included
   connections: Parameters<Log["upsertConnections"]>[0] = [WA], // the accounts the roster speaks through
 ): Promise<void> {
   const dir = await Deno.makeTempDir();
@@ -653,6 +653,70 @@ Deno.test("send: a name an agent and a person share is refused with both; an add
       { agentId: "cora", mind: "mind@cora", name: "Cora Díaz" },
     ],
   );
+});
+
+Deno.test("reach: talking takes two agents at `org` — refused before anybody is asked, and a name the agent shares is the person's", async () => {
+  const call = (name: string, input: Record<string, Json>) =>
+    ok([{ kind: "tool_use", name, input }], "tool_use");
+  /** The answers of five calls, and where a send landed, with these agents at `own`. */
+  const said = async (own: string[]) => {
+    const put = (agentId: string, name?: string): AgentPut => ({
+      agentId,
+      mind: `mind@${agentId}`,
+      ...(name ? { name } : {}),
+      ...(own.includes(agentId) ? { settings: { reach: "own" } } : {}),
+    });
+    let out: { answers: string[]; asked: number; sent: string[] } | undefined;
+    await scenario(
+      [
+        call("send", { to: "cora", text: "hola!" }),
+        call("send", { to: "mind@bo", text: "hola!" }),
+        call("send", { to: "Bo Ruiz", text: "hola!" }),
+        call("send", { to: "dan, cora", subject: "#ops", text: "hola!" }),
+        call("conversation", {}),
+        ok([{ kind: "assistant", text: "listo" }], "end_turn"),
+      ],
+      async ({ publish, read }) => {
+        await publish(
+          wireRow(
+            "whatsapp",
+            "5491100000000",
+            { address: "5491177778888", kind: "direct", name: "Bo Ruiz" },
+            { address: "5491177778888", name: "Bo Ruiz" },
+            "whatsapp:1",
+          ),
+        );
+        await publish(principalMsg("saludalos"));
+        await waitFor(async () => (await read("tool_result")).length === 5);
+        const messages = await read("message");
+        out = {
+          answers: (await read("tool_result")).map((e) => JSON.stringify(e.parts)),
+          asked: (await read("permission_request")).length,
+          sent: messages.filter((e) => JSON.stringify(e.parts).includes("hola!"))
+            .map((e) => e.envelope.conversation.address),
+        };
+      },
+      {},
+      [],
+      {},
+      [put("a1"), put("bo", "Bo Ruiz"), put("cora", "Cora Díaz"), put("dan")],
+      [{ service: "whatsapp", address: "5491100000000", agentId: "a1" }],
+    );
+    return out!;
+  };
+
+  const mine = await said(["a1"]);
+  for (const i of [0, 1, 3]) {
+    assertStringIncludes(mine.answers[i], "you reach only what is your principal's own");
+  }
+  assertStringIncludes(mine.answers[4], '"rooms":[]');
+  assertEquals([mine.asked, mine.sent], [0, ["5491177778888"]]);
+
+  const theirs = await said(["bo", "cora"]);
+  assertStringIncludes(theirs.answers[0], "cora reaches only what is their principal's own");
+  assertStringIncludes(theirs.answers[1], "bo reaches only what is their principal's own");
+  assertStringIncludes(theirs.answers[3], "no other agent talks with them");
+  assertEquals([theirs.asked, theirs.sent], [0, ["5491177778888"]]);
 });
 
 Deno.test("send: a name is looked for on the account the call names first, and everywhere when nobody there goes by it", async () => {
@@ -5421,6 +5485,16 @@ Deno.test("the roster: the prefix splits it into who steers this agent and every
     assertStringIncludes(env, "## Principals\n\n- matias · name: Matías · phone: +549");
     assertStringIncludes(env, "## Agents\n\n- sol · name: Sol · email: sol@x.io");
     assertEquals(env.includes("- a1"), false, "self is the `self:` line, not a member of either");
+
+    // an agent that reaches only its principal's own is told of its principals alone: the
+    // others are taken out of what it was told, from its next turn
+    await log.setConfig([{ scope: "agents.a1", key: "reach", value: "own" }]);
+    await log.publish(principalMsg("y ahora?"));
+    await xi(CONFIG, ports);
+    const told = JSON.stringify(last!.messages.at(-1));
+    assertStringIncludes(told, "Environment — edited");
+    assertStringIncludes(told, "- ## Agents\\n- \\n- - sol · name: Sol · email: sol@x.io");
+    assertEquals(told.includes("- - matias"), false);
   } finally {
     await log.close();
   }

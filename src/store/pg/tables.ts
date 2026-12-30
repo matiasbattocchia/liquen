@@ -13,6 +13,7 @@ import {
   agentOf,
   agentScope,
   type ConfigRow,
+  reachesOrg,
   type Registry,
   steeredBy,
   steeringRefusal,
@@ -96,7 +97,7 @@ export const RELEASE = "DELETE FROM locks WHERE name = $1::text AND born = $2::b
 
 export function pgRegistry(sql: Sql): Registry {
   const all = `SELECT a.agent_id, a.mind, a.name, a.email, a.phone, a.principals, a.since,
-                 agent_runs(a.agent_id) AS runs
+                 agent_runs(a.agent_id) AS runs, ${reachesOrg("a.agent_id")} AS reaches_org
                FROM agents a ORDER BY a.agent_id`;
   const set = `INSERT INTO config (scope, key, value, updated_at)
                VALUES ($1::text, $2::text, $3::jsonb, $4::text)

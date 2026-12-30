@@ -24,8 +24,8 @@
  *
  * An agent's setting resolves `agents.<name>` → `shared.agents` → the catalog's constant
  * when it is read (`config.ts`), so a change to `shared.agents` reaches every agent that
- * does not set the key itself. `mind` is a setting like the rest: `runs` on a row read
- * back is that resolution, made by the engine.
+ * does not set the key itself. `mind` and `reach` are settings like the rest: `runs` and
+ * `reach` on a row read back are that resolution, made by the engine.
  *
  * The tables are primary. `putAgents` upserts and never deletes; `dropAgent` is the one
  * removal, total and in one transaction: the references to an agent are foreign keys that
@@ -55,6 +55,9 @@ export interface AgentRow {
   /** False ⇒ no session runs (`mind` false, its own or the org's): a person alone, or an
    *  agent paused. Read back resolved; never written. */
   runs?: boolean;
+  /** `own` ⇒ it reaches only what is its principal's (`reach`, its own or the org's); absent
+   *  ⇒ what the org holds in common too. Read back resolved; never written. */
+  reach?: "own";
 }
 
 /** One leaf of the configuration. */
@@ -167,6 +170,15 @@ export const RUNS_SQL = `coalesce(
   (SELECT value FROM config WHERE scope = 'shared.agents' AND key = 'mind'),
   'true') <> 'false'`;
 
+/** Whether the agent an expression names reaches what the org holds in common (§6), resolved
+ *  the same way: its own `reach`, else the org's, else it does. One text for every engine: the
+ *  visibility law stands on it (`policy.ts`), and so does the row read back. */
+export const reachesOrg = (id: string): string =>
+  `coalesce(
+  (SELECT value FROM config WHERE scope = 'agents.' || ${id} AND key = 'reach'),
+  (SELECT value FROM config WHERE scope = 'shared.agents' AND key = 'reach'),
+  '"org"') <> '"own"'`;
+
 /** A row of `agents` as the registry answers it — `principals` as its JSON text. */
 export function agentOf(r: Record<string, string | number | boolean | null>): AgentRow {
   return {
@@ -180,6 +192,7 @@ export function agentOf(r: Record<string, string | number | boolean | null>): Ag
       : {}),
     ...(r.since ? { since: r.since as string } : {}),
     ...(r.runs === 0 || r.runs === false ? { runs: false } : {}),
+    ...(r.reaches_org === 0 || r.reaches_org === false ? { reach: "own" as const } : {}),
   };
 }
 
@@ -212,7 +225,7 @@ export function createRegistry(db: DatabaseSync): Registry {
   );
   const all = db.prepare(
     `SELECT a.agent_id, a.mind, a.name, a.email, a.phone, a.principals, a.since,
-       ${RUNS_SQL} AS runs
+       ${RUNS_SQL} AS runs, ${reachesOrg("a.agent_id")} AS reaches_org
      FROM agents a ORDER BY a.agent_id`,
   );
   const set = db.prepare(

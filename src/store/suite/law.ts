@@ -62,4 +62,74 @@ export function lawSuite(s: Substrate): void {
       assertEquals(await reads(log, "cy"), all);
     });
   });
+
+  Deno.test("law: an agent at `reach: own` reads and writes what is its principal's alone; one at `org` what the org holds too", async () => {
+    await withStore(s, async (log) => {
+      await cast(log);
+      const enrolled = (service: Service, connection: string, conversation: string, at: string) => {
+        const [sessionId, agentId] = at.split("@");
+        return { service, connection, conversation, agentId, sessionId };
+      };
+      await log.upsertConnections([
+        { service: "slack", address: "T1" }, // the stub a DM anchors to
+        { service: "slack", address: "T1:BOT", credentialKey: "slack:T1:org" },
+        { service: "whatsapp", address: "549110", agentId: "ana" },
+        { service: "telegram", address: "700", agentId: "bo" },
+      ]);
+      await log.createConversation({
+        service: "local",
+        connection: "default",
+        address: "R-all",
+        name: "all",
+        kind: "channel",
+      });
+      const rooms: [Place, string[]][] = [
+        [["local", "default", "mind@ana"], ["mind@ana"]],
+        [["local", "default", "job@ana,mind@ana"], ["job@ana", "mind@ana"]],
+        [["local", "default", "mind@ana,mind@sonar"], ["mind@ana", "mind@sonar"]],
+        [["local", "default", "R-all"], ["mind@ana", "mind@sonar"]],
+        [["slack", "T1", "C-ana"], ["mind@ana"]], // a room the wire says ana is in
+        [["slack", "T1:BOT", "C-all"], []],
+        [["whatsapp", "549110", "W-ana"], []],
+        [["telegram", "700", "G-bo"], []],
+      ];
+      for (const [[service, connection, conversation], who] of rooms) {
+        await log.upsertMemberships(
+          who.map((at) => enrolled(service, connection, conversation, at)),
+        );
+      }
+      await log.publish(rooms.map(([place]) => line(place)));
+      const writes = async (agentId: string) => {
+        const law = policyFor({ agentId, id: "mind" }).using!;
+        const open: string[] = [];
+        for (const e of await log.read()) {
+          if (await log.admits(law, e)) open.push(e.envelope.conversation.address);
+        }
+        return open.sort();
+      };
+
+      // nobody has said it: a colleague
+      const mine = ["C-ana", "W-ana", "job@ana,mind@ana", "mind@ana"];
+      const wide = [...mine, "C-all", "R-all", "mind@ana,mind@sonar"].sort();
+      assertEquals(await reads(log, "ana"), { window: wide, history: wide });
+
+      // the org's word, and an agent's own over it, from the next look on
+      await log.setConfig([
+        { scope: "shared.agents", key: "reach", value: "own" },
+        { scope: "agents.sonar", key: "reach", value: "org" },
+      ]);
+      assertEquals(await reads(log, "ana"), { window: mine, history: mine });
+      assertEquals(await writes("ana"), mine);
+      assertEquals(await reads(log, "bo"), { window: ["G-bo"], history: ["G-bo"] });
+      const org = ["C-all", "R-all", "mind@ana,mind@sonar"];
+      assertEquals(await reads(log, "sonar"), { window: org, history: org });
+
+      // a room between agents stays closed with the other one gone from the roster
+      await log.dropAgent("sonar");
+      assertEquals(await reads(log, "ana"), { window: mine, history: mine });
+
+      await log.setConfig([{ scope: "agents.ana", key: "reach", value: "org" }]);
+      assertEquals(await reads(log, "ana"), { window: wide, history: wide });
+    });
+  });
 }

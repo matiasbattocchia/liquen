@@ -92,7 +92,7 @@ import type { ConnectionRow, Connections } from "./store/connections.ts";
 import { aliasOf, sameAnchor, selfOnly, SILENT_AFTER_MS } from "./store/connections.ts";
 import type { DocContext, DocEntry, DocHeader, Docs, Where } from "./store/docs.ts";
 import { LeaseLost, type Locker } from "./store/lock.ts";
-import { digits, sameHandle, speaksThrough } from "./store/roster.ts";
+import { digits, holds, sameHandle, speaksThrough } from "./store/roster.ts";
 import { foldName, goesBy, namesMatch, preferProper } from "./store/names.ts";
 import { type NameEntry, resolveMentions, type Unresolved } from "./mentions.ts";
 import { newId } from "./store/id.ts";
@@ -125,6 +125,7 @@ import {
   parseDirect,
   parseSession,
   sessionAddress,
+  spellsOnly,
 } from "./session.ts";
 import {
   actedOn,
@@ -1886,14 +1887,12 @@ const NO_FILES: Files = {
  *  `cancel`, `pid` for `kill`. A conversation's handle is its name, which `send` and
  *  `search` both take, so its slot carries the one flag that changes whether to open it. */
 
-/** The accounts this agent holds (§4, §6): the connections it OWNS and the org's
- *  credentialed ones. A stub row (no owner, no credential) only gates ingest. What is down
- *  among them is the anchor's to say, a self-only account included: its owner's lines there
- *  stop reaching the mind. */
-async function heldOf(config: AgentConfig, ports: XiPorts): Promise<ConnectionRow[]> {
-  return (await ports.log.connections()).filter((c) =>
-    c.agentId === config.agentId || (!c.agentId && !!c.credentialKey)
-  );
+/** The accounts this agent holds (§4, §6), by `holds`'s rule. What is down among them is the
+ *  anchor's to say, a self-only account included: its owner's lines there stop reaching the
+ *  mind. */
+async function heldOf({ agentId }: AgentConfig, ports: XiPorts): Promise<ConnectionRow[]> {
+  const me = (await ports.log.agents()).find((a) => a.agentId === agentId) ?? { agentId };
+  return holds(me, await ports.log.connections());
 }
 
 /** The surfaces this agent speaks through (§4, §6), by `speaksThrough`'s rule, among what
@@ -1919,14 +1918,17 @@ function surfaceOf(c: ConnectionRow): Surface {
 /** The org around this agent, as the env lists it (§4, §5): who steers it, and everyone
  *  else on the roster. Each member appears once — a principal is not repeated below — and
  *  self is in neither list, being the `self:` line itself. The derived case names the whole
- *  roster as an org agent's principals, including the agent, which is why self comes out. */
+ *  roster as an org agent's principals, including the agent, which is why self comes out. An
+ *  agent at `reach: own` (§6) is told of its principals alone: it talks with nobody else on
+ *  the roster. */
 async function company(
   config: AgentConfig,
   ports: XiPorts,
 ): Promise<{ principals: Member[]; rest: Member[] }> {
   const steers = new Set(await ports.log.principalsOf(config.agentId));
   steers.delete(config.agentId);
-  const rows = (await ports.log.agents()).filter((a) => a.agentId !== config.agentId);
+  const roster = await ports.log.agents();
+  const rows = roster.filter((a) => a.agentId !== config.agentId);
   const member = (a: AgentRow): Member => ({
     id: a.agentId,
     ...(a.name ? { name: a.name } : {}),
@@ -1935,7 +1937,9 @@ async function company(
   });
   return {
     principals: rows.filter((a) => steers.has(a.agentId)).map(member),
-    rest: rows.filter((a) => !steers.has(a.agentId)).map(member),
+    rest: reachesOwn(config.agentId, roster)
+      ? []
+      : rows.filter((a) => !steers.has(a.agentId)).map(member),
   };
 }
 
@@ -2642,11 +2646,41 @@ function sessionTarget(
 
 const same = (a: Party, b: Party) => a.agentId === b.agentId && a.sessionId === b.sessionId;
 
+/** Whether an agent reaches only what is its principal's (`reach: own`, §6). */
+const reachesOwn = (id: string, agents: AgentRow[]) =>
+  agents.some((a) => a.agentId === id && a.reach === "own");
+
+/** Why a local room is not this agent's to be in (§6), when it is not. A room between agents
+ *  is the org's, so talking takes two that reach it: an agent at `reach: own` is in the rooms
+ *  of its own sessions alone, which is the law's to hold (`policy.ts`) and this one's to say
+ *  before anything is asked or written. `others` are whoever the call would bring there; a
+ *  room that already has such an agent is still everybody else's. */
+function closedTo(
+  me: Party,
+  address: string,
+  others: Party[],
+  agents: AgentRow[],
+): string | undefined {
+  if (reachesOwn(me.agentId, agents)) {
+    return spellsOnly(address, me.agentId)
+      ? undefined
+      : "you reach only what is your principal's own (`reach: own`): you talk with no other " +
+        "agent, and a group or a channel of agents is closed to you";
+  }
+  const shut = [...new Set(others.map((p) => p.agentId))]
+    .filter((id) => id !== me.agentId && reachesOwn(id, agents));
+  return shut.length === 0
+    ? undefined
+    : `${shut.join(" and ")} reach${shut.length === 1 ? "es" : ""} only what is their ` +
+      "principal's own (`reach: own`): no other agent talks with them";
+}
+
 /** The session a send's `to` names, when nobody else goes by it. An agent's id and the name
  *  the roster gives it are names like any other: an agent called as the person it works for
  *  shares theirs with that person's own chat, and which of the two is meant is the model's
  *  to say. A session's address, `mind@laura`, is the agent's alone. On an account the call
- *  names, a name is a person's there, whoever in the roster shares it. */
+ *  names, a name is a person's there, whoever in the roster shares it, and so it is where the
+ *  agent is out of reach (`closedTo`). */
 async function peerOf(
   to: string,
   agents: AgentRow[],
@@ -2658,19 +2692,23 @@ async function peerOf(
   if (parseSession(to) !== null || named.every((p) => same(p, me))) return named[0] ?? null;
   const { people, books } = await lookUp(to, { id: me.agentId }, ports, via);
   const others = people.filter((p) => addressReads(p.kind) && goesBy(to, p.name));
-  if (via && others.length > 0) return null;
-  const addresses = named.map((p) => sessionAddress(p.agentId, p.sessionId));
+  const spell = (p: Party) => sessionAddress(p.agentId, p.sessionId);
+  const open = named.filter((p) =>
+    closedTo(me, directAddress([spell(me), spell(p)]), [p], agents) === undefined
+  );
+  if (others.length > 0 && (via || open.length === 0)) return null;
   if (others.length > 0) {
     const count = (n: number, one: string, many: string) => n === 1 ? one : `${n} ${many}`;
     throw new Error(
-      `"${to}" names ${count(named.length, "an agent", "agents")} and ` +
+      `"${to}" names ${count(open.length, "an agent", "agents")} and ` +
         `${count(others.length, "a person", "people")} — say which: ` +
-        `${addresses.map((a) => `${a} (agent)`).join(", ")}, ${candidatesOf(others)}`,
+        `${open.map((p) => `${spell(p)} (agent)`).join(", ")}, ${candidatesOf(others)}`,
     );
   }
   if (books?.unreached) {
     throw new Error(
-      `${unfound(to, books)}; if you mean the agent, send to ${addresses.join(" or ")}`,
+      unfound(to, books) +
+        (open.length > 0 ? `; if you mean the agent, send to ${open.map(spell).join(" or ")}` : ""),
     );
   }
   return sessionTarget(to, agents);
@@ -3855,6 +3893,8 @@ async function settleLocal(
   const others = (members.length > 0 ? members : parseDirect(address) ?? [])
     .filter((p) => !same(p, me));
   const roster = await ports.log.agents();
+  const why = closedTo(me, address, others, roster);
+  if (why) throw new Error(why);
   // a sibling session is not the agent its name says: it reads by its address
   const agents = others.map((p) =>
     p.sessionId === MIND ? roster.find((a) => a.agentId === p.agentId)?.name ?? p.agentId : spell(p)
@@ -4387,12 +4427,17 @@ async function execute(
       throw new Error(`\`action\` is one of ${ROOM_ACTIONS.join(", ")}, not "${action}"`);
     }
     const me: Party = { agentId: self.id, sessionId: self.session_id };
+    const roster = await ports.log.agents();
     const which = args.which === undefined ? "" : String(args.which).trim();
     if (!which) {
       if (action !== "show") throw new Error("`which` names the room");
       // the rooms of one's own and the ones anybody may join
       const rooms = [];
-      for (const row of (await ports.log.conversations()).filter((r) => r.service === "local")) {
+      for (
+        const row of (await ports.log.conversations()).filter((r) =>
+          r.service === "local" && closedTo(me, r.address, [], roster) === undefined
+        )
+      ) {
         const members = await ports.log.membersOf("local", row.connection, row.address);
         const member = members.some((m) => same(m, me));
         if (member || row.kind === "channel") {
@@ -4403,6 +4448,11 @@ async function execute(
     }
     const room = await roomFor(which, ports);
     if (room.wire) return await wireRoom(action, room.wire, room, args, self, ports);
+    const mayMeet = (others: Party[]) => {
+      const why = closedTo(me, room.address, others, roster);
+      if (why) throw new Error(why);
+    };
+    mayMeet([]);
     const kind = room.row?.kind ?? "direct";
     if (action === "show") return roomView(room, kind);
     if (!room.row) {
@@ -4430,12 +4480,11 @@ async function execute(
         sessionId: m.sessionId,
       })));
     // `who`, each resolved as a recipient of `send` is: an agent's id, a session, a name
-    const named = async (): Promise<Party[]> => {
+    const named = (): Party[] => {
       const parts = String(args.who ?? "").split(",").map((p) => p.trim()).filter((p) => p);
       if (parts.length === 0) throw new Error(`\`who\` names whom to ${action}`);
-      const agents = await ports.log.agents();
       return parts.map((p) => {
-        const s = sessionTarget(p, agents);
+        const s = sessionTarget(p, roster);
         if (!s) throw new Error(`"${p}" is nobody in the roster`);
         return s;
       }).filter((s, i, all) => all.findIndex((x) => same(x, s)) === i);
@@ -4480,13 +4529,14 @@ async function execute(
         await unenroll([me]);
         room.members = room.members.filter((m) => !same(m, me));
       } else if (action === "add") {
-        const who = (await named()).filter((s) => !room.members.some((m) => same(m, s)));
+        const who = named().filter((s) => !room.members.some((m) => same(m, s)));
         if (who.length === 0) return roomView(room, kind);
+        mayMeet(who);
         await enroll(who);
         room.members.push(...who);
         await say({ joined: people(who), reason: "added" });
       } else if (action === "remove") {
-        const who = await named();
+        const who = named();
         if (who.some((s) => same(s, me))) throw new Error("to take yourself out, `leave`");
         const out = who.filter((s) => !room.members.some((m) => same(m, s)));
         if (out.length > 0) throw new Error(`${spell(out)} not in ${label}`);

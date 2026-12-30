@@ -76,6 +76,13 @@ export function parseDirect(
   return parts.every((p) => p !== null) ? parts : null;
 }
 
+/** Whether a local address spells sessions of one agent alone: a session's own room, or the
+ *  direct room of several of the agent's. The rooms an agent at `reach: own` is in (§6), which
+ *  the law says over the same address (`policy.ts`). */
+export function spellsOnly(address: string, agentId: AgentId): boolean {
+  return parseDirect(address)?.every((p) => p.agentId === agentId) ?? false;
+}
+
 /** Which of an agent's sessions a connection's traffic belongs to (§4): whose window may
  *  see those rows, whose xi wakes for them, which session a wire-filled membership
  *  enrolls, and whose complex an unstamped echo row reads as. ONE decision, consulted

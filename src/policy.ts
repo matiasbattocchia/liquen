@@ -22,6 +22,7 @@
  */
 
 import type { AgentId, Draft, SessionRef } from "./types.ts";
+import { reachesOrg } from "./store/agents.ts";
 import { type Appender, both, type Law, type Log } from "./store/log.ts";
 import type { Lease } from "./store/lock.ts";
 
@@ -36,6 +37,11 @@ export interface Policy {
 /** The law that admits nothing. */
 export const NOTHING: Law = { sql: "FALSE", params: {} };
 
+/** The workspace part of a connection's address: up to the first `:`, or the whole of one
+ *  without any, like a phone number. */
+const workspace = (address: string): string =>
+  `substr(${address}, 1, instr(${address} || ':', ':') - 1)`;
+
 /** The mind-alias rule (§4), shared by every law: an alias conversation is INVISIBLE to
  *  every agent — the mirror's mind copies are its face in the window, and hiding the wire
  *  conversation is what keeps the surface out of the world render and out of `send`'s
@@ -49,32 +55,50 @@ export const NOTHING: Law = { sql: "FALSE", params: {} };
 const NOT_AN_ALIAS = `NOT EXISTS (
   SELECT 1 FROM aliases al
   WHERE al.service = events.service AND al.conversation = events.conversation_address
-    AND substr(al.connection, 1, instr(al.connection || ':', ':') - 1)
-      = substr(events.connection_address, 1, instr(events.connection_address || ':', ':') - 1))`;
+    AND ${workspace("al.connection")} = ${workspace("events.connection_address")})`;
+
+/** An agent's REACH (§6), the setting: at `org`, which nobody has to say, what the org holds in
+ *  common is every agent's, its shared accounts and the rooms between agents; at `own` an agent
+ *  reads and writes only what is its principal's. The law reads it off the store on every
+ *  event, so a change holds from the next one. */
+const REACHES_ORG = reachesOrg("$law_agent");
 
 /** Branches 1–2, the CONNECTION grants: the org's shared inbox (an ownerless row the org
- *  holds the credential of) and the agent's own account (a row naming it as owner).
- *  OWNERSHIP IS THE PRIVACY SWITCH (§4). An ownerless row without a credential is a
- *  registration STUB — the gate's admission for a workspace whose only tokens are
- *  personal — and visibility rides membership alone; so does NO row (the local service).
+ *  holds the credential of), for an agent that reaches it, and the agent's own account (a row
+ *  naming it as owner). OWNERSHIP IS THE PRIVACY SWITCH (§4). An ownerless row without a
+ *  credential is a registration STUB — the gate's admission for a workspace whose only tokens
+ *  are personal — and visibility rides membership alone; so does NO row (the local service).
  *  A soft-DELETED grant keeps its visibility — revocation closes the publish gate, never a
  *  running session's window. */
 const GRANTED = `EXISTS (
   SELECT 1 FROM connections c
   WHERE c.service = events.service AND c.address = events.connection_address
-    AND (c.agent_id = $law_agent OR (c.agent_id IS NULL AND c.credential_key IS NOT NULL)))`;
+    AND (c.agent_id = $law_agent
+      OR (c.agent_id IS NULL AND c.credential_key IS NOT NULL AND ${REACHES_ORG})))`;
 
-/** A public room (§3): a local channel's history is every agent's to read. */
+/** A public room (§3): a local channel's history is every agent's to read that reaches the
+ *  org's. */
 const PUBLIC = `EXISTS (
   SELECT 1 FROM conversations cv
   WHERE cv.service = events.service AND cv.connection_address = events.connection_address
     AND cv.address = events.conversation_address AND cv.kind = 'channel'
-    AND cv.deleted_at IS NULL)`;
+    AND cv.deleted_at IS NULL AND ${REACHES_ORG})`;
 
-/** Branch 3's lifetime rule: a live row grants the whole conversation; a stamped row grants
- *  only events with `ts` ≤ its `deleted_at` — the agent keeps what it has seen (events up
- *  to the leave) and loses the conversation's future, reads and writes alike. */
-const IN_LIFETIME = "(m.deleted_at IS NULL OR events.timestamp <= m.deleted_at)";
+/** Branch 3, a MEMBERSHIP (§4), of the agent or of one of its sessions (`who`). Its lifetime
+ *  rule: a live row grants the whole conversation; a stamped row grants only events with
+ *  `ts` ≤ its `deleted_at` — the agent keeps what it has seen (events up to the leave) and
+ *  loses the conversation's future, reads and writes alike. A local room is one its members
+ *  share, so an agent at `reach: own` is a member of the rooms its own sessions spell and of
+ *  no other: once every one of them is taken out of the address, nobody's `@` is left. */
+const memberOf = (who: string) =>
+  `(EXISTS (
+  SELECT 1 FROM memberships m
+  WHERE m.service = events.service AND m.connection_address = events.connection_address
+    AND m.conversation_address = events.conversation_address
+    AND ${who} AND (m.deleted_at IS NULL OR events.timestamp <= m.deleted_at))
+  AND (events.service <> 'local' OR ${REACHES_ORG}
+    OR (instr(events.conversation_address, '@') > 0 AND instr(replace(
+      events.conversation_address || ',', '@' || $law_agent || ',', ','), '@') = 0)))`;
 
 /**
  * Derive a session's Policy from the connections map (§6) — THE three-branch visibility
@@ -84,7 +108,8 @@ const IN_LIFETIME = "(m.deleted_at IS NULL OR events.timestamp <= m.deleted_at)"
  *                                                             (Slack channel/DM · local
  *                                                             team chat · an own room:
  *                                                             a 1-member conv)
- *   ∨ routed here AND connection is ownerless AND org-credentialed -- branch 1: the org's
+ *   ∨ routed here AND connection is ownerless AND org-credentialed -- branch 1: the org's,
+ *     AND I reach it                                                  to those at `reach: org`
  *   ∨ routed here AND connection.owner resolves to me              -- branch 2: owned ⇒
  *                                                                     private
  *
@@ -100,11 +125,9 @@ export function policyFor(session: SessionRef): Policy {
   const { agentId, id: sessionId } = session;
   return {
     using: {
-      sql: `${NOT_AN_ALIAS} AND (EXISTS (
-  SELECT 1 FROM memberships m
-  WHERE m.service = events.service AND m.connection_address = events.connection_address
-    AND m.conversation_address = events.conversation_address
-    AND m.agent_id = $law_agent AND m.session_id = $law_session AND ${IN_LIFETIME})
+      sql: `${NOT_AN_ALIAS} AND (${
+        memberOf("m.agent_id = $law_agent AND m.session_id = $law_session")
+      }
   OR ($law_session = routed(events.service, events.connection_address) AND ${GRANTED}))`,
       params: { law_agent: agentId, law_session: sessionId },
     },
@@ -118,18 +141,14 @@ export function policyFor(session: SessionRef): Policy {
  * sessions is enrolled in (branch 3, under the same lifetime rule), and its connections
  * whatever session their traffic routes to (branches 1–2). Another agent's rows stay as
  * invisible as ever, and the alias rule holds: the mind copies are a surface's readable
- * record. A local CHANNEL is public (§3): every agent reads it here, member or not —
- * while waking on it and writing into it stay membership's. Read-only by law — the
- * handle refuses every draft.
+ * record. A local CHANNEL is public (§3): every agent that reaches the org's reads it here,
+ * member or not — while waking on it and writing into it stay membership's. Read-only by
+ * law — the handle refuses every draft.
  */
 export function historyFor(agentId: AgentId): Policy {
   return {
     using: {
-      sql: `${NOT_AN_ALIAS} AND (EXISTS (
-  SELECT 1 FROM memberships m
-  WHERE m.service = events.service AND m.connection_address = events.connection_address
-    AND m.conversation_address = events.conversation_address
-    AND m.agent_id = $law_agent AND ${IN_LIFETIME})
+      sql: `${NOT_AN_ALIAS} AND (${memberOf("m.agent_id = $law_agent")}
   OR ${PUBLIC}
   OR ${GRANTED})`,
       params: { law_agent: agentId },

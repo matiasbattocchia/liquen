@@ -81,7 +81,7 @@ export async function upsertAgent(
     throw new Error(`principals must be a list of roster names, or "*"`);
   }
   const declared = await readFile(root);
-  const roster = (await log.agents()).map(({ runs: _runs, ...row }) => row);
+  const roster = (await log.agents()).map(({ runs: _runs, reach: _reach, ...row }) => row);
   const had = roster.find((a) => a.agentId === name);
   const row: AgentRow = { ...(had ?? { agentId: name, mind: sessionAddress(name, MIND) }) };
   for (const key of IDENTITY_KEYS) {
@@ -154,6 +154,8 @@ export interface Member {
   declared: boolean;
   /** Whether a session runs for it. */
   runs: boolean;
+  /** Its `reach`, when it is its principal's own alone; absent ⇒ the org's. */
+  reach?: "own";
   /** When it last paid for a model call; absent ⇒ never. */
   last?: string;
 }
@@ -166,6 +168,7 @@ export async function members(root: string, log: Registry): Promise<Member[]> {
     agentId: a.agentId,
     declared: owned.has(agentScope(a.agentId)),
     runs: a.runs !== false,
+    ...(a.reach ? { reach: a.reach } : {}),
     ...(last[a.agentId] ? { last: last[a.agentId] } : {}),
   }));
 }

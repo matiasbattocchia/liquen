@@ -145,6 +145,7 @@ export function listed(all: Member[]): string[] {
         : "made at runtime".padEnd(`declared in ${CONFIG_FILE}`.length),
       m.runs ? "runs  " : "paused",
       m.last ? `last turn ${m.last.slice(0, 16).replace("T", " ")}Z` : "no turn yet",
+      ...(m.reach ? [`reach ${m.reach}`] : []),
     ].join("  ")
   );
 }

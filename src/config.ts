@@ -184,6 +184,11 @@ export const NETWORKS = ["own", "host"] as const;
 export type ProviderName = (typeof PROVIDERS)[number];
 export const ACTIONS: readonly PolicyAction[] = ["allow", "ask", "deny"];
 
+/** What an agent reaches (`reach`, §6): what the org holds in common beside its own accounts,
+ *  or its own alone. */
+export const REACHES = ["org", "own"] as const;
+export type Reach = (typeof REACHES)[number];
+
 /* ── the shape the reader returns ────────────────────────────────────────── */
 
 /** The keys every agent resolves — `shared.agents` declares the org's values, an
@@ -205,6 +210,7 @@ export interface AgentDefaults {
   warmHours: number; // the mind's cache (§5): kept warm this long after its last call
   presence: PresenceLevel; // what a surface hears of the mind at work (§9)
   mind: boolean; // false ⇒ no session runs (§4): a member with no agent, or an agent paused
+  reach: Reach; // what it reads and writes (§6): the org's in common too, or its principal's own
   sign: boolean; // its git commits signed by a key of its own the vault holds (§9)
 }
 
@@ -680,6 +686,15 @@ const AGENT: Entry[] = [
     doc: "whether a session runs for the agent; false PAUSES it — its rows still land in " +
       "the log and are owed when it comes back. Here, false pauses every agent that does " +
       "not say otherwise: the org's doors stay up, its minds do not",
+  },
+  {
+    key: "reach",
+    value: "org",
+    doc: "what the agent reads and writes: org ⇒ the accounts it owns, the org's shared " +
+      "ones, and the other agents; own ⇒ only what is its principal's: the accounts it " +
+      "owns, the rooms their owner is in there, and its own sessions. At own no shared " +
+      "account's line reaches it, wakes it or is found by its search, and no agent talks " +
+      "with it nor it with them: talking takes two at org",
   },
   {
     key: "sign",
@@ -1584,6 +1599,9 @@ function validateAgent(a: Partial<AgentDefaults>, path: string): void {
   }
   if (a.mind !== undefined && typeof a.mind !== "boolean") {
     throw new Error(`${path}: mind must be true or false`);
+  }
+  if (a.reach !== undefined && !REACHES.includes(a.reach)) {
+    throw new Error(`${path}: unknown reach "${a.reach}" (one of ${REACHES.join(", ")})`);
   }
   if (a.sign !== undefined && typeof a.sign !== "boolean") {
     throw new Error(`${path}: sign must be true or false`);

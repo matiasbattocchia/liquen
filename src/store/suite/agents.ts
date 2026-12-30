@@ -90,6 +90,21 @@ export function agentsSuite(s: Substrate): void {
     });
   });
 
+  Deno.test("reach: the agent's own, else the org's, else what the org holds too", async () => {
+    await withStore(s, async (log) => {
+      await log.putAgents([
+        { agentId: "ana", mind: "mind@ana" },
+        { agentId: "bo", mind: "mind@bo", settings: { reach: "own" } },
+        { agentId: "cai", mind: "mind@cai", settings: { reach: "org" } },
+      ]);
+      const reach = async () =>
+        Object.fromEntries((await log.agents()).map((a) => [a.agentId, a.reach ?? "org"]));
+      assertEquals(await reach(), { ana: "org", bo: "own", cai: "org" });
+      await log.setConfig([{ scope: "shared.agents", key: "reach", value: "own" }]);
+      assertEquals(await reach(), { ana: "own", bo: "own", cai: "org" });
+    });
+  });
+
   Deno.test("dropAgent is total: what references the agent goes, its history stays", async () => {
     await withStore(s, async (log) => {
       await log.putAgents([

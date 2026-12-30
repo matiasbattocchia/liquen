@@ -177,6 +177,7 @@ export function rosterSuite(s: Substrate): void {
       { service: "slack", address: "T1:UBOT", credentialKey: "slack:T1:org" },
     ];
     assertEquals(speaksThrough(agents[0], connections).map((c) => c.address), ["T1:UBOT"]);
+    assertEquals(speaksThrough({ ...agents[0], reach: "own" }, connections), []);
     await withRoster(agents, connections, async (log) => {
       // sol's agent does not run, lucia's is not steered by her, a stranger has none
       assertEquals((await log.aliases()).filter((a) => a.connection === "T1"), [{

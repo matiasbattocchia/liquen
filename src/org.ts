@@ -242,7 +242,9 @@ export async function applyFile(
 
   // the org as it would stand: the store's rows with the taken leaves laid over them
   const rows = byPath(config);
-  const byId = new Map(roster.map(({ runs: _runs, ...row }) => [row.agentId, row]));
+  const byId = new Map(
+    roster.map(({ runs: _runs, reach: _reach, ...row }) => [row.agentId, row]),
+  );
   const touched = new Set<string>();
   const takenRows = [...taken.values()];
   for (const f of takenRows.filter((f) => f.scope.startsWith(ROSTER) && f.key === DECLARED)) {

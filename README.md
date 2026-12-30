@@ -64,6 +64,12 @@ reads the file fresh on every turn. The log keeps every message and transcript t
 sees until `system.retentionDays` says for how many days, and the vault's secrets are
 sealed at rest once `deployment.vaultKey` names a Cloud KMS key or a key file.
 
+An agent reads its person's accounts and the ones the org shares, and it can talk with the
+other agents. Set `reach: own`, on one agent or in `shared.agents` for all of them, and it
+reads and writes only what is its person's: the accounts they connected and its own chat with
+them. It talks with no other agent, and no other agent with it: talking takes two at
+`reach: org`, which is what an agent has when nobody says otherwise.
+
 ## More
 
 - [DESIGN.md](./DESIGN.md) explains how liquen works and why.

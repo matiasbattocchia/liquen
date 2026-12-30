@@ -547,6 +547,30 @@ Deno.test("shared.agents.presence: waiting by default, an entry's override, and 
   });
 });
 
+Deno.test("shared.agents.reach: the org's by default, an entry's override, and one of two", async () => {
+  await withDir(async (root) => {
+    await Deno.writeTextFile(`${root}/config.yaml`, materialize(starterConfig()));
+    assertEquals((await readConfig(root)).shared.agents.reach, "org");
+
+    await Deno.writeTextFile(
+      `${root}/config.yaml`,
+      JSON.stringify({
+        shared: { agents: { reach: "own" } },
+        agents: { ana: {}, sol: { reach: "org" } },
+      }),
+    );
+    const cfg = await readConfig(root);
+    assertEquals(settingsOf(cfg, "ana").reach, "own");
+    assertEquals(settingsOf(cfg, "sol").reach, "org");
+
+    await Deno.writeTextFile(
+      `${root}/config.yaml`,
+      JSON.stringify({ agents: { ana: { reach: "all" } } }),
+    );
+    await assertRejects(() => readConfig(root), Error, 'unknown reach "all"');
+  });
+});
+
 Deno.test("shared.agents.sign: off by default, on for the agent whose entry says so, and a boolean", async () => {
   await withDir(async (root) => {
     await Deno.writeTextFile(`${root}/config.yaml`, materialize(starterConfig()));

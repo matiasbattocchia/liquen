@@ -1159,12 +1159,12 @@ its principals included (they are then *coexisting*, §2, not steering).
 account it is — a member's alter-ego, or an agent given an account of its own — and null
 says the org's: shared. A Slack bot is always shared and a Slack user grant always owned; a
 WhatsApp number, a Telegram account, a Google account and a Microsoft account may be
-either. An agent speaks through the accounts it owns and through every shared account that
-holds a credential: a shared account is the world every agent reads (§6), and reaches a
-mind only through a steering room or a member's DM recorded on it. The account the agent
-acts as must be the agent's alone: a person also running that number on WhatsApp Web
-would read the mind's traffic and could write into it. That is a deployment rule, not a
-classifier's — it cannot be checked, only kept.
+either. An agent speaks through the accounts it owns and, unless its `reach` is `own` (§6),
+through every shared account that holds a credential: a shared account is the world every
+other agent reads, and reaches a mind only through a steering room or a member's DM recorded
+on it. The account the agent acts as must be the agent's alone: a person also running that
+number on WhatsApp Web would read the mind's traffic and could write into it. That is a
+deployment rule, not a classifier's — it cannot be checked, only kept.
 
 **How much of an account, and whether the mind is on it.** The owner of an account connects
 it one of three ways, said at the sign-in and kept on the row; a sign-in that says none
@@ -2502,6 +2502,20 @@ with a time bound.
   and the mind surfaces — an owned account's self-conversation and each principal's DM
   with the account. Applied to folder-declared agents; explicit `principals` (tests) stay
   allow-all unless they pass their own.
+  **How far an agent reaches is a setting, `reach`**, read by the law off `config` on every
+  event, its own value over the org's. At `org`, which nobody has to say, an agent is a
+  colleague: branch 1 gives it the org's shared accounts, and it is in rooms with other
+  agents. At `own` it reads and writes only what is its principal's: branch 1 and the public
+  channels are closed to it, and of the local rooms it is in the ones its own sessions
+  spell, alone. The memberships a wire records stay, because the principal is in those rooms
+  themselves. One law covers reading, waking, `search`, `send` and `cancel`, and the rows say
+  the same where a sentence is owed first (`holds`, `closedTo`): the accounts it speaks
+  through are the ones it owns, and a `send` to another agent is refused before anybody is
+  asked. **Talking takes two at `org`**: no agent writes to one at `own` either, since it
+  would not hear; a room that already has one goes on without it. What reaches a mind through
+  the mirror is not affected: a member's DM with the shared bot and an agent's steering room
+  are its own (§4). What an agent wrote while it reached further, its checkpoints and its
+  docs, is its own writing and stays.
   **The history is the agent's** (`historyFor(agent, map)`): the same three branches keyed
   on the AGENT — a room any of its sessions is enrolled in, its connections whatever
   session their traffic routes to, the alias rule as ever — read-only, and it is what
@@ -4222,7 +4236,8 @@ A row present is a key set, no row is a key inherited, and `null` is a value ("e
 tool", "never sleeps"). An agent's setting resolves `agents.<name>` → `shared.agents` →
 the catalog's constant WHEN IT IS READ (`configOf`, runner.ts), so a change to
 `shared.agents` reaches every agent that does not set the key itself; `mind` is a setting
-like the rest, and the `principals` view resolves it with a `coalesce` over `config`. A
+like the rest, and the `principals` view resolves it with a `coalesce` over `config`, as
+the law resolves `reach`. A
 `connections.<service>` scope is that connector's knobs, and its standing in the store is
 what makes `liquen start` spawn the connector.
 
@@ -4344,7 +4359,8 @@ through pasta, or this machine's · sandboxSleepMinutes),
 backlogHours — the clock is the ORG's alone, one deployment one wall time — plus
 `shared.agents`, the defaults every agent inherits: model · effort · maxTokens · the
 window, compactAt · keepRecent · provider · tools · rules · the attention knobs · presence
-· sign, whether its git commits are signed by a key of its own (the secrets service),
+· reach, whether it reads and writes what the org holds in common or its principal's own
+alone (§6) · sign, whether its git commits are signed by a key of its own (the secrets service),
 and `shared.connections`, the defaults every connection inherits: crowd · busy, the crowd
 rule of §2's silencing marks, each overridden by a `connections.<name>` subsection, which
 also lists the rooms it always reads, `follow`), `processors` (media→text commands, §5), `agents`

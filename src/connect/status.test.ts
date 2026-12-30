@@ -58,6 +58,9 @@ Deno.test("status --json: the org's facts, and each agent's turns — running, t
     });
     // the second turn is open, but nobody holds the lease: nothing is running
     let s = await statusOf(log, creds);
+    assertEquals(s.agents[0].reach, undefined);
+    await log.setConfig([{ scope: "shared.agents", key: "reach", value: "own" }]);
+    assertEquals((await statusOf(log, creds)).agents[0].reach, "own");
     assertEquals(s.vault, [{ key: "slack:T1", owner: null, fields: ["token", "team"] }]);
     assertEquals(JSON.stringify(s).includes("xoxb-secret"), false);
     const [ana] = s.turns;
