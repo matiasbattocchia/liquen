@@ -1811,7 +1811,8 @@ are rarer than `#`/`[` in real message bodies, so honest text seldom needs escap
   (landed 2026-09-23). Where `connection` names the account, a name is looked for there
   first: the same one on another account is somebody the call does not mean. A book that
   could not be asked stops a name the log has nobody by, for `send`, `contact` and a room's
-  `who` alike, since nobody by that name is no fact while a book has not said so; and
+  `who` alike, since nobody by that name is no fact while a book has not said so (an agent's
+  name, on the roster, is one `send` knows without it, §9); and
   `search` says the same where its page would be empty. It stops no address (`isAddress`: a
   phone number, or one word with an `@` in it), which says who is meant without a book. An
   error speaks of the address books only where there was one to ask. Where a send
@@ -2766,7 +2767,9 @@ that lands nowhere (a name nobody or several go by, an account the agent does no
 broadcast) is answered with why before anyone is asked. The card says the place on it
 (`PermissionAsk.place`), and the run settles the call again and holds it to that: a name that
 means somebody else by the time of the yes is not sent on that word, the answer says where it
-would go now, and no rule is pinned for it.
+would go now, and no rule is pinned for it. An agent that speaks through more than one
+account has the account on the card too (`PermissionAsk.account`), by its name and number on
+its service: a person with two numbers would read one card for either.
 
 **A send is judged by the room it lands in.** A person goes by several addresses on some
 wires, and the log files their lines under one. So for an address it has no line under, the
@@ -2781,8 +2784,9 @@ often called as the person it works for, and that person has a chat too. An agen
 name in the roster are names like any other: where somebody the agent can write to goes by the
 same one, every word of it a whole word of theirs, the send says who they are and goes to
 neither. A session's address, `mind@laura`, is the agent's alone; a chat's address, or a
-`connection`, says the person. The card of a room of agents marks each as one: `Laura Pérez
-(agent)`.
+`connection`, says the person. When a book cannot be asked, the roster is enough to know the
+agent by, and the send goes to the agent. The card of a room of agents marks each as one:
+`Laura Pérez (agent)`.
 
 **One discovery rule, every scope** (2026-08-04): walk the scope directory recursively; a
 file is a doc **iff it is `.md` and opens with a `--- … ---` header** — *a doc declares
@@ -3367,10 +3371,10 @@ input line, the one line allowed to move. The ask is named by the call's handle 
 about a card and the row on screen point at the same thing, and the REPL's `/y <handle>`
 is its way of quoting the card it means. A call the surface has already printed is not
 printed again on its card: the card adds where it lands, the address the model's words
-could not carry. Recalled and live read the
-same: every message line is dated in the org's clock — a recalled row by the clock that
-wrote it, a live block by the clock it opens on; the deltas inside need none — and who
-spoke is a mark and never a name: `❯` heads the principal's line, `•` each block of the
+could not carry, and the account it goes through where the agent has more than one. Recalled
+and live read the same: every message line is dated in the org's clock — a recalled row by
+the clock that wrote it, a live block by the clock it opens on; the deltas inside need none —
+and who spoke is a mark and never a name: `❯` heads the principal's line, `•` each block of the
 agent's, a blank line between blocks; the agent's markdown is shown as terminal styles as
 it streams (`md.ts`), a span the moment it closes; a turn that says nothing paints
 nothing, so an idle hour leaves the screen as it was. **The painter asks for a shape and

@@ -148,21 +148,28 @@ export function boldName(call: string): string {
  *  ARGUMENTS, since approving is judging what will be said or run. A send is laid out in
  *  rows — where, what it answers, what it says — because the judgment is over the words as
  *  the other end will read them; a publish in rows too, who it is for and what its server
- *  reaches; any other call is its one line in full. How it is answered is the surface's to
- *  say: a line to type, or buttons of its own. */
+ *  reaches; any other call is its one line in full, and under it the account it goes through
+ *  where the ask names one. How it is answered is the surface's to say: a line to type, or
+ *  buttons of its own. */
 export function describeAsk(ask: PermissionAsk, w: Words = words()): string {
-  if (ask.send) return `**${ask.tool}**\n\n${describeSendCard(ask.send, w.card)}`;
+  if (ask.send) return `**${ask.tool}**\n\n${describeSendCard(ask.send, w.card, ask.account)}`;
   if (ask.artifact) return `**${ask.tool}**\n\n${describeArtifactCard(ask.artifact, w.artifact)}`;
-  return boldName(ask.detail);
+  const line = boldName(ask.detail);
+  return ask.account ? `${line}\n\n**${w.card.account}**: ${ask.account}` : line;
 }
 
 /** The send CARD (§9): the one-line form says what was typed; this says what the person
  *  on the other end will get. The text keeps its line breaks — a payment block is twelve
  *  rows, and the judgment is over those rows — and what is not text is listed beside it,
  *  each file by what it is and its name, so a card never reads as text alone when files
- *  or a pin ride along. Every line it quotes says who wrote it and when. Labels are the
- *  surface's tongue; the values are the call's. */
-export function describeSendCard(p: SendPreview, labels: SendCardLabels): string {
+ *  or a pin ride along. Every line it quotes says who wrote it and when. `account` is the
+ *  ask's, a row where the agent has more than one. Labels are the surface's tongue; the
+ *  values are the call's. */
+export function describeSendCard(
+  p: SendPreview,
+  labels: SendCardLabels,
+  account?: string,
+): string {
   const { address, kind, agents } = p.conversation;
   // a first contact goes by the name its wire shows, like any conversation that has one
   const name = p.conversation.name ?? p.profile?.name;
@@ -175,6 +182,7 @@ export function describeSendCard(p: SendPreview, labels: SendCardLabels): string
   // and by what they wrote about themselves there, the line under their name
   const about = p.profile?.about ? `\n_${p.profile.about}_` : "";
   const rows = [`**${labels.conversation}**: ${who}${about}`];
+  if (account) rows.push(`**${labels.account}**: ${account}`);
   // what a thing is, in the surface's word: `[imagen]` ahead of its words or its name
   const tagged = (carries: Carried[] = [], words = "") =>
     [...carries.map((c) => `[${labels.carried[carriedWord(c)]}]`), words]
@@ -278,6 +286,7 @@ export interface ArtifactCardLabels {
 
 export interface SendCardLabels {
   conversation: string;
+  account: string;
   agent: string;
   last: string;
   message: string;

@@ -642,6 +642,10 @@ export interface PermissionAsk {
   /** The same place as the call settled it, for the harness to compare: an allowed call
    *  that would land anywhere else by the time it runs is not made. */
   place?: string;
+  /** The account a `send` or a `contact` goes through, as its owner knows it —
+   *  `Name (number) · service` — when the agent speaks through more than one: the same
+   *  person and words on either read alike, and which one speaks is part of the yes. */
+  account?: string;
   /** A `send`, laid out for the person judging it (§9): where it lands, the line it
    *  answers, and what it will say — the text with its line breaks, the attachments, the
    *  pin and the cards counted apart. */

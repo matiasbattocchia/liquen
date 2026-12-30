@@ -455,13 +455,18 @@ export function painter(s: Surface): Painter {
 /** The ask, named by the handle the agent's own words and `cancel(id)` use, so `/y cca9a2`
  *  and "cancelo el duplicado cca9a2" point at the same row. A call this surface has already
  *  printed is not printed again: the card adds only where it lands, the address the
- *  model's words could not carry. A call it has not — the window opened after it — is
- *  named whole, since the ask would otherwise be about nothing on screen. */
+ *  model's words could not carry, and the account it goes through where the ask names one.
+ *  A call it has not — the window opened after it — is named whole, since the ask would
+ *  otherwise be about nothing on screen. */
 function card(e: PermissionRequestEvent, shown: Set<EventId>): string {
-  const { detail, lands } = e.parts[0].data;
+  const { detail, lands, account } = e.parts[0].data;
   const handle = shortId(e.payload.ref_id);
-  if (!shown.has(e.payload.ref_id)) return `? approve ${handle} ${detail}`;
-  return lands?.length ? `? approve ${handle} → ${lands.join(", ")}` : `? approve ${handle}`;
+  const what = !shown.has(e.payload.ref_id)
+    ? ` ${detail}`
+    : lands?.length
+    ? ` → ${lands.join(", ")}`
+    : "";
+  return `? approve ${handle}${what}${account ? ` on ${account}` : ""}`;
 }
 
 /** An approved call's failure, as a row: the call named, since its own row is long gone. */

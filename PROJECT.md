@@ -9745,10 +9745,15 @@ with the send.
 - A name an agent and a person share is refused with the address of each. "A person" is
   somebody the name would have reached with no such agent, whose name holds every word of it
   whole: `Ana` is not Juliana, though a search for it finds both.
-- Every reason a call cannot be made is said before anyone is asked: a new subject on a
-  thread, an account that keeps no address book. They were asked and then failed.
+- What keeps a call from landing is said before anyone is asked: a new subject on a thread,
+  an account that keeps no address book. They were asked and then failed. What it carries is
+  still read at the run, so a file that is not there, a `re` that names no line and a send
+  with nothing in it fail after the yes.
 - The card carries the place (`place`), account included, and the run is held to it. The name
   is what moves, in an address book or in the log, between the ask and the yes.
+- The card says the account (`account`) when the agent speaks through more than one, for a
+  `send` and a `contact` alike. A person with two numbers read the same card for either, and
+  said yes without knowing which one would speak.
 - A `contact` is judged on the account it writes to, named by the call or not, so a rule for
   one account holds for it.
 
@@ -9765,6 +9770,9 @@ And `search` said "no address book of yours has them" of a book that never answe
 - `isAddress` (xi.ts) is the line: a phone number, or one word with an `@` in it, which is a
   mailbox, a public handle or a platform's own id. `send`, `contact` and a room's `who` go on
   with one when no book answers; a name still waits.
+- An agent's name on the roster needs none either: `send` goes to the agent while a book is
+  out of reach, and its card says it is one. With a `connection` named, or an agent out of
+  reach (`reach: own`), the name is a person's, and waits for the book.
 - One sentence (`unfound`) for all of them and for `search`: which book did not answer, or
   that nobody by the name is known, with the books named only where there is one.
 - `contact` takes an address of any shape, where it took a number alone, and the account is

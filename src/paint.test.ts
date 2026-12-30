@@ -494,6 +494,7 @@ Deno.test("a recap prints exactly what the live screen printed", () => {
       call: "send(to: Roxi)",
       detail: "send(to: Roxana Campo (5492615550111), text: a las diez)",
       lands: ["Roxana Campo (5492615550111)"],
+      account: "Sole (5491100000000) · whatsapp",
     }, { ref_id: "u1" }),
     at("r1", "tool_result", { is_error: false, output: { status: "pending_approval" } }, {
       ref_id: "u1",
@@ -533,7 +534,7 @@ Deno.test("a recap prints exactly what the live screen printed", () => {
   assertEquals(
     seen.includes(
       "⚙ send(to: Roxi, text: a las diez)\n" +
-        "? approve u1 → Roxana Campo (5492615550111)\n" +
+        "? approve u1 → Roxana Campo (5492615550111) on Sole (5491100000000) · whatsapp\n" +
         "— u1 allowed for this conversation\n\n" +
         "⚙ bash(date)\n✗ Command exited with code 1\n",
     ),

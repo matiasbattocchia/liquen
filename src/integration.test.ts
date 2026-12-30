@@ -46,6 +46,7 @@ async function laid(root: string): Promise<void> {
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Emission, ModelTransport } from "./mu.ts";
 import { canned, members, scripted } from "./testing.ts";
+import { describeAsk } from "./describe.ts";
 import { shortId, textOf } from "./render.ts";
 import { answer, answerRows, isRefusal, refusalText, type Said } from "./verdict.ts";
 import type {
@@ -2470,6 +2471,136 @@ Deno.test("contact: two accounts and a stranger — the model must say which boo
     await log.close();
     await Deno.remove(dir, { recursive: true });
   }
+});
+
+Deno.test("an agent's name needs no address book, unless the call names an account or the agent is out of reach", async () => {
+  const send = (input: Record<string, Json>) =>
+    ok([{ kind: "tool_use", name: "send", input: { text: "hola!", ...input } }], "tool_use");
+  const down = { lookup: () => Promise.reject(new Error("HTTP 503")) };
+  await scenario(
+    [
+      send({ to: "bo" }),
+      send({ to: "Cora Díaz" }),
+      send({ to: "Cora Díaz", connection: "whatsapp" }),
+      send({ to: "Dan Paz" }),
+      ok([{ kind: "assistant", text: "listo" }], "end_turn"),
+    ],
+    async ({ publish, read }) => {
+      await publish(principalMsg("saludalos"));
+      await waitFor(async () => (await read("tool_result")).length === 4);
+      const sent = (await read("message")).filter((e) => JSON.stringify(e.parts).includes("hola!"));
+      assertEquals(sent.map((e) => e.envelope.conversation.address), [
+        "mind@a1,mind@bo",
+        "mind@a1,mind@cora",
+      ]);
+      const said = (await read("tool_result")).map((e) => JSON.stringify(e.parts));
+      const unasked = "is — address book not reached on 5491100000000";
+      assertStringIncludes(said[2], `cannot tell who \\"Cora Díaz\\" ${unasked}`);
+      assertStringIncludes(said[3], `cannot tell who \\"Dan Paz\\" ${unasked}`);
+    },
+    {},
+    [],
+    { contact: { whatsapp: down } },
+    [
+      { agentId: "a1", mind: "mind@a1" },
+      { agentId: "bo", mind: "mind@bo" },
+      { agentId: "cora", mind: "mind@cora", name: "Cora Díaz" },
+      { agentId: "dan", mind: "mind@dan", name: "Dan Paz", settings: { reach: "own" } },
+    ],
+    [{ service: "whatsapp", address: "5491100000000", agentId: "a1" }],
+  );
+});
+
+Deno.test("an agent off the roster speaks through no account: the turn it was in writes to nobody", async () => {
+  const dir = await Deno.makeTempDir();
+  const log = await orgLog(dir);
+  await laid(`${dir}/docs`);
+  await log.putAgents([{ agentId: "bo", mind: "mind@bo" }]);
+  await log.upsertConnections([
+    { service: "whatsapp", address: "5491100000000", agentId: "bo" },
+    { service: "whatsapp", address: "5491100000001", credentialKey: "whatsapp:shared" },
+  ]);
+  const { transport } = scripted([
+    ok([{
+      kind: "tool_use",
+      name: "send",
+      input: { to: "5491155550199", connection: "5491100000000", text: "hola!" },
+    }], "tool_use"),
+    ok([{ kind: "assistant", text: "listo" }], "end_turn"),
+  ]);
+  try {
+    await log.publish(principalMsg("escribile"));
+    const ports: XiPorts = { log, docs: await docsAt(`${dir}/docs`), transport };
+    for (let i = 0; i < 4; i++) await xi(CONFIG, ports);
+    const [said] = (await log.read({ types: ["tool_result"] })).map((e) => JSON.stringify(e.parts));
+    assertStringIncludes(said, 'no account of yours is called \\"5491100000000\\"');
+    const sent = (await log.read({ types: ["message"] }))
+      .filter((e) => JSON.stringify(e.parts).includes("hola!"));
+    assertEquals(sent, []);
+  } finally {
+    await log.close();
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("the card names the account a send or a contact goes through when the agent has more than one, and only then", async () => {
+  const send = (connection?: string) => ({
+    kind: "tool_use" as const,
+    name: "send",
+    input: { to: "5491155550177", text: "hola", ...(connection ? { connection } : {}) },
+  });
+  const save = (connection?: string) => ({
+    kind: "tool_use" as const,
+    name: "contact",
+    input: { who: "5491155550177", name: "Ana", ...(connection ? { connection } : {}) },
+  });
+  const asked = async (
+    calls: { kind: "tool_use"; name: string; input: Json }[],
+    rows: ConnectionRow[],
+  ) => {
+    let out: string[] = [];
+    await scenario(
+      [ok(calls, "tool_use"), ok([{ kind: "assistant", text: "pedí permiso" }], "end_turn")],
+      async ({ publish, read }) => {
+        await publish(principalMsg("escribile y agendala"));
+        await waitFor(async () => (await read("permission_request")).length === calls.length);
+        out = cardsOf(await read()).map((c) => describeAsk(c));
+      },
+      { gate: (name) => name === "send" || name === "contact" ? "ask" : "allow" },
+      [],
+      { contact: { whatsapp: { write: () => Promise.resolve({}) } } },
+      [{ agentId: "a1", mind: "mind@a1" }, { agentId: "bo", mind: "mind@bo" }],
+      rows,
+    );
+    return out;
+  };
+  // one person's two numbers, and a Telegram account, whose address is not its number
+  const sole = { service: "whatsapp" as const, address: "5491100000000", agentId: "a1" };
+  const three: ConnectionRow[] = [
+    { ...sole, extra: { name: "Sole" } },
+    { ...sole, address: "5491100000001" },
+    { ...sole, service: "telegram", address: "77", extra: { phone: "5491100000002", name: "Sol" } },
+  ];
+  const cards = await asked(
+    [send("Sole"), send("5491100000001"), send("77"), save("Sole"), save("5491100000001")],
+    three,
+  );
+  const rowOf = (card: string) => card.split("\n\n").find((r) => r.startsWith("**Account**"));
+  assertEquals(cards.map(rowOf), [
+    "**Account**: Sole (5491100000000) · whatsapp",
+    "**Account**: 5491100000001 · whatsapp",
+    "**Account**: Sol (5491100000002) · telegram",
+    "**Account**: Sole (5491100000000) · whatsapp",
+    "**Account**: 5491100000001 · whatsapp",
+  ]);
+  assertEquals(cards.map((c) => c.startsWith("**contact**(")), [false, false, false, true, true]);
+  // the one it has needs no saying, and a room of agents rides none
+  assertEquals((await asked([send(), save()], three.slice(0, 1))).map(rowOf), [
+    undefined,
+    undefined,
+  ]);
+  const toBo = { kind: "tool_use" as const, name: "send", input: { to: "bo", text: "hola" } };
+  assertEquals((await asked([toBo], three)).map(rowOf), [undefined]);
 });
 
 Deno.test("contact: a person is in two places — a name saved on the book is reachable, a name two people wear is refused", async () => {

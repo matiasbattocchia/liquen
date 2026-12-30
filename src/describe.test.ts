@@ -218,6 +218,7 @@ Deno.test("nameResolver: the newest name speaks, not the first one the log kept"
 Deno.test("describeSendCard: rows a person judges — where, what it answers, what it says", () => {
   const labels = {
     conversation: "Conversación",
+    account: "Cuenta",
     agent: "agente",
     last: "Último mensaje",
     message: "Mensaje",
@@ -271,6 +272,16 @@ Deno.test("describeSendCard: rows a person judges — where, what it answers, wh
       labels,
     ),
     "**Conversación**: 5491100000000\n\n**Respuesta**:\nhola",
+  );
+  // the account it goes through, where the ask names one: the agent has more than one
+  assertEquals(
+    describeSendCard(
+      { conversation: { address: "5491100000000" }, text: "hola" },
+      labels,
+      "Sole (5491100000001) · whatsapp",
+    ),
+    "**Conversación**: 5491100000000\n\n**Cuenta**: Sole (5491100000001) · whatsapp\n\n" +
+      "**Respuesta**:\nhola",
   );
   // a first contact: the name its wire shows heads the row like any other; with none
   // shown, the number stands alone

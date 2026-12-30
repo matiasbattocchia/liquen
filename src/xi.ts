@@ -1887,12 +1887,12 @@ const NO_FILES: Files = {
  *  `cancel`, `pid` for `kill`. A conversation's handle is its name, which `send` and
  *  `search` both take, so its slot carries the one flag that changes whether to open it. */
 
-/** The accounts this agent holds (§4, §6), by `holds`'s rule. What is down among them is the
- *  anchor's to say, a self-only account included: its owner's lines there stop reaching the
- *  mind. */
+/** The accounts this agent holds (§4, §6), by `holds`'s rule: none once it is off the roster.
+ *  What is down among them is the anchor's to say, a self-only account included: its owner's
+ *  lines there stop reaching the mind. */
 async function heldOf({ agentId }: AgentConfig, ports: XiPorts): Promise<ConnectionRow[]> {
-  const me = (await ports.log.agents()).find((a) => a.agentId === agentId) ?? { agentId };
-  return holds(me, await ports.log.connections());
+  const me = (await ports.log.agents()).find((a) => a.agentId === agentId);
+  return me ? holds(me, await ports.log.connections()) : [];
 }
 
 /** The surfaces this agent speaks through (§4, §6), by `speaksThrough`'s rule, among what
@@ -2528,6 +2528,7 @@ async function answerer(
                 detail: describe(use, resolve, true),
                 lands: landings(use.parts[0].data, resolve),
                 ...(settled.place !== undefined ? { place: settled.place } : {}),
+                ...(await accountOnCard(settled, self, ports)),
                 ...(settled.send
                   ? { send: await sendPreviewOf(use, settled, self, ports, config.timezone) }
                   : {}),
@@ -2680,7 +2681,8 @@ function closedTo(
  *  shares theirs with that person's own chat, and which of the two is meant is the model's
  *  to say. A session's address, `mind@laura`, is the agent's alone. On an account the call
  *  names, a name is a person's there, whoever in the roster shares it, and so it is where the
- *  agent is out of reach (`closedTo`). */
+ *  agent is out of reach (`closedTo`). A book that did not answer holds back only those two:
+ *  the roster is enough to know the agent by, and its card says it is one. */
 async function peerOf(
   to: string,
   agents: AgentRow[],
@@ -2705,12 +2707,7 @@ async function peerOf(
         `${open.map((p) => `${spell(p)} (agent)`).join(", ")}, ${candidatesOf(others)}`,
     );
   }
-  if (books?.unreached) {
-    throw new Error(
-      unfound(to, books) +
-        (open.length > 0 ? `; if you mean the agent, send to ${open.map(spell).join(" or ")}` : ""),
-    );
-  }
+  if (books?.unreached && (via || open.length === 0)) throw new Error(unfound(to, books));
   return sessionTarget(to, agents);
 }
 
@@ -3355,12 +3352,11 @@ async function personOn(
 }
 
 /** The accounts this agent speaks through (§4): the connections it owns and the org's
- *  credentialed ones — `speaksThrough` over the live map. An agent the registry does not
- *  know (an explicit principal, a test) speaks through every row. */
+ *  credentialed ones — `speaksThrough` over the live map. An agent off the roster, whose last
+ *  turn is still closing, speaks through none. */
 async function accounts(self: { id: string }, ports: XiPorts): Promise<ConnectionRow[]> {
-  const rows = await ports.log.connections();
   const me = (await ports.log.agents()).find((a) => a.agentId === self.id);
-  return me ? speaksThrough(me, rows) : rows;
+  return me ? speaksThrough(me, await ports.log.connections()) : [];
 }
 
 /** The services whose address book this harness can WRITE — which accounts may save
@@ -4735,6 +4731,31 @@ async function attachmentOf(
     kind: kept[0]?.kind ?? kindOf(mimeOf(ref) ?? ""),
     ...(named ? { name: named.file.name } : {}),
   };
+}
+
+/** The account a `send` or a `contact` goes through, for its card, when the agent speaks
+ *  through more than one: by the name it wears there and what its owner knows it by, the
+ *  number where the address is the platform's own id. A record may stand on a sibling of the
+ *  account (`sameAnchor`): with one of the agent's there it is that one, and with several the
+ *  record's own address is all that is known. */
+async function accountOnCard(
+  { target, send, contact }: Settled,
+  self: { id: string },
+  ports: XiPorts,
+): Promise<Pick<PermissionAsk, "account">> {
+  const { service, connection } = target ?? {};
+  if ((!send && !contact) || service === undefined || connection === undefined) return {};
+  if (service === "local") return {}; // a room of agents rides no account
+  const mine = await accounts(self, ports);
+  if (mine.length < 2) return {};
+  const there = mine.filter((c) =>
+    c.service === service && sameAnchor(service, c.address, connection)
+  );
+  const c = there.length === 1 ? there[0] : there.find((c) => c.address === connection);
+  const { name, phone, url } = c?.extra ?? {};
+  const known = [phone, url].find((v) => typeof v === "string") ?? c?.address ?? connection;
+  const called = typeof name === "string" && name ? `${name} (${known})` : `${known}`;
+  return { account: `${called} · ${service}` };
 }
 
 /** A first contact's account, asked of the wire the send rides, for the card: who the
