@@ -210,7 +210,7 @@ export interface AgentDefaults {
   warmHours: number; // the mind's cache (§5): kept warm this long after its last call
   presence: PresenceLevel; // what a surface hears of the mind at work (§9)
   mind: boolean; // false ⇒ no session runs (§4): a member with no agent, or an agent paused
-  reach: Reach; // what it reads and writes (§6): the org's in common too, or its principal's own
+  reach: Reach; // whose conversations it reads and writes (§6): the org's too, or its principal's own
   sign: boolean; // its git commits signed by a key of its own the vault holds (§9)
 }
 
@@ -690,11 +690,12 @@ const AGENT: Entry[] = [
   {
     key: "reach",
     value: "org",
-    doc: "what the agent reads and writes: org ⇒ the accounts it owns, the org's shared " +
-      "ones, and the other agents; own ⇒ only what is its principal's: the accounts it " +
-      "owns, the rooms their owner is in there, and its own sessions. At own no shared " +
-      "account's line reaches it, wakes it or is found by its search, and no agent talks " +
-      "with it nor it with them: talking takes two at org",
+    doc: "the conversations the agent reads and writes: org ⇒ on the accounts it owns, on the " +
+      "org's shared ones, and with the other agents; own ⇒ its principal's alone: on the " +
+      "accounts it owns, the rooms their owner is in there, and its own sessions. At own no " +
+      "shared account's line reaches it, wakes it or is found by its search, and no agent " +
+      "talks with it nor it with them: talking takes two at org. The shared/ docs and the " +
+      "org's tokens in its shell are every agent's at either",
   },
   {
     key: "sign",

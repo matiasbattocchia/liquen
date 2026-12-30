@@ -65,10 +65,12 @@ sees until `system.retentionDays` says for how many days, and the vault's secret
 sealed at rest once `deployment.vaultKey` names a Cloud KMS key or a key file.
 
 An agent reads its person's accounts and the ones the org shares, and it can talk with the
-other agents. Set `reach: own`, on one agent or in `shared.agents` for all of them, and it
-reads and writes only what is its person's: the accounts they connected and its own chat with
-them. It talks with no other agent, and no other agent with it: talking takes two at
-`reach: org`, which is what an agent has when nobody says otherwise.
+other agents. Set `reach: own`, on one agent or in `shared.agents` for all of them, and the
+conversations it reads and writes are its person's alone: the accounts they connected and its
+own chat with them. It talks with no other agent, and no other agent with it: talking takes
+two at `reach: org`, which is what an agent has when nobody says otherwise. The setting is
+about conversations. The `shared/` folder stays every agent's, and so do the tokens connected
+for the org.
 
 ## More
 

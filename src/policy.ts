@@ -57,10 +57,10 @@ const NOT_AN_ALIAS = `NOT EXISTS (
   WHERE al.service = events.service AND al.conversation = events.conversation_address
     AND ${workspace("al.connection")} = ${workspace("events.connection_address")})`;
 
-/** An agent's REACH (§6), the setting: at `org`, which nobody has to say, what the org holds in
- *  common is every agent's, its shared accounts and the rooms between agents; at `own` an agent
- *  reads and writes only what is its principal's. The law reads it off the store on every
- *  event, so a change holds from the next one. */
+/** An agent's REACH (§6), the setting: at `org`, which nobody has to say, the conversations the
+ *  org holds in common are every agent's, on its shared accounts and in the rooms between
+ *  agents; at `own` those an agent reads and writes are its principal's alone. The law reads it
+ *  off the store on every event, so a change holds from the next one. */
 const REACHES_ORG = reachesOrg("$law_agent");
 
 /** Branches 1–2, the CONNECTION grants: the org's shared inbox (an ownerless row the org

@@ -2510,17 +2510,20 @@ with a time bound.
   **How far an agent reaches is a setting, `reach`**, read by the law off `config` on every
   event, its own value over the org's. At `org`, which nobody has to say, an agent is a
   colleague: branch 1 gives it the org's shared accounts, and it is in rooms with other
-  agents. At `own` it reads and writes only what is its principal's: branch 1 and the public
-  channels are closed to it, and of the local rooms it is in the ones its own sessions
-  spell, alone. The memberships a wire records stay, because the principal is in those rooms
-  themselves. One law covers reading, waking, `search`, `send` and `cancel`, and the rows say
-  the same where a sentence is owed first (`holds`, `closedTo`): the accounts it speaks
+  agents. At `own` the conversations it reads and writes are its principal's alone: branch 1
+  and the public channels are closed to it, and of the local rooms it is in the ones its own
+  sessions spell, alone. The memberships a wire records stay, because the principal is in those
+  rooms themselves. One law covers reading, waking, `search`, `send` and `cancel`, and the rows
+  say the same where a sentence is owed first (`holds`, `closedTo`): the accounts it speaks
   through are the ones it owns, and a `send` to another agent is refused before anybody is
   asked. **Talking takes two at `org`**: no agent writes to one at `own` either, since it
   would not hear; a room that already has one goes on without it. What reaches a mind through
-  the mirror is not affected: a member's DM with the shared bot and an agent's steering room
-  are its own (§4). What an agent wrote while it reached further, its checkpoints and its
-  docs, is its own writing and stays.
+  the mirror is not affected: a member's DM with the shared bot and a room a connector routes
+  to the agent are its own; a Slack channel that wears its name is not (§4). What an agent
+  wrote while it reached further, its checkpoints and its docs, is its own writing and stays.
+  The setting is about conversations alone. The docs in `shared/` are every agent's to read
+  and write at either value, and so are the org's tokens, which every agent's shell fronts:
+  what an agent at `own` puts in `shared/`, the others read.
   **The history is the agent's** (`historyFor(agent, map)`): the same three branches keyed
   on the AGENT — a room any of its sessions is enrolled in, its connections whatever
   session their traffic routes to, the alias rule as ever — read-only, and it is what
@@ -4367,7 +4370,7 @@ through pasta, or this machine's · sandboxSleepMinutes),
 backlogHours — the clock is the ORG's alone, one deployment one wall time — plus
 `shared.agents`, the defaults every agent inherits: model · effort · maxTokens · the
 window, compactAt · keepRecent · provider · tools · rules · the attention knobs · presence
-· reach, whether it reads and writes what the org holds in common or its principal's own
+· reach, whether the conversations it reads and writes are the org's too or its principal's
 alone (§6) · sign, whether its git commits are signed by a key of its own (the secrets service),
 and `shared.connections`, the defaults every connection inherits: crowd · busy, the crowd
 rule of §2's silencing marks, each overridden by a `connections.<name>` subsection, which

@@ -9802,6 +9802,10 @@ hid the noise and left the reading.
 
 What an agent wrote before the setting changed stays, in its checkpoints and in its docs.
 
+It is about conversations, and closes nothing else. The docs in `shared/` are every agent's to
+read and write, and so are the org's tokens in its shell, so what an agent at `own` writes in
+`shared/` is no longer its person's alone. Its instructions are what keeps it from there.
+
 **Open:** a person with a Slack account of their own, in an org that has a bot too. Slack
 records the rooms they are in on the workspace, and a line the bot also saw on the bot's
 account, so their agent at `own` reads their DMs and the rooms the bot is not in, and none it
