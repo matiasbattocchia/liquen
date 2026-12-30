@@ -65,6 +65,15 @@ export function bindRoster(db: DatabaseSync): void {
   db.function("digits", { deterministic: true }, (s) => (s == null ? null : digits(String(s))));
 }
 
+/** Does a steering room (`r`, on the connection `c`) steer the agent it is recorded for (§4)?
+ *  The account stands, the agent is on the roster, and the room is one that was routed to it:
+ *  Slack's are recorded by the channel's name, which anyone in the workspace can give, so none
+ *  steers an agent at `reach: own`, which is its person's. One text for every engine's
+ *  `aliases`. */
+export const ROOM_STEERS = `(c.deleted_at IS NULL
+           AND EXISTS (SELECT 1 FROM agents a WHERE a.agent_id = r.key)
+           AND (c.service <> 'slack' OR ${reachesOrg("r.key")}))`;
+
 /** The derivation, as views of this connection (`TEMP`: defined by the code that opened
  *  the store, never a schema another process could be running an older version of).
  *
@@ -76,7 +85,7 @@ export function bindRoster(db: DatabaseSync): void {
  *               person alone, `mind` false by its own setting or the org's) steer it.
  *               `"*"` gives no rows: it names nobody, and who steers by it is whoever
  *               writes in the agent's steering room (the mirror's to read)
- *   aliases     (service, connection, conversation, agent_id, principal, live, raw)
+ *   aliases     (service, connection, conversation, agent_id, principal, live, raw, steers)
  *               the mind surfaces, each read off `extra.mirrors` or derived beside it, none
  *               of them on an account the mind is kept off (`extra.unmirrored`):
  *               self   on a connection the agent owns, its self-conversation
@@ -89,13 +98,12 @@ export function bindRoster(db: DatabaseSync): void {
  *                      counts them among its principals
  *               rooms  on a shared account, each agent's steering room
  *                      (`mirrors.rooms`, agent → conversation), `principal` null because
- *                      whoever writes there steers — one whose account is revoked or whose
- *                      agent is off the roster still listed, `live` 0: what was said there
- *                      was said to that agent alone. So is a Slack channel of an agent at
- *                      `reach: own`: Slack's rooms are recorded by the channel's name, which
- *                      anyone there can give, so none steers an agent that is its person's
- *               `live` is 0 on a signed-out account too: nothing sent there reaches
- *               anyone until it signs in again
+ *                      whoever writes there steers — one that steers its agent no more
+ *                      (`ROOM_STEERS`) still listed, `steers` and `live` 0: what was said
+ *                      there was said to that agent alone
+ *               `live` decides what is sent there, `steers` what is heard from there. On a
+ *               signed-out account `live` alone is 0: nothing sent reaches anyone until it
+ *               signs in again, and a line that came in before is heard
  *               `raw` is the connection's `extra.raw`: its dispatcher renders a crossing
  *               itself */
 export const ROSTER_VIEWS = `
@@ -128,14 +136,14 @@ CREATE TEMP VIEW IF NOT EXISTS aliases AS
                   CASE service WHEN 'whatsapp' THEN address END) AS conversation,
          agent_id, agent_id AS principal,
          deleted_at IS NULL AND json_extract(extra, '$.state') IS NOT 'signed_out' AS live,
-         json_extract(extra, '$.raw') IS 1 AS raw
+         json_extract(extra, '$.raw') IS 1 AS raw, 1 AS steers
   FROM mirrored
   WHERE agent_id IS NOT NULL
     AND (json_extract(extra, '$.mirrors.self') IS NOT NULL OR service = 'whatsapp')
   UNION ALL
   SELECT c.service, c.address, digits(w.phone), c.agent_id, p.principal,
          json_extract(c.extra, '$.state') IS NOT 'signed_out',
-         json_extract(c.extra, '$.raw') IS 1
+         json_extract(c.extra, '$.raw') IS 1, 1
   FROM mirrored c
     JOIN principals p ON p.agent_id = c.agent_id
     JOIN agents w ON w.agent_id = p.principal
@@ -144,14 +152,14 @@ CREATE TEMP VIEW IF NOT EXISTS aliases AS
   UNION ALL
   SELECT c.service, c.address, d.value, c.agent_id, d.key,
          json_extract(c.extra, '$.state') IS NOT 'signed_out',
-         json_extract(c.extra, '$.raw') IS 1
+         json_extract(c.extra, '$.raw') IS 1, 1
   FROM mirrored c, json_each(json_extract(c.extra, '$.mirrors.dms')) d
     JOIN principals p ON p.agent_id = c.agent_id AND p.principal = d.key
   WHERE c.deleted_at IS NULL AND d.type = 'text'
   UNION ALL
   SELECT c.service, c.address, d.value, d.key, d.key,
          json_extract(c.extra, '$.state') IS NOT 'signed_out',
-         json_extract(c.extra, '$.raw') IS 1
+         json_extract(c.extra, '$.raw') IS 1, 1
   FROM mirrored c, json_each(json_extract(c.extra, '$.mirrors.dms')) d
     JOIN principals p ON p.agent_id = d.key AND p.principal = d.key
   WHERE c.deleted_at IS NULL AND c.agent_id IS NULL AND d.type = 'text'
@@ -161,9 +169,7 @@ CREATE TEMP VIEW IF NOT EXISTS aliases AS
           'true') <> 'false'
   UNION ALL
   SELECT c.service, c.address, r.value, r.key, NULL,
-         c.deleted_at IS NULL AND json_extract(c.extra, '$.state') IS NOT 'signed_out'
-           AND EXISTS (SELECT 1 FROM agents a WHERE a.agent_id = r.key)
-           AND (c.service <> 'slack' OR ${reachesOrg("r.key")}),
-         json_extract(c.extra, '$.raw') IS 1
+         ${ROOM_STEERS} AND json_extract(c.extra, '$.state') IS NOT 'signed_out',
+         json_extract(c.extra, '$.raw') IS 1, ${ROOM_STEERS}
   FROM mirrored c, json_each(json_extract(c.extra, '$.mirrors.rooms')) r
   WHERE c.agent_id IS NULL AND r.type = 'text';`;

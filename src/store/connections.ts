@@ -193,10 +193,14 @@ export interface AliasRow {
    *  where whoever writes steers and each line is signed by its own sender. */
   principal?: string;
   /** The grant still stands (no `deleted_at`) and is signed in (`state` not `signed_out`),
-   *  and a steering room's agent is on the roster: the surface is one somebody holds, so a
-   *  mind copy sent there reaches them. Any other binding is listed too — it keeps
-   *  recognizing the history it ingested — but nothing is sent to it. */
+   *  and a steering room steers: the surface is one somebody holds, so a mind copy sent
+   *  there reaches them. Any other binding is listed too — it keeps recognizing the history
+   *  it ingested — but nothing is sent to it. */
   live: boolean;
+  /** `false` on a steering room that steers its agent no more: the account is revoked, the
+   *  agent is off the roster, or it is a Slack channel of an agent at `reach: own`. What is
+   *  written there stays there; the binding names whose history it is. */
+  steers?: false;
   /** The connection's `extra.raw`: its dispatcher renders a crossing itself, so the mind
    *  copy carries the event's own parts instead of the tagged line. */
   raw?: boolean;
@@ -219,7 +223,8 @@ export function sameAnchor(service: string, one: string, other: string): boolean
 }
 
 /** Does this envelope land in an alias conversation (`sameAnchor`)? A room one agent left
- *  and another took is on two rows: the live one answers. */
+ *  and another took is on two rows: the live one answers, and while the account is signed
+ *  out the one that steers. */
 export function aliasOf(
   rows: AliasRow[],
   service: string,
@@ -230,7 +235,7 @@ export function aliasOf(
     r.service === service && r.conversation === conversation &&
     sameAnchor(service, r.connection, connection)
   );
-  return bound.find((r) => r.live) ?? bound[0];
+  return bound.find((r) => r.live) ?? bound.find((r) => r.steers !== false) ?? bound[0];
 }
 
 export interface Connections {
@@ -414,7 +419,7 @@ export function connectionOf(r: {
   };
 }
 
-/** A row of the `aliases` view: `live` is 1 while the grant stands. */
+/** A row of the `aliases` view: its flags are 1 or 0. */
 export interface AliasColumns {
   service: string;
   connection: string;
@@ -423,6 +428,7 @@ export interface AliasColumns {
   principal: string | null;
   live: number;
   raw: number;
+  steers: number;
 }
 
 /** A row of the `aliases` view as the port answers it. */
@@ -434,6 +440,7 @@ export function aliasRowOf(r: AliasColumns): AliasRow {
     agentId: r.agent_id,
     ...(r.principal !== null ? { principal: r.principal } : {}),
     live: r.live === 1,
+    ...(r.steers === 0 ? { steers: false } : {}),
     ...(r.raw === 1 ? { raw: true } : {}),
   };
 }
@@ -465,7 +472,7 @@ export function createConnections(db: DatabaseSync): Connections {
   const rowOf = connectionOf;
   // the `aliases` view (`store/roster.ts`): the store's own bindings and the derived DMs
   const getAliases = db.prepare(
-    `SELECT service, connection, conversation, agent_id, principal, live, raw FROM aliases
+    `SELECT service, connection, conversation, agent_id, principal, live, raw, steers FROM aliases
      ORDER BY service, connection, conversation, agent_id, principal`,
   );
   const putM = db.prepare(

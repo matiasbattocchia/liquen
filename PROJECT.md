@@ -9725,11 +9725,20 @@ tokens, which counts its thinking there.
 An agent's steering room on a shared account is hidden from every agent by its row in
 `aliases`, and that row was joined to the roster: with the agent removed the row went, and the
 room, on an account every agent reads, was open to all of them, the old lines and the new,
-live and in `search`. A revoked account did the same to all its rooms. The row now stays, with
-`live` 0, as an owned account's self chat already did: nothing is sent there, and the hiding
-holds. A room one agent left and another took is on two rows, and the live one says whose it
-is. The law is held on both engines by a suite of its own (`store/suite/law.ts`); until now
-only SQLite ran it.
+live and in `search`. A revoked account did the same to all its rooms. The row now stays, as an
+owned account's self chat already did, and the hiding holds. A room one agent left and another
+took is on two rows, and the one that steers says whose it is. The law is held on both engines
+by a suite of its own (`store/suite/law.ts`); until now only SQLite ran it.
+
+The row says two things apart, for the mirror. `steers`, a column of its own at the end of the
+view, is 0 on a room that steers its agent no more, and nothing written there is copied in.
+`live` is 0 there too, and on a signed-out account, and decides only what is copied out. The
+two were one word at first, and a line lost for it: a connector publishes a page of lines
+before it says its account is back, so the first ones after a sign-out found their room not
+live, and the mirror does not come back to a line.
+
+No schema version moves. On Postgres, going back to 0.1.91 takes `DROP VIEW aliases` in the
+store's schema first: it lays its views with `CREATE OR REPLACE`, which takes no column away.
 
 ### What the principal approves is what happens (2026-12-30) — FIXED
 
@@ -9795,7 +9804,7 @@ hid the noise and left the reading.
 - A Slack channel named as the agent does not steer it. Anyone in a workspace can name a
   channel, so one called `#ana` would have had Ana's words, her agent's answers and its
   cards, and whoever wrote there could settle them. None is adopted at `own`, and one
-  adopted before stops: its row in `aliases` has `live` 0, so the mirror copies nothing in
+  adopted before stops: its row in `aliases` has `steers` 0, so the mirror copies nothing in
   or out, and the channel stays hidden from the other agents, as a removed agent's does. A
   room a connector routed (`ensureRoute`) steers as before: the connector says whose it is.
 - `liquen status` and `liquen agent` print it.

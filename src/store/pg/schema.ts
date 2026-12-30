@@ -22,8 +22,8 @@
 import { historyFor } from "../../policy.ts";
 import { MIND } from "../../session.ts";
 import { STORAGE_SCHEME } from "../storage.ts";
-import { reachesOrg } from "../agents.ts";
 import { UNMIRRORED, UNPREFIX } from "../connections.ts";
+import { ROOM_STEERS } from "../roster.ts";
 import { DROP_THREAD, MAIL_GROUPS, MAIL_MAILBOXES, MAIL_THREADS } from "../events.ts";
 import { GITHUB_RAISE } from "../credentials.ts";
 import type { Db, Sql } from "./sql.ts";
@@ -335,14 +335,14 @@ CREATE OR REPLACE VIEW aliases AS
                   CASE service WHEN 'whatsapp' THEN address END) COLLATE "C" AS conversation,
          agent_id, agent_id AS principal,
          (deleted_at IS NULL AND extra ->> 'state' IS DISTINCT FROM 'signed_out')::integer AS live,
-         (extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer AS raw
+         (extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer AS raw, 1 AS steers
   FROM mirrored
   WHERE agent_id IS NOT NULL
     AND (extra #>> '{mirrors,self}' IS NOT NULL OR service = 'whatsapp')
   UNION ALL
   SELECT c.service, c.address, digits(w.phone), c.agent_id, p.principal,
          (c.extra ->> 'state' IS DISTINCT FROM 'signed_out')::integer,
-         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer
+         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer, 1
   FROM mirrored c
     JOIN principals p ON p.agent_id = c.agent_id
     JOIN agents w ON w.agent_id = p.principal
@@ -351,7 +351,7 @@ CREATE OR REPLACE VIEW aliases AS
   UNION ALL
   SELECT c.service, c.address, d.value #>> '{}', c.agent_id, d.key,
          (c.extra ->> 'state' IS DISTINCT FROM 'signed_out')::integer,
-         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer
+         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer, 1
   FROM mirrored c
     CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(c.extra #> '{mirrors,dms}') = 'object'
                                        THEN c.extra #> '{mirrors,dms}' END) d
@@ -360,7 +360,7 @@ CREATE OR REPLACE VIEW aliases AS
   UNION ALL
   SELECT c.service, c.address, d.value #>> '{}', d.key, d.key,
          (c.extra ->> 'state' IS DISTINCT FROM 'signed_out')::integer,
-         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer
+         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer, 1
   FROM mirrored c
     CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(c.extra #> '{mirrors,dms}') = 'object'
                                        THEN c.extra #> '{mirrors,dms}' END) d
@@ -369,10 +369,8 @@ CREATE OR REPLACE VIEW aliases AS
     AND agent_runs(d.key)
   UNION ALL
   SELECT c.service, c.address, r.value #>> '{}', r.key, NULL,
-         (c.deleted_at IS NULL AND c.extra ->> 'state' IS DISTINCT FROM 'signed_out'
-           AND EXISTS (SELECT 1 FROM agents a WHERE a.agent_id = r.key)
-           AND (c.service <> 'slack' OR ${reachesOrg("r.key")}))::integer,
-         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer
+         (${ROOM_STEERS} AND c.extra ->> 'state' IS DISTINCT FROM 'signed_out')::integer,
+         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer, ${ROOM_STEERS}::integer
   FROM mirrored c
     CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(c.extra #> '{mirrors,rooms}') = 'object'
                                        THEN c.extra #> '{mirrors,rooms}' END) r

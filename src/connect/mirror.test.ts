@@ -1631,6 +1631,7 @@ async function withRoom(
     errorsIn: (conversation: string) => Promise<Event[]>;
     setDelivery: (id: string, patch: DeliveryPatch) => Promise<void>;
     waitFor: (cond: () => Promise<boolean>) => Promise<void>;
+    state: (state: string) => Promise<void>; // the room's account, as its connector says it
   }) => Promise<void>,
   principals: string[] | "*" = ["pablo"], // who steers sonar
   more?: (log: Log) => Promise<void>, // what else the org holds
@@ -1682,6 +1683,8 @@ async function withRoom(
       errorsIn: (conversation) => log.read({ conversation, types: ["error"] }),
       setDelivery: (id, patch) => log.setDelivery(id, patch),
       waitFor,
+      state: (state) =>
+        log.upsertConnections([{ service: "sonar", address: "t1", extra: { state } }]),
     });
   } finally {
     await stop();
@@ -1826,6 +1829,49 @@ Deno.test("mirror: a Slack channel recorded as the room of an agent that is now 
         { service: "slack", address: "T1:B1", extra: { mirrors: { rooms: { sonar: "C7" } } } },
       ]);
       await log.setConfig([{ scope: "agents.sonar", key: "reach", value: "own" }]);
+    },
+  );
+});
+
+Deno.test("mirror: a steering room on a signed-out account is heard, a line and a verdict alike, and nothing is sent there until it signs in again", async () => {
+  await withRoom(
+    async ({ publish, inConv, errorsIn, waitFor, state }) => {
+      await publish(roomLine("who owns the Acme deal?", { address: "u-ana", name: "Ana" }));
+      await publish({
+        ...roomLine("/y", { address: "U-pablo", name: "Pablo" }),
+        agent: { id: "pablo" },
+      });
+      // with nothing waiting, the harness answers the verdict
+      await waitFor(async () => (await errorsIn("mind@sonar")).length === 1);
+      assertEquals((await inConv("mind@sonar")).map(textOf), ["who owns the Acme deal?"]);
+      const said = async (conversation: string, text: string) =>
+        (await inConv(conversation)).some((e) => textOf(e).includes(text));
+      const answer = (text: string) =>
+        publish({
+          ts: new Date().toISOString(),
+          type: "message",
+          agent: { id: "sonar", session_id: "mind" },
+          envelope: {
+            service: "local",
+            connection_address: "default",
+            conversation: { address: "mind@sonar" },
+          },
+          payload: { turn_id: "t1" },
+          parts: [{ type: "text", kind: "text", text }],
+        });
+      await answer("Pablo does.");
+      await waitFor(() => said("D1", "Pablo does."));
+      assertEquals((await inConv("sonar")).map(textOf), ["who owns the Acme deal?", "/y"]);
+      await state("connected");
+      await answer("Since May.");
+      await waitFor(() => said("sonar", "Since May."));
+      assertEquals(await said("sonar", "Pablo does."), false);
+    },
+    undefined,
+    async (log) => {
+      await log.upsertConnections([
+        { service: "sonar", address: "t1", extra: { state: "signed_out" } },
+      ]);
     },
   );
 });

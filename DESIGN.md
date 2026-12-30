@@ -1249,7 +1249,10 @@ cli/ui: native local conversations, through the door (§9) — the socket proves
     wakes on it exactly as on a REPL line (provenance in `extra.via`: origin event id +
     wire coordinates); in the agent's context every surface is the same **plain**
     user/assistant chat (§5 mind mode — one voice, one thread, whatever surface the
-    principal picked up).
+    principal picked up). A signed-out account's surfaces are heard too: a line read just
+    before it went down, or as it comes back, is in the log like any other. Only a room that
+    steers its agent no more (`steers` 0 in `aliases`: the account revoked, the agent off the
+    roster, a Slack channel at `reach: own`) copies nothing.
   - **fan-out**: every mind event the REPL would show CCs to every live alias binding
     (neither revoked nor signed out: a copy there reaches nobody) except
     the origin surface (read off `extra.via`): the agent's voice as `[agent] …` (a
@@ -4345,7 +4348,7 @@ in the same transaction. `events`, `usage` and `egress` are history and referenc
 their `agent_id` stamps stay. Nothing the agent saw leaks by it: with its connection rows
 and memberships gone its traffic is visible through no branch of the law, other agents'
 memberships in shared rooms are their own, and a `mirrors.rooms` entry naming it stays in
-`aliases`, `live` 0: the room it was steered in is on an account every agent reads, and
+`aliases`, `steers` 0: the room it was steered in is on an account every agent reads, and
 what was said there is hidden from the others as it was. The account revoked, its rooms
 stay hidden by the same row. A name added again is the agent coming back: its mind room
 is `mind@<name>`, the log keeps it, and the new membership grants it whole. An agent the

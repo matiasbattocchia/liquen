@@ -247,36 +247,46 @@ export function connectionsSuite(s: Substrate): void {
       await log.upsertConnections([
         { service: "slack", address: "T1:B1", extra: { mirrors: { rooms: { sonar: null } } } },
       ]);
-      // a revoked shared account still names its room, and nothing is sent there
-      await log.deleteConnections([{ service: "sonar", address: "t1" }]);
+      // signed out, nothing is sent there, and the room steers as it did: what was written in
+      // it before is still the agent's to hear
+      await log.upsertConnections([
+        { service: "sonar", address: "t1", extra: { state: "signed_out" } },
+      ]);
       assertEquals(await log.aliases(), [{ ...room, live: false }]);
+      // a revoked shared account still names its room, which steers nobody
+      await log.deleteConnections([{ service: "sonar", address: "t1" }]);
+      assertEquals(await log.aliases(), [{ ...room, live: false, steers: false }]);
     } finally {
       await log.close();
       await store.drop();
     }
   });
 
-  Deno.test("aliases: a room whose agent is off the roster still names it, and the live agent that takes the room answers for it (§4)", async () => {
+  Deno.test("aliases: a room whose agent is off the roster still names it, and the agent on the roster that takes the room answers for it, its account signed out too (§4)", async () => {
     const store = await s.fresh();
     const log = await store.open();
     try {
       const rooms = async () =>
-        (await log.aliases()).map((a) => [a.agentId, a.conversation, a.live]);
-      const taking = (rooms: Record<string, string | null>) =>
-        log.upsertConnections([{ service: "sonar", address: "t1", extra: { mirrors: { rooms } } }]);
+        (await log.aliases()).map((a) => [a.agentId, a.live, a.steers !== false]);
+      const account = (extra: Record<string, unknown>) =>
+        log.upsertConnections([{ service: "sonar", address: "t1", extra }]);
+      const takenBy = async () => aliasOf(await log.aliases(), "sonar", "t1", "r1")?.agentId;
       await log.putAgents([{ agentId: "ana", mind: "mind@ana", principals: [] }]);
-      await taking({ ana: "r1" });
-      assertEquals(await rooms(), [["ana", "r1", true]]);
+      await account({ mirrors: { rooms: { ana: "r1" } } });
+      assertEquals(await rooms(), [["ana", true, true]]);
       await log.dropAgent("ana");
-      assertEquals(await rooms(), [["ana", "r1", false]]);
+      assertEquals(await rooms(), [["ana", false, false]]);
       // the name added again is the agent coming back
       await log.putAgents([{ agentId: "ana", mind: "mind@ana", principals: [] }]);
-      assertEquals(await rooms(), [["ana", "r1", true]]);
+      assertEquals(await rooms(), [["ana", true, true]]);
       await log.dropAgent("ana");
       await log.putAgents([{ agentId: "bo", mind: "mind@bo", principals: [] }]);
-      await taking({ bo: "r1" });
-      assertEquals(await rooms(), [["ana", "r1", false], ["bo", "r1", true]]);
-      assertEquals(aliasOf(await log.aliases(), "sonar", "t1", "r1")?.agentId, "bo");
+      await account({ mirrors: { rooms: { bo: "r1" } } });
+      assertEquals(await rooms(), [["ana", false, false], ["bo", true, true]]);
+      assertEquals(await takenBy(), "bo");
+      await account({ state: "signed_out" });
+      assertEquals(await rooms(), [["ana", false, false], ["bo", false, true]]);
+      assertEquals(await takenBy(), "bo");
     } finally {
       await log.close();
       await store.drop();
@@ -292,13 +302,14 @@ export function connectionsSuite(s: Substrate): void {
         { service: "slack", address: "T1:B1", extra: { mirrors: { rooms: { ana: "C7" } } } },
         { service: "sonar", address: "t1", extra: { mirrors: { rooms: { ana: "r1" } } } },
       ]);
-      const live = async () => (await log.aliases()).map((a) => [a.conversation, a.live]);
-      assertEquals(await live(), [["C7", true], ["r1", true]]);
+      const rooms = async () =>
+        (await log.aliases()).map((a) => [a.conversation, a.live, a.steers !== false]);
+      assertEquals(await rooms(), [["C7", true, true], ["r1", true, true]]);
       // the org's word reaches it, and its own word is the last
       await log.setConfig([{ scope: "shared.agents", key: "reach", value: "own" }]);
-      assertEquals(await live(), [["C7", false], ["r1", true]]);
+      assertEquals(await rooms(), [["C7", false, false], ["r1", true, true]]);
       await log.setConfig([{ scope: "agents.ana", key: "reach", value: "org" }]);
-      assertEquals(await live(), [["C7", true], ["r1", true]]);
+      assertEquals(await rooms(), [["C7", true, true], ["r1", true, true]]);
     } finally {
       await log.close();
       await store.drop();

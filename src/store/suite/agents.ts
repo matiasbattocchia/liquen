@@ -134,8 +134,8 @@ export function agentsSuite(s: Substrate): void {
       assertEquals(await log.config("agents.ana"), []);
       assertEquals(await log.connection("slack", "T1:U1"), null);
       assertEquals(await log.remembered("ana"), []);
-      // a room routed to it still names whose it is, and nothing is sent there
-      assertEquals((await log.aliases()).map((a) => [a.agentId, a.conversation, a.live]), [
+      // a room routed to it still names whose it is, and steers nobody
+      assertEquals((await log.aliases()).map((a) => [a.agentId, a.conversation, a.steers]), [
         ["ana", "C1", false],
       ]);
       // a peer's membership is its own

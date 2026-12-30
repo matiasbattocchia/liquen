@@ -212,8 +212,9 @@ export function createMirror(
         connection_address,
         conversation.address,
       );
-      // a steering room that is not live steers nobody: its lines stay in it
-      if (!binding || (binding.principal === undefined && !binding.live)) return;
+      // `live` says what is sent to a surface, never what is heard from it: a line read as an
+      // account signs out or back in is in the log, and reaches the mind
+      if (!binding || binding.steers === false) return;
       await fanIn(deps, e as MessageEvent, binding, postingMs, now);
     });
   };
