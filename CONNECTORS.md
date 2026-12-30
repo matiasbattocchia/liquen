@@ -881,11 +881,11 @@ nothing: Slack says the arrival twice at once, and one fact gets one trigger, as
 adopts a chat from its lines) — writing `mirrors.rooms.<agent>` with the
 channel's id before that line lands, so the line is already the room's; a rename leaves
 the record where it is, and a second channel wearing the name is nobody's while the first
-holds it. The bot leaving (`member_left_channel` for its own user, `channel_left`,
-`group_left`, its `channel_leave` line) or the channel's archive line patches the key
-away. `channel_left` is also the room's line of the
-account out of it, unless the room's own leave line for the bot came within the minute
-before.
+holds it. An agent at `reach: own` is steered from no channel: none is adopted for it, and
+one recorded earlier stops steering it (§4). The bot leaving (`member_left_channel` for its
+own user, `channel_left`, `group_left`, its `channel_leave` line) or the channel's archive
+line patches the key away. `channel_left` is also the room's line of the account out of it,
+unless the room's own leave line for the bot came within the minute before.
 
 **The DMs with the bot.** Every `im` anchors to the workspace stub, which grants nothing of
 itself, so no DM with the bot is the shared inbox. A member's is recorded there as

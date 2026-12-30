@@ -1128,7 +1128,11 @@ it, and conversation identity (§3) says which platforms can host them:
   elsewhere, the first time the shared bot is met in it — by id, so a rename never moves
   it — and lets it go when the bot is out of the channel. Neither move is said: the
   record is the whole of it, and the room's own lines (a join, a rename) stay in the room,
-  never fanned in. The room stays the agent's once recorded. An agent may hold its own
+  never fanned in. The room stays the agent's once recorded. A name is anyone's in the
+  workspace to give, so an agent at `reach: own` (§6) gets no room by it, and one recorded
+  before it was set steers it no more: nothing written there reaches its mind or settles a
+  card, nothing of the mind's is copied there, and the channel stays hidden from the other
+  agents, since what was said in it was said to that agent. An agent may hold its own
   lines and be steered from a shared room all the same: a support agent owns its number,
   so customers reach it alone, and the team steers it from `#support`, as its `principals`
   name. No binding can name one person, so each line is signed by

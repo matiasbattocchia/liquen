@@ -283,6 +283,28 @@ export function connectionsSuite(s: Substrate): void {
     }
   });
 
+  Deno.test("aliases: a Slack channel steers no agent at `reach: own`, and still names whose it was; a room a connector routed steers it all the same (§4, §6)", async () => {
+    const store = await s.fresh();
+    const log = await store.open();
+    try {
+      await log.putAgents([{ agentId: "ana", mind: "mind@ana", principals: [] }]);
+      await log.upsertConnections([
+        { service: "slack", address: "T1:B1", extra: { mirrors: { rooms: { ana: "C7" } } } },
+        { service: "sonar", address: "t1", extra: { mirrors: { rooms: { ana: "r1" } } } },
+      ]);
+      const live = async () => (await log.aliases()).map((a) => [a.conversation, a.live]);
+      assertEquals(await live(), [["C7", true], ["r1", true]]);
+      // the org's word reaches it, and its own word is the last
+      await log.setConfig([{ scope: "shared.agents", key: "reach", value: "own" }]);
+      assertEquals(await live(), [["C7", false], ["r1", true]]);
+      await log.setConfig([{ scope: "agents.ana", key: "reach", value: "org" }]);
+      assertEquals(await live(), [["C7", true], ["r1", true]]);
+    } finally {
+      await log.close();
+      await store.drop();
+    }
+  });
+
   Deno.test("aliases: a principal's DM with the number the agent owns is a surface of its mind (§4)", async () => {
     const store = await s.fresh();
     const log = await store.open();

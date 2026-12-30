@@ -22,6 +22,7 @@
 import { historyFor } from "../../policy.ts";
 import { MIND } from "../../session.ts";
 import { STORAGE_SCHEME } from "../storage.ts";
+import { reachesOrg } from "../agents.ts";
 import { UNMIRRORED, UNPREFIX } from "../connections.ts";
 import { DROP_THREAD, MAIL_GROUPS, MAIL_MAILBOXES, MAIL_THREADS } from "../events.ts";
 import { GITHUB_RAISE } from "../credentials.ts";
@@ -369,7 +370,8 @@ CREATE OR REPLACE VIEW aliases AS
   UNION ALL
   SELECT c.service, c.address, r.value #>> '{}', r.key, NULL,
          (c.deleted_at IS NULL AND c.extra ->> 'state' IS DISTINCT FROM 'signed_out'
-           AND EXISTS (SELECT 1 FROM agents a WHERE a.agent_id = r.key))::integer,
+           AND EXISTS (SELECT 1 FROM agents a WHERE a.agent_id = r.key)
+           AND (c.service <> 'slack' OR ${reachesOrg("r.key")}))::integer,
          (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer
   FROM mirrored c
     CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(c.extra #> '{mirrors,rooms}') = 'object'

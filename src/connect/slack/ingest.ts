@@ -720,7 +720,8 @@ async function recordDm(
  *  that agent's room, whatever the agent owns elsewhere. It is RECORDED the first time the
  *  bot is met in it (`extra.mirrors.rooms`, agent → channel), by id, so a rename never
  *  moves it and another channel wearing the name later is nobody's while the first holds
- *  it. */
+ *  it. Whoever writes there steers, and anyone in the workspace can name a channel, so an
+ *  agent at `reach: own` gets no room this way. */
 async function adoptRoom(
   deps: SlackWebhookDeps,
   team: string,
@@ -734,9 +735,8 @@ async function adoptRoom(
   if (!row || row.agentId) return;
   const name = await names.roomOf(team, channel, via);
   const agent = name ? (await store.agents()).find((a) => a.agentId === name) : undefined;
-  if (!agent || agent.runs === false || mirrorsOf(row).rooms?.[agent.agentId] !== undefined) {
-    return;
-  }
+  if (!agent || agent.runs === false || agent.reach === "own") return;
+  if (mirrorsOf(row).rooms?.[agent.agentId] !== undefined) return;
   await store.upsertConnections([{
     service: "slack",
     address: anchor,

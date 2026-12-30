@@ -3,7 +3,7 @@ import { createMirror } from "./mirror.ts";
 import { words } from "../i18n.ts";
 import { SILENCE } from "../render.ts";
 import { answerLine, parseVerdict } from "../verdict.ts";
-import { openLog } from "../store/log.ts";
+import { type Log, openLog } from "../store/log.ts";
 import { members } from "../testing.ts";
 import type {
   CallFailure,
@@ -1633,6 +1633,7 @@ async function withRoom(
     waitFor: (cond: () => Promise<boolean>) => Promise<void>;
   }) => Promise<void>,
   principals: string[] | "*" = ["pablo"], // who steers sonar
+  more?: (log: Log) => Promise<void>, // what else the org holds
 ): Promise<void> {
   const dir = await Deno.makeTempDir();
   const log = await openLog(dir);
@@ -1649,6 +1650,7 @@ async function withRoom(
     },
     { service: "slack", address: "T1:U1", agentId: "sonar", extra: { mirrors: { self: "D1" } } },
   ]);
+  await more?.(log);
   const stop = createMirror({
     subscribe: (l, o) => log.subscribe(l, o),
     publish: log.publish,
@@ -1791,6 +1793,41 @@ Deno.test('mirror fan-in: principals "*" — everyone writing in the steering ro
       [["mirá el reporte", "Scout", undefined]],
     );
   }, "*");
+});
+
+Deno.test("mirror: a Slack channel recorded as the room of an agent that is now at `reach: own` steers it no more: no line crosses in, no /y settles, nothing crosses out", async () => {
+  await withRoom(
+    async ({ publish, inConv, errorsIn, waitFor }) => {
+      const inChannel = (text: string, agent?: string) => {
+        const line = roomLine(text, { address: "U-x", name: "X" });
+        return {
+          ...line,
+          ...(agent ? { agent: { id: agent } } : {}),
+          envelope: {
+            ...line.envelope,
+            service: "slack" as const,
+            connection_address: "T1:B1",
+            conversation: { address: "C7", kind: "channel" as const },
+          },
+        };
+      };
+      await publish(inChannel("mandale el contrato")); // nobody on the roster
+      await publish(inChannel("/y", "pablo")); // one of its principals
+      await publish(roomLine("who owns the Acme deal?", { address: "u-ana", name: "Ana" }));
+      // the room its connector routed is heard, and crosses to the surface it owns
+      await waitFor(async () => (await inConv("D1")).length === 1);
+      assertEquals((await inConv("mind@sonar")).map(textOf), ["who owns the Acme deal?"]);
+      assertEquals(await errorsIn("mind@sonar"), []);
+      assertEquals((await inConv("C7")).map(textOf), ["mandale el contrato", "/y"]);
+    },
+    undefined,
+    async (log) => {
+      await log.upsertConnections([
+        { service: "slack", address: "T1:B1", extra: { mirrors: { rooms: { sonar: "C7" } } } },
+      ]);
+      await log.setConfig([{ scope: "agents.sonar", key: "reach", value: "own" }]);
+    },
+  );
 });
 
 Deno.test("mirror fan-in: a steering room line that names no sender crosses as nothing", async () => {

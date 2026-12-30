@@ -1921,6 +1921,7 @@ Deno.test("a channel named as an agent is its steering room on the shared bot (Â
     "T1:C10": "ventas",
     "T1:C1": "general",
     "T1:C11": "matias",
+    "T1:C12": "ana",
   });
   const bot: ConnectionRow = {
     service: "slack",
@@ -1941,6 +1942,7 @@ Deno.test("a channel named as an agent is its steering room on the shared bot (Â
       Promise.resolve([
         { agentId: "ventas", mind: "mind@ventas" },
         { agentId: "matias", mind: "mind@matias" },
+        { agentId: "ana", mind: "mind@ana", reach: "own" },
       ]),
   };
   const { handler, published } = harness(SECRET, store, undefined, names);
@@ -1962,9 +1964,11 @@ Deno.test("a channel named as an agent is its steering room on the shared bot (Â
   assertEquals(published.map((e) => e.envelope.conversation.address), ["C9"]);
   bot.extra = { mirrors: { rooms: { ventas: "C9" } } };
 
-  // a second channel wearing the name and a room named for nobody are left alone
+  // a second channel wearing the name and a room named for nobody are left alone, and so is
+  // one named as an agent that is its person's alone (`reach: own`)
   await handler(await line("C10", "1.1"));
   await handler(await line("C1", "1.2"));
+  await handler(await line("C12", "1.21"));
   assertEquals(written.length, 1);
 
   // one named for an agent with an account of its own is that agent's room all the same

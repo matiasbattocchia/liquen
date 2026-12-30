@@ -9784,6 +9784,12 @@ hid the noise and left the reading.
   the shared accounts, the public channels and the rooms between agents are closed.
 - Talking between agents takes two at `org`. `send` says so before anybody is asked, and a
   name an agent out of reach shares with a person is the person's.
+- A Slack channel named as the agent does not steer it. Anyone in a workspace can name a
+  channel, so one called `#ana` would have had Ana's words, her agent's answers and its
+  cards, and whoever wrote there could settle them. None is adopted at `own`, and one
+  adopted before stops: its row in `aliases` has `live` 0, so the mirror copies nothing in
+  or out, and the channel stays hidden from the other agents, as a removed agent's does. A
+  room a connector routed (`ensureRoute`) steers as before: the connector says whose it is.
 - `liquen status` and `liquen agent` print it.
 
 What an agent wrote before the setting changed stays, in its checkpoints and in its docs.

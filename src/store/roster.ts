@@ -15,7 +15,7 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import type { AgentRow } from "./agents.ts";
+import { type AgentRow, reachesOrg } from "./agents.ts";
 import { type ConnectionRow, selfOnly, UNMIRRORED } from "./connections.ts";
 
 /** A phone as the wire spells it: digits only. A declared handle may carry `+`, spaces or
@@ -91,7 +91,9 @@ export function bindRoster(db: DatabaseSync): void {
  *                      (`mirrors.rooms`, agent → conversation), `principal` null because
  *                      whoever writes there steers — one whose account is revoked or whose
  *                      agent is off the roster still listed, `live` 0: what was said there
- *                      was said to that agent alone
+ *                      was said to that agent alone. So is a Slack channel of an agent at
+ *                      `reach: own`: Slack's rooms are recorded by the channel's name, which
+ *                      anyone there can give, so none steers an agent that is its person's
  *               `live` is 0 on a signed-out account too: nothing sent there reaches
  *               anyone until it signs in again
  *               `raw` is the connection's `extra.raw`: its dispatcher renders a crossing
@@ -160,7 +162,8 @@ CREATE TEMP VIEW IF NOT EXISTS aliases AS
   UNION ALL
   SELECT c.service, c.address, r.value, r.key, NULL,
          c.deleted_at IS NULL AND json_extract(c.extra, '$.state') IS NOT 'signed_out'
-           AND EXISTS (SELECT 1 FROM agents a WHERE a.agent_id = r.key),
+           AND EXISTS (SELECT 1 FROM agents a WHERE a.agent_id = r.key)
+           AND (c.service <> 'slack' OR ${reachesOrg("r.key")}),
          json_extract(c.extra, '$.raw') IS 1
   FROM mirrored c, json_each(json_extract(c.extra, '$.mirrors.rooms')) r
   WHERE c.agent_id IS NULL AND r.type = 'text';`;
