@@ -34,6 +34,7 @@
 import { helpFlag } from "../help.ts";
 import { entry } from "../../entry.ts";
 import { connectToken, parseTokenArgs } from "./grant.ts";
+import { promptSecret } from "../paste.ts";
 
 const USAGE = `usage: liquen connect token <name> --env <VAR> --hosts <h1,h2,…> [--paths <p1,p2,…>]
                            [--agent <id> | --shared] [--probe <url>]
@@ -78,7 +79,7 @@ if (import.meta.main) {
     /** TTY: interactive prompt; piped stdin: the first line (secret managers). */
     const paste = async () =>
       Deno.stdin.isTerminal()
-        ? prompt("Paste the token:") ?? undefined
+        ? promptSecret("Paste the token:") ?? undefined
         : (await new Response(Deno.stdin.readable).text()).split("\n")[0];
     const { key, contention } = await connectToken(store, args, paste);
     console.error(`\n✓ stored: ${key}${args.probe ? ` (probe ${args.probe} answered 2xx)` : ""}`);

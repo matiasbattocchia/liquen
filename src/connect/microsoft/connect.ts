@@ -45,6 +45,7 @@ import { modeFlag, modeRefused, modeWords } from "../mode.ts";
 import type { SignInAsk } from "../signin.ts";
 import { SPEC } from "./config.ts";
 import { entry } from "../../entry.ts";
+import { promptSecret } from "../paste.ts";
 
 export const APP_PREFIX = "microsoft:app:";
 const SERVICE = "microsoft";
@@ -159,8 +160,8 @@ if (import.meta.main) {
         const { connections, edge } = await readConfig(root);
         const callback = callbackAddress(edge, SERVICE);
         console.error(appGuide(callback, scopes));
-        const ask = (label: string): string => {
-          const v = prompt(label)?.trim();
+        const ask = (label: string, by: (label: string) => string | null = prompt): string => {
+          const v = by(label)?.trim();
           if (!v) {
             console.error("nothing pasted — nothing written");
             Deno.exit(2);
@@ -168,7 +169,7 @@ if (import.meta.main) {
           return v;
         };
         const clientId = ask("Application (client) ID:");
-        const clientSecret = ask("Client secret value:");
+        const clientSecret = ask("Client secret value:", promptSecret);
         const tenant = prompt("Directory (tenant) ID or domain (empty = organizations):")
           ?.trim() || "organizations";
         const key = await connectMicrosoftApp({ clientId, clientSecret, tenant }, creds);

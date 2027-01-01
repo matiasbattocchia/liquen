@@ -58,6 +58,7 @@ import { SPEC } from "./config.ts";
 import { linked } from "../health.ts";
 import { entry } from "../../entry.ts";
 import { signInHere } from "../door.ts";
+import { promptSecret } from "../paste.ts";
 
 export const APP_PREFIX = "github:app:";
 export const ORG_KEY = "github:org";
@@ -663,8 +664,11 @@ if (import.meta.main) {
     const lines = Deno.stdin.isTerminal()
       ? null
       : (await new Response(Deno.stdin.readable).text()).split("\n").map((l) => l.trim());
-    const ask = (label: string): string | undefined =>
-      (lines ? lines.shift() : prompt(label)?.trim()) || undefined;
+    const ask = (
+      label: string,
+      by: (label: string) => string | null = prompt,
+    ): string | undefined => (lines ? lines.shift() : by(label)?.trim()) || undefined;
+    const secret = (label: string) => ask(label, promptSecret);
 
     if (verb === "app") {
       const { githubConfig } = await import("./config.ts");
@@ -700,9 +704,9 @@ if (import.meta.main) {
         Deno.exit(2);
       }
       const privateKey = await Deno.readTextFile(pemPath);
-      const webhookSecret = ask("Webhook secret (verifies ingest; empty to skip):");
+      const webhookSecret = secret("Webhook secret (verifies ingest; empty to skip):");
       const clientId = ask("Client ID (the device flow signs people in with it):");
-      const clientSecret = clientId ? ask("Client secret:") : undefined;
+      const clientSecret = clientId ? secret("Client secret:") : undefined;
       const creds = await store.vault();
       try {
         const key = await connectGithubApp(
@@ -802,7 +806,7 @@ if (import.meta.main) {
             "requests, read & write):",
       );
       console.error("  https://github.com/settings/personal-access-tokens/new\n");
-      return ask("Paste the token (github_pat_… / ghp_…):");
+      return secret("Paste the token (github_pat_… / ghp_…):");
     })();
     if (!grant) {
       await creds.close();

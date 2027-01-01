@@ -10012,6 +10012,29 @@ its own.
   `events_ref` with its columns turned around, which costs nothing and leaves the sweep of open
   asks, which reads by type alone, unfinished after 50 s.
 
+### The sends of one step keep their order, and a pasted secret is not shown (2027-01-01) — FIXED
+
+**Order** (issue #1). A model writes a burst as several `send` calls in one step, and the calls
+of a step ran in parallel. Each recorded its line when it was ready, and a line goes out in the
+order it was recorded, so a send that took longer to prepare, one with a file, was passed by the
+next: 1, 2 with a file, 3 went out as 1-3-2 every time. The sends of a step now run one after
+another, whoever each is for, and everything else in it is still parallel. Left out: a line of
+waiting for each destination. It has to know that two spellings are one chat, which is found out
+inside the call, and what it saves is the time a slow send takes from sends to other people.
+
+**Secrets** (issue #2, its fourth point). Every door that asks for a secret at a terminal reads
+it without showing it (`promptSecret`): tokens and keys, client and signing secrets, Telegram's
+`api_hash` and its two-step password. Names, ids and paths are still shown, and so is a sign-in
+code, which is spent as it is given. A piped secret is read as before.
+
+Two more points of that issue were answered earlier: a file sent from the agent's folder is kept
+as it is sent (v0.1.74), and a send answers that its delivery is still to come and a failure is
+told (v0.1.73).
+
+Open, the issue's third: an agent cannot give its principal a file. `send` refuses them, since
+they read the reply, and a reply is words alone. The mirror would carry a reply's files as they
+are; nothing writes one with any.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

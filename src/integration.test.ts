@@ -56,6 +56,7 @@ import type {
   AlarmEvent,
   Draft,
   Event,
+  FilePart,
   Json,
   LightEvent,
   MessageEvent,
@@ -431,6 +432,49 @@ Deno.test("send: a file is kept when it is sent — the part names the object, t
   } finally {
     await Deno.remove(ground, { recursive: true });
   }
+});
+
+Deno.test("send: the sends of one step are recorded in the order they were written, a slow one among them", async () => {
+  const pdf: FilePart = {
+    type: "file",
+    kind: "document",
+    file: { mime_type: "application/pdf", uri: "storage://media/a.pdf", name: "a.pdf" },
+  };
+  const send = (input: Record<string, unknown>) => ({
+    kind: "tool_use" as const,
+    name: "send",
+    input: { to: "wa:mariana", connection: "wa", ...input },
+  });
+  await scenario(
+    [
+      ok([
+        send({ text: "uno" }),
+        send({ text: "dos", files: ["a.pdf"] }),
+        send({ to: "wa:mariana ", text: "tres" }),
+        { kind: "tool_use", name: "echo", input: {} },
+      ], "tool_use"),
+      ok([{ kind: "assistant", text: "listo" }], "end_turn"),
+    ],
+    async ({ publish, read }) => {
+      await publish(principalMsg("escribile a mariana"));
+      await waitFor(async () => (await read("tool_result")).length === 4);
+      const said = (await read("message") as MessageEvent[])
+        .filter((e) => e.agent !== undefined && e.envelope.service !== "local")
+        .flatMap((e) => e.parts.flatMap((p) => p.type === "text" ? [p.text] : []));
+      assertEquals(said, ["uno", "dos", "tres"]);
+    },
+    {},
+    [],
+    {
+      files: {
+        ...localFiles({ home: "/nowhere", roots: [] }, fileStorage("/nowhere")),
+        resolve: async () => {
+          await new Promise((r) => setTimeout(r, 50));
+          return { part: pdf };
+        },
+      },
+    },
+  );
 });
 
 /** The log keys on addresses and the model reads names — `search` hands it both and the

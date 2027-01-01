@@ -2282,11 +2282,22 @@ async function act(
     }
   }
 
-  // the batch runs in parallel — the lock serializes the mind, not the tools (§2). The
-  // turn's interrupt is the principal's cancel (§2): a tool it cuts reports `cancelled`,
+  // the batch runs in parallel — the lock serializes the mind, not the tools (§2) — and its
+  // sends one after another: a row is posted in the order it was recorded, which is the
+  // order the model wrote them in only when each waits for the one before. The turn's
+  // interrupt is the principal's cancel (§2): a tool it cuts reports `cancelled`,
   // one it reaches first never starts, and their row standing behind these results is what
   // keeps the agent idle instead of narrating what it was told to drop.
-  a.out.push(...await Promise.all(runnable.map(({ use, ask, call }) => a.run(use, ask, call))));
+  let sends: Promise<unknown> = Promise.resolve();
+  a.out.push(
+    ...await Promise.all(runnable.map(({ use, ask, call }) => {
+      const run = () => a.run(use, ask, call);
+      if (use.parts[0].data.name !== "send") return run();
+      const sent = sends.then(run, run);
+      sends = sent;
+      return sent;
+    })),
+  );
   return a.out;
 }
 

@@ -37,6 +37,7 @@ import { declared, printNext, requireEdge } from "../declare.ts";
 import { signInHere, terminalUser } from "../door.ts";
 import { SPEC } from "./config.ts";
 import { entry } from "../../entry.ts";
+import { promptSecret } from "../paste.ts";
 
 export const APP_PREFIX = "google:app:";
 const SERVICE = "google";
@@ -145,8 +146,8 @@ if (import.meta.main) {
         const { connections, edge } = await readConfig(root);
         const callback = callbackAddress(edge, SERVICE);
         console.error(appGuide(callback, scopes));
-        const ask = (label: string): string => {
-          const v = prompt(label)?.trim();
+        const ask = (label: string, by: (label: string) => string | null = prompt): string => {
+          const v = by(label)?.trim();
           if (!v) {
             console.error("nothing pasted — nothing written");
             Deno.exit(2);
@@ -154,7 +155,7 @@ if (import.meta.main) {
           return v;
         };
         const clientId = ask("Client ID:");
-        const clientSecret = ask("Client secret:");
+        const clientSecret = ask("Client secret:", promptSecret);
         const key = await connectGoogleApp({ clientId, clientSecret }, creds);
         console.error(`✓ app stored: ${key} (callback: ${callback})`);
         // only now, because a door that wrote nothing promised nothing

@@ -24,6 +24,7 @@ import { helpFlag } from "../help.ts";
 import { modeFlag, modeRefused, modeWords } from "../mode.ts";
 import { SPEC } from "./config.ts";
 import { APP_KEY, KIND } from "./release.ts";
+import { promptSecret } from "../paste.ts";
 
 /** Store the application's credentials. */
 export async function connectTelegramApp(
@@ -77,7 +78,8 @@ if (import.meta.main) {
     const lines = Deno.stdin.isTerminal()
       ? null
       : (await new Response(Deno.stdin.readable).text()).split("\n").map((l) => l.trim());
-    const ask = (label: string): string => (lines ? lines.shift() : prompt(label)?.trim()) ?? "";
+    const ask = (label: string, by: (label: string) => string | null = prompt): string =>
+      (lines ? lines.shift() : by(label)?.trim()) ?? "";
 
     const store = await openStore(root);
     const creds = await store.vault();
@@ -87,7 +89,10 @@ if (import.meta.main) {
         console.error(
           "The application is made once at https://my.telegram.org → API development tools.\n",
         );
-        await connectTelegramApp({ apiId: ask("api_id:"), apiHash: ask("api_hash:") }, creds);
+        await connectTelegramApp(
+          { apiId: ask("api_id:"), apiHash: ask("api_hash:", promptSecret) },
+          creds,
+        );
         console.error(`✓ application stored: ${APP_KEY}`);
         // the bridge reads the application at its start, and one that refused for want of it
         // gets another go
@@ -136,9 +141,9 @@ if (import.meta.main) {
         },
         give: (step, wrong) => {
           if (wrong) console.error(`That ${step} was wrong: try again.`);
-          const given = ask(
-            step === "code" ? "The code Telegram sent:" : "Two-step verification password:",
-          );
+          const given = step === "code"
+            ? ask("The code Telegram sent:")
+            : ask("Two-step verification password:", promptSecret);
           if (!given) throw new Error(`no ${step} was given`);
           return Promise.resolve(given);
         },
