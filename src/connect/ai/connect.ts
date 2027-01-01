@@ -26,6 +26,7 @@ import type { CredentialRow, Credentials } from "../../connector.ts";
 import { type ProviderName, PROVIDERS } from "../../config.ts";
 import { aiKey } from "../../transport/mod.ts";
 import { entry } from "../../entry.ts";
+import { promptSecret } from "../paste.ts";
 
 export interface AiArgs {
   provider: ProviderName;
@@ -190,7 +191,7 @@ if (import.meta.main) {
     );
     /** TTY: interactive prompt; piped stdin: the first line (secret managers). */
     const key = Deno.stdin.isTerminal()
-      ? prompt("Paste the key:")?.trim()
+      ? promptSecret("Paste the key:")?.trim()
       : (await new Response(Deno.stdin.readable).text()).split("\n")[0]?.trim();
     if (!key) {
       console.error("nothing pasted — nothing written");

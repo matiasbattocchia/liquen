@@ -36,6 +36,7 @@ import { SPEC } from "./config.ts";
 import { GRANT_ENV, GRANT_HOSTS, GRANT_PREFIX, SERVICE } from "./payments.ts";
 import { contention } from "../token/grant.ts";
 import { entry } from "../../entry.ts";
+import { promptSecret } from "../paste.ts";
 
 export interface Account {
   id: string;
@@ -194,7 +195,7 @@ if (import.meta.main) {
 
     /** TTY: interactive prompt; piped stdin: the first line (secret managers). */
     const token = Deno.stdin.isTerminal()
-      ? prompt("Access token (APP_USR-…):")?.trim()
+      ? promptSecret("Access token (APP_USR-…):")?.trim()
       : (await new Response(Deno.stdin.readable).text()).split("\n")[0]?.trim();
     if (!token) {
       console.error("nothing pasted — nothing written");

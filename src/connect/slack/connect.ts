@@ -56,6 +56,7 @@ import { missingScopes, SPEC } from "./config.ts";
 import { linked } from "../health.ts";
 import { connectAs, modeFlag, modeFor, modeRefused, modeWords } from "../mode.ts";
 import { entry } from "../../entry.ts";
+import { promptSecret } from "../paste.ts";
 
 /** auth.test's answer, plus what the token may DO: the granted scopes ride the response
  *  header (`x-oauth-scopes`), never the body — for a pasted token it is the only account
@@ -566,8 +567,11 @@ if (import.meta.main) {
     const lines = Deno.stdin.isTerminal()
       ? null
       : (await new Response(Deno.stdin.readable).text()).split("\n").map((l) => l.trim());
-    const ask = (label: string): string | undefined =>
-      (lines ? lines.shift() : prompt(label)?.trim()) || undefined;
+    const ask = (
+      label: string,
+      by: (label: string) => string | null = prompt,
+    ): string | undefined => (lines ? lines.shift() : by(label)?.trim()) || undefined;
+    const secret = (label: string) => ask(label, promptSecret);
 
     /** What the org still owes after this door — read off the vault, so finishing one door
      *  is where you learn what the next one is. */
@@ -620,12 +624,12 @@ if (import.meta.main) {
       try {
         const clientId = ask("Client ID:");
         if (clientId) {
-          const clientSecret = ask("Client secret:");
+          const clientSecret = secret("Client secret:");
           if (!clientSecret) {
             console.error("a client id without its secret — nothing written for the client");
             Deno.exit(2);
           }
-          const signingSecret = ask("Signing secret (HTTP ingest only):");
+          const signingSecret = secret("Signing secret (HTTP ingest only):");
           const key = await connectSlackApp({ clientId, clientSecret, signingSecret }, creds);
           console.error(`✓ app stored: ${key}` + (callback ? ` (callback: ${callback})` : ""));
           wrote = true;
@@ -637,7 +641,7 @@ if (import.meta.main) {
             `and Scopes): ${APP_TOKEN_SCOPES.join(", ")}. The bot and user scopes came with ` +
             `the manifest.`,
         );
-        const appToken = ask("App-level token (xapp-…):");
+        const appToken = secret("App-level token (xapp-…):");
         if (appToken) {
           const { appId } = await connectSlackSocket(appToken, { creds });
           console.error(`✓ socket carrier stored for app ${appId} — ingest reads events over it`);
@@ -646,7 +650,7 @@ if (import.meta.main) {
         }
 
         if (flags.has("bot")) {
-          const token = ask("Bot token (xoxb-…):");
+          const token = secret("Bot token (xoxb-…):");
           if (token) {
             const { team, botUser, missing } = await connectSlackBot(token, {
               creds,
@@ -661,7 +665,7 @@ if (import.meta.main) {
         }
 
         if (flags.has("user")) {
-          const token = ask("User token (xoxp-…):");
+          const token = secret("User token (xoxp-…):");
           if (token) {
             const principal = ask(`Agent it belongs to (empty = ${me()}):`) ?? me();
             const { team, user, missing } = await connectSlackUser(token, {
