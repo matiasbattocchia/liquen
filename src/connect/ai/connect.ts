@@ -11,11 +11,11 @@
  *
  * The row carries the key in `value.api_key`. main reads it at EVERY call (transport/mod.ts),
  * so a key connected or rotated while the org runs is spent from the next call, no restart.
- * With no row the SDK's own chain answers, as before: `ANTHROPIC_API_KEY` or an
- * `ant auth login`, `GEMINI_API_KEY` — the environment and the org's `.env`.
+ * With no row the environment answers, and the org's `.env` in it: the provider's variable
+ * (`ENV_KEY`), or for Anthropic an `ant auth login`.
  *
- * The key is tried before anything is written: one model listing through the provider's
- * own client, so a key the provider refuses never lands. `--no-probe` writes it untried.
+ * The key is tried before anything is written: one free request through the provider's own
+ * client, so a key the provider refuses never lands. `--no-probe` writes it untried.
  *
  * Args: `<provider> [--agent <id> | --shared] [--no-probe]`. The key is pasted at a prompt, or
  * piped (one line). Env: none.
@@ -33,10 +33,13 @@ export interface AiArgs {
   probe: boolean;
 }
 
-/** The variable the provider's SDK reads when the vault holds no key. */
+/** The variable the key is read from when the vault holds none. */
 export const ENV_KEY: Record<ProviderName, string> = {
   anthropic: "ANTHROPIC_API_KEY",
   google: "GEMINI_API_KEY",
+  openai: "OPENAI_API_KEY",
+  architect: "ARCHITECT_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
 };
 
 /** The door's own flags, after `--dir` has been taken. */
@@ -69,7 +72,8 @@ export function parseAiArgs(argv: string[]): AiArgs {
 export interface AiDeps {
   creds: Pick<Credentials, "put">;
   /** The try: resolves when the provider takes the key, throws its refusal otherwise.
-   *  Injectable for tests; default lists the provider's models through its own client. */
+   *  Injectable for tests; default asks the provider, through its own client, for something
+   *  free that it answers no stranger. */
   probe?: (provider: ProviderName, key: string) => Promise<void>;
 }
 
@@ -102,41 +106,62 @@ export async function connectAi(
   return { key: vaultKey, spentBy };
 }
 
-/** A refusal in the provider's own words: Google's client hands its answer back as the
- *  message, a JSON body, whose own message is the sentence worth saying. */
+/** A refusal in the provider's own words: some clients hand the answer back as the message, a
+ *  JSON body alone (Google's) or behind its status (Anthropic's, OpenRouter's), whose own
+ *  message is the sentence worth saying. */
 export function refusal(err: unknown): string {
   const text = err instanceof Error ? err.message : String(err);
+  const [, status, body] = /^(?:(\d{3}) )?(\{.*\})$/s.exec(text) ?? [];
   try {
-    const e = JSON.parse(text)?.error;
-    if (typeof e?.message === "string") return e.code ? `${e.code} ${e.message}` : e.message;
+    const e = JSON.parse(body ?? text)?.error;
+    const code = status ?? e?.code;
+    if (typeof e?.message === "string") return code ? `${code} ${e.message}` : e.message;
   } catch {
     // not JSON: already a sentence
   }
   return text;
 }
 
-async function defaultProbe(provider: ProviderName, key: string): Promise<void> {
-  if (provider === "google") {
-    const { googleClient } = await import("../../transport/google.ts");
-    await googleClient(key).models.list({ config: { pageSize: 1 } });
-  } else {
+const PROBES: Record<ProviderName, (key: string) => Promise<unknown>> = {
+  anthropic: async (key) => {
     const { anthropicClient } = await import("../../transport/anthropic.ts");
     await anthropicClient(key).models.list({ limit: 1 });
-  }
+  },
+  google: async (key) => {
+    const { googleClient } = await import("../../transport/google.ts");
+    await googleClient(key).models.list({ config: { pageSize: 1 } });
+  },
+  openai: async (key) => {
+    const { openaiClient } = await import("../../transport/openai.ts");
+    await openaiClient(key).models.list();
+  },
+  architect: async (key) => {
+    const { architectClient, tryArchitect } = await import("../../transport/openai.ts");
+    await tryArchitect(architectClient(key));
+  },
+  openrouter: async (key) => {
+    const { openrouterClient, tryOpenrouter } = await import("../../transport/openrouter.ts");
+    await tryOpenrouter(openrouterClient(key));
+  },
+};
+
+async function defaultProbe(provider: ProviderName, key: string): Promise<void> {
+  await PROBES[provider](key);
 }
 
 const USAGE = `usage: liquen connect ai <provider> [--agent <id> | --shared] [--no-probe]
 
   A model provider's API key, kept in the vault: main reads it at every model call, so it
-  is spent from the next call on, no restart. With none, the provider's SDK reads the
-  environment as before (ANTHROPIC_API_KEY, GEMINI_API_KEY, .env). The key is pasted at a
-  prompt, or piped (one line) for a secret manager.
+  is spent from the next call on, no restart. With none, it is read from the environment and
+  .env (${Object.values(ENV_KEY).slice(0, 3).join(", ")},
+  ${Object.values(ENV_KEY).slice(3).join(", ")}). The key is pasted at a prompt, or piped
+  (one line) for a secret manager.
 
   <provider>      ${PROVIDERS.join(" · ")}: the vault key is ai:<provider>
   --agent <id>    that agent's own (ai:<provider>:<id>), spent by it alone and before the
                   shared one; default: shared, every agent's
   --shared        say the default out loud
-  --no-probe      write the key untried; by default one model listing tries it first
+  --no-probe      write the key untried; by default one free request tries it first
   --dir <org>     the org, when run from elsewhere`;
 
 if (import.meta.main) {

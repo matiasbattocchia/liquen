@@ -42,9 +42,73 @@ export interface Price extends Rates {
  * provider made it generally available where the provider dates that; otherwise on the day
  * the row was read off the provider's page, so earlier calls read as unpriced rather than
  * at a rate nobody stated. Anthropic's `cache_write` is its 1-hour write rate, twice input:
- * every cache mark the harness sets asks for the hour.
+ * every cache mark the harness sets asks for the hour. OpenAI's is its 30-minute one, the
+ * lifetime a request that asks for none gets.
+ *
+ * Architect and OpenRouter have no rows: each call there is sold by whoever serves it, at a
+ * price of its own, so what an org pays for a model there is the org's own row to state.
  */
 export const PRICES: Price[] = [
+  // OpenAI — developers.openai.com/api/docs/pricing. Above 272K tokens of input the whole
+  // call is at the long rates.
+  ...([
+    ["gpt-6.3-astra", 8, 40, 0.4, 10],
+    ["gpt-6.2-astra", 8, 40, 0.4, 10],
+    ["gpt-6-astra", 10, 50, 1, 12.5],
+    ["gpt-6.2-sol", 2, 10, 0.1, 2.5],
+    ["gpt-6.1-sol", 2, 10, 0.1, 2.5],
+    ["gpt-6-sol", 2, 10, 0.2, 2.5],
+    ["gpt-6.1-terra", 1, 5, 0.05, 1.25],
+    ["gpt-6-luna", 0.1, 0.5, 0.01, 0.125],
+    ["gpt-5.6-sol", 5, 30, 0.5, 6.25],
+    ["gpt-5.6-terra", 2, 12, 0.2, 2.5],
+    ["gpt-5.6-luna", 0.2, 1.2, 0.02, 0.25],
+  ] as const).map(([model, input, output, cache_read, cache_write]): Price => ({
+    model,
+    valid_since: "2027-01-01",
+    input,
+    output,
+    cache_read,
+    cache_write,
+    tiers: [{
+      above_context: 272_000,
+      input: input * 2,
+      output: output * 1.5,
+      cache_read: cache_read * 2,
+      cache_write: cache_write * 2,
+    }],
+  })),
+  // the ones before 5.6 write their cache for free, and report no writes
+  {
+    model: "gpt-5.5",
+    valid_since: "2027-01-01",
+    input: 5,
+    output: 30,
+    cache_read: 0.5,
+    tiers: [{ above_context: 272_000, input: 10, output: 45, cache_read: 1 }],
+  },
+  {
+    model: "gpt-5.4",
+    valid_since: "2027-01-01",
+    input: 2.5,
+    output: 15,
+    cache_read: 0.25,
+    tiers: [{ above_context: 272_000, input: 5, output: 22.5, cache_read: 0.5 }],
+  },
+  {
+    model: "gpt-5.4-mini",
+    valid_since: "2027-01-01",
+    input: 0.75,
+    output: 4.5,
+    cache_read: 0.075,
+  },
+  {
+    model: "gpt-5.4-nano",
+    valid_since: "2027-01-01",
+    input: 0.2,
+    output: 1.25,
+    cache_read: 0.02,
+  },
   // Google — ai.google.dev/gemini-api/docs/pricing
   {
     model: "gemini-3.8-flash",

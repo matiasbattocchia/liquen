@@ -89,11 +89,23 @@ export interface CompactInput {
 
 /** The API refused the request for its size: "prompt is too long: N tokens > M maximum"
  *  (Anthropic's wording, the input alone over the window), "The input token count (N)
- *  exceeds the maximum number of tokens allowed (M)." (Gemini's, the count there or not).
+ *  exceeds the maximum number of tokens allowed (M)." (Gemini's, the count there or not),
+ *  "Your input exceeds the context window of this model." (OpenAI's), "This endpoint's maximum
+ *  context length is M tokens." (OpenRouter's), "the input is larger than the context of every
+ *  offer" (Architect's).
  *  The window's own estimate is chars/4 over the raw events — order-of-magnitude, and
  *  blind to inlined media — so the ceiling that counts is the API's, and this is how it
  *  says so. */
-const TOO_LONG = /prompt is too long|input token count (\(\d+\) )?exceeds the maximum/i;
+const TOO_LONG = new RegExp(
+  [
+    "prompt is too long",
+    "input token count (\\(\\d+\\) )?exceeds the maximum",
+    "input exceeds the context window",
+    "maximum context length is \\d+",
+    "input is larger than the context of every offer",
+  ].join("|"),
+  "i",
+);
 
 /** An error saying a request was over the model's ceiling, a think's or a checkpoint's. */
 export function tooLong(e: Event | undefined): boolean {

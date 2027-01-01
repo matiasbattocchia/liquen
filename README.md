@@ -29,8 +29,9 @@ cd myorg && liquen repl
 
 The script installs Deno when it is missing, makes the org, adds you to its roster and asks
 for your Anthropic API key. Leave the name off and it installs only the `liquen` command.
-An agent on Gemini reads `GEMINI_API_KEY` from `.env` instead. A key can live in the vault
-instead of `.env`, the org's or one agent's own: `liquen connect ai <provider>`.
+An agent can run on Gemini, OpenAI, Architect or OpenRouter too: give the org its key with
+`liquen connect ai <provider>`, one for everyone or one agent's own (`--agent <id>`), and name
+the `provider` and the `model` in the agent's settings.
 
 ## Use
 

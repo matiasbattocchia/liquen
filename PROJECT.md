@@ -9851,6 +9851,57 @@ sign-in carried to its end.
 `500` for it, and the lines behind it wait. Read the streams first, or give those files up with
 the statement in the bridge's README.
 
+### Three more providers: OpenAI, Architect and OpenRouter (2027-01-01)
+
+An agent ran on Claude or on Gemini. It runs now on OpenAI too, and on two exchanges that
+sell many makers' models. `provider` names it, `liquen connect ai <provider>` keeps its key.
+
+- **Responses, and no Chat Completions.** The plan was one transport for the old API
+  everybody speaks. OpenAI's Responses carries what that one lost: reasoning that can be
+  replayed, and the order of words and calls inside an answer. Architect speaks it, and
+  OpenRouter and DeepSeek speak Anthropic's Messages, which is render's own shape.
+- **OpenRouter is not the Anthropic edge at another address.** A `mid_conv_system` block got a
+  400 from every model tried, Claude among them, and `block_binding` from every one but Claude.
+  A `system` message in the block's place was obeyed by the four makers tried.
+- **A seal names its writer** (`transport/signed.ts`). OpenAI answers 400 to another's
+  signature, and Claude on OpenRouter to OpenAI's. A session moved from OpenAI to OpenRouter
+  and back went on, each request with its own provider's reasoning.
+- **`phase` is worked out, not logged.** OpenAI marks each message as a remark on the way or as
+  the answer, and wants the mark back. What follows a text in its message says the same, so
+  the log has no field for it.
+- **A broken file is the newest of its kind.** OpenAI says a file is bad and not which one.
+  The ones before it were read by the requests before, so the edge names the newest, in the
+  words nu reads, and nu leaves it out.
+- **The tools stay in a checkpoint's prompt.** `tool_choice: none` keeps them on OpenAI and
+  takes them out on Architect and on most of OpenRouter, so there a request that abstains
+  offers them with no choice, as on Gemini.
+- A window too big is said by each in its own words, and `compact.ts` knows the three.
+- OpenAI's list prices are in `prices.ts`. The exchanges' calls have a price each, so they
+  read as unpriced until the org writes its own rows.
+
+The edge's tests run the SDK over a scripted `fetch`. Live, on `gpt-6-luna` and on DeepSeek
+V4.1 Flash through OpenRouter: a tool cycle and the judge on both, an interrupt and a broken
+PDF on OpenAI, and a new org whose agent worked on one, changed to the other in the same
+session, and wrote its checkpoints on each.
+
+**Open:**
+
+- Architect's stream. Its requests were tried one by one, unstreamed, until the account ran
+  out of balance: tools, notices, the shape of an answer and the ceiling hold. The streamed
+  cycle (the smoke in `openai.test.ts`) and sending back reasoning that came in the clear
+  have not run.
+- A PDF through OpenRouter, which asks for a balance of $0.50 before it reads one.
+- A checkpoint of a span with nothing open. Its instruction leaves out every empty heading, so
+  `gpt-6-luna` answered with silence, twice, and the harness's own record stood in its place.
+  Nothing is lost by it but two calls; a word for "nothing open" in `compaction.md` would
+  save them.
+- An agent moved between Google and Anthropic still sends one the other's signatures, since
+  both are bare.
+
+Rejected: a transport per provider, where two that speak one API would each carry its
+translation; and keeping reasoning by the model that wrote it, which OpenAI sorts out itself.
+It drops what another of its models sealed and says so, and the run log repeats it.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

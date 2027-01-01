@@ -6,7 +6,8 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
-import type { ModelTransport } from "../mu.ts";
+import type { CallMeta, ModelTransport } from "../mu.ts";
+import type { Emit } from "../types.ts";
 
 /** The beta that lets a request say what happens to a thinking block whose conversation
  *  changed under it, and makes every response report what it dropped. */
@@ -56,34 +57,45 @@ export function anthropicTransport(
         options,
       );
     }
-    // the turn's interrupt reaches the request: an abort closes the stream mid-flight
-    const stream = client.messages.stream(bound, options);
-    // Always attach listeners: they no-op when `emit` is absent, and an attached `error`
-    // listener keeps a stream error from surfacing as an unhandled event (it still rejects
-    // `finalMessage()`, which is the path mu catches).
-    stream.on("text", (delta) => emit?.({ kind: "text", text: delta }));
-    stream.on("thinking", (delta) => emit?.({ kind: "thinking", text: delta }));
-    stream.on("streamEvent", (ev, snapshot) => {
-      if (ev.type !== "content_block_delta" || ev.delta.type !== "input_json_delta") return;
-      const block = snapshot.content[ev.index];
-      const name = block && "name" in block ? block.name : undefined;
-      emit?.({ kind: "tool", name, text: ev.delta.partial_json });
-    });
-    stream.on("error", (err) => emit?.({ kind: "error", text: errorText(err) }));
-    const message = await stream.finalMessage();
-    // a dropped block is reasoning the model answered without: the request that dropped
-    // it changed something the block had read
-    const dropped = (message as { input_transformations?: InputTransformation[] })
-      .input_transformations ?? [];
-    for (const t of dropped) {
-      console.error(
-        `[anthropic] turn ${meta?.turn_id ?? "?"}: ${t.type} at ${t.path ?? "?"} (${
-          t.reason ?? "?"
-        })`,
-      );
-    }
-    return message;
+    return await streamed(client, bound, options, "anthropic", emit, meta);
   };
+}
+
+/** One streamed Messages request, its deltas pumped to `emit`. `who` names the provider in
+ *  the run log. */
+export async function streamed(
+  client: Anthropic,
+  request: Anthropic.MessageStreamParams,
+  options: Anthropic.RequestOptions,
+  who: string,
+  emit?: Emit,
+  meta?: CallMeta,
+): Promise<Anthropic.Message> {
+  // the turn's interrupt reaches the request: an abort closes the stream mid-flight
+  const stream = client.messages.stream(request, options);
+  // Always attach listeners: they no-op when `emit` is absent, and an attached `error`
+  // listener keeps a stream error from surfacing as an unhandled event (it still rejects
+  // `finalMessage()`, which is the path mu catches).
+  stream.on("text", (delta) => emit?.({ kind: "text", text: delta }));
+  stream.on("thinking", (delta) => emit?.({ kind: "thinking", text: delta }));
+  stream.on("streamEvent", (ev, snapshot) => {
+    if (ev.type !== "content_block_delta" || ev.delta.type !== "input_json_delta") return;
+    const block = snapshot.content[ev.index];
+    const name = block && "name" in block ? block.name : undefined;
+    emit?.({ kind: "tool", name, text: ev.delta.partial_json });
+  });
+  stream.on("error", (err) => emit?.({ kind: "error", text: errorText(err) }));
+  const message = await stream.finalMessage();
+  // a dropped block is reasoning the model answered without: the request that dropped
+  // it changed something the block had read
+  const dropped = (message as { input_transformations?: InputTransformation[] })
+    .input_transformations ?? [];
+  for (const t of dropped) {
+    console.error(
+      `[${who}] turn ${meta?.turn_id ?? "?"}: ${t.type} at ${t.path ?? "?"} (${t.reason ?? "?"})`,
+    );
+  }
+  return message;
 }
 
 /** Build a client. An explicit key (a test's, or the vault's: `liquen connect ai`) wins;

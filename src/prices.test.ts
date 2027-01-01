@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assertAlmostEquals, assertEquals } from "@std/assert";
 import { costOf, costOfAll, dollars, type Price, priceFor, PRICES } from "./prices.ts";
 import type { UsageRow } from "./store/log.ts";
 
@@ -59,6 +59,20 @@ Deno.test("a tier applies above its context, counting what the cache served", ()
     );
   assertEquals(at(100, 0), 100 / 1_000_000);
   assertEquals(at(50, 51), 1010 / 1_000_000);
+});
+
+Deno.test("OpenAI's rows: what the cache served and took at their rates, the whole call long past 272K", () => {
+  const luna = (read: number) =>
+    costOf(call({
+      model: "gpt-6-luna",
+      created_at: "2027-01-02T00:00:00Z",
+      input_tokens: 1_000,
+      output_tokens: 1_000,
+      cache_read_tokens: read,
+      cache_write_tokens: 1_000,
+    }))!;
+  assertAlmostEquals(luna(100_000), (100 + 500 + 1_000 + 125) / 1_000_000);
+  assertAlmostEquals(luna(300_000), (200 + 750 + 6_000 + 250) / 1_000_000);
 });
 
 Deno.test("a total says how many calls it could not price", () => {

@@ -547,6 +547,16 @@ Deno.test("span: the API's ceiling is the one hard one — a refused request com
   const counted = "400 The input token count (35868) exceeds the maximum number of tokens " +
     "allowed (32768).";
   assert(overflowed([...events, errorEv(counted)])); // the count there or not
+  // OpenAI's, OpenRouter's and Architect's
+  for (
+    const said of [
+      "400 Your input exceeds the context window of this model. Please adjust your input and try again.",
+      "400 This endpoint's maximum context length is 1000000 tokens. However, you requested about " +
+      "1706266 tokens",
+      "400 no offer met the requirements, and no single change admits an offer. Start with these " +
+      "changes:\n- the input is larger than the context of every offer; shorten it",
+    ]
+  ) assert(overflowed([...events, errorEv(said)]), said);
   assert(!overflowed([...events, errorEv("overloaded")]));
   assertEquals(compactionSpan([...events, errorEv("overloaded")], SESSION, 1_000_000, 0), null);
   const span = compactionSpan(refused, SESSION, 1_000_000, 0);

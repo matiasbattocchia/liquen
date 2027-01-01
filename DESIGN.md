@@ -1617,9 +1617,9 @@ The 3×2 grid, each cell real and distinct:
   fronted: `liquen connect ai <provider> [--agent <id>]` writes `ai:<provider>` (the org's)
   or `ai:<provider>:<agent>` (spent by that agent alone, before the org's). The transport
   reads it at every call, so a key connected or rotated while the org runs is spent from
-  the next call; with none, the provider's SDK reads the environment as it always did
-  (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `.env`), so an org that never connects one runs
-  as before.
+  the next call; with none, the environment answers, the org's `.env` in it
+  (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ARCHITECT_API_KEY`,
+  `OPENROUTER_API_KEY`).
 - One **abstract authority model** (*who may act as / access what*), three realizations — Unix
   groups (host), orchestration RBAC (containers), RLS (Postgres) — the companion to the
   connections map (§6: *who may read what*).
@@ -1875,6 +1875,13 @@ before plus new rows, until a checkpoint moves the floor:
   edit to a prefix that should not have moved. Such edits come from upgrades: main
   restarting on code that renders an old line anew drops the blocks signed over it, turn
   after turn, until the next checkpoint folds that line in.
+- **Reasoning goes back to whoever wrote it.** A signature, or the ciphertext that stands in
+  for one, opens only at the provider that made it, and most refuse a request that carries
+  another's. An agent's provider is a setting that moves while its log stays, so the seal
+  says whose it is (`openai:<ciphertext>`, `transport/signed.ts`) and each request carries its
+  provider's own alone. Anthropic's and Google's seals are bare, so a bare one is one of
+  theirs, and the two are not told apart. A session that changes
+  provider keeps its words and its tool pairs, and loses only the other's thinking.
 - **The anchor is an event** (`anchor`), written by nu with a step's first row when its text
   differs from the last the window holds, `now` to the minute: the state the step's request
   ended on. It renders where it was written, as a `mid_conv_system` block, showing the
@@ -2366,9 +2373,10 @@ layer**:
   or empty one already takes. One unified instruction covers first-checkpoint and fold
   (it branches on the `<checkpoint>` block itself, so the code doesn't).
 - **The request is the think's.** The checkpoint call carries the think's tools with no
-  call wanted (`abstain`): on Anthropic's wire that is `tool_choice: none`, which keeps the
-  tools in the prompt; Gemini's `none` takes them out of it, so there they ride with no
-  choice, as the think's do, and a call in place of the record is a try. A span cut inside
+  call wanted (`abstain`): on Anthropic's wire and OpenAI's that is `tool_choice: none`,
+  which keeps the tools in the prompt; everywhere else `none` takes them out of it, so there
+  they ride with no choice, as the think's do, and a call in place of the record is a try. A
+  span cut inside
   a running turn, mid-loop where a call is the likelier answer, forbids it outright
   (`none`), as the lean try does. Then the
   system prefix the think reads — instructions, memories, environment — and the window as
@@ -2378,7 +2386,7 @@ layer**:
   it reads the conversation in the form it works from. And the request reads its span from
   the cache: the tools, the system, then the window through the cut, all byte-identical to
   the thinks' and marked at the cut by each of them, so only the instruction is written.
-  That is Anthropic's cache (`CacheKind` `marked`). Gemini's implicit one reads back only
+  That is Anthropic's cache (`CacheKind` `marked`). The others' implicit one reads back only
   as far as an earlier request ran, give or take its last couple of thousand tokens, and no
   think ends at the cut; so there the first try carries the window **whole**, as the last
   think read it — its anchor included, drawn where it was read — and closes on the same
@@ -2419,6 +2427,31 @@ content-block / system-block types, so it feeds `mu` untranslated. That shape is
 harness's request vocabulary, by decision: a provider whose wire differs adapts to it in
 its transport (`transport/`), and `stop_reason`, usage and content come back in the same
 vocabulary — nothing above the transport knows which provider answered.
+
+### Three wires, five providers
+
+An agent's `provider` names who answers it; the wire under it is one of three APIs, each
+spoken by its maker's own SDK:
+
+| provider | API | models |
+| --- | --- | --- |
+| `anthropic` | Messages | Claude |
+| `google` | Interactions | `gemini-*` |
+| `openai` | Responses | `gpt-*`, `o*` |
+| `architect` | Responses | the exchange's own names, many makers' |
+| `openrouter` | Messages | `<maker>/<model>`, many makers' |
+
+Every call is **stateless**: the request carries the whole window and the provider is told
+to keep nothing (`store: false` where there is something to tell), since the log is the only
+record of a conversation (§3). What a provider would remember comes back sealed inside the
+answer and is replayed from the log.
+
+Two providers on one wire still differ, and the difference is data beside the edge, not a
+branch inside the translation (`Dialect`, `transport/responses.ts`): whether a message says
+if it is a remark on the way or the answer, whether `none` takes the tools out of the
+prompt, whether a document is fetched by its URL, whether reasoning travels in the clear.
+OpenRouter takes render's request nearly as it stands; its edge turns a `mid_conv_system`
+block into a `system` message of its own.
 
 ## 6. Contexts
 
@@ -4410,8 +4443,8 @@ would run the org on settings the human believes set. The functions are 100% par
 arguments and never read env; their argument defaults are the same exported constants
 (ergonomics for direct callers: tests), so code and file cannot drift. Env is for secrets only
 (the tokens a service holds; `ANTHROPIC_API_KEY` belongs to the SDK's own credential
-chain and `GEMINI_API_KEY` to the Google edge, not to us — and a model key in the vault,
-`liquen connect ai`, answers before either); session choices — which agent the REPL faces, which principal a connect
+chain and every other provider's to its own edge, not to us — and a model key in the vault,
+`liquen connect ai`, answers before any); session choices — which agent the REPL faces, which principal a connect
 door binds — are CLI arguments, per-invocation by nature.
 **Which numbers are knobs, and how a test moves the rest.** One question sorts every
 number in the codebase: *would two healthy deployments ever want different values?* Yes
@@ -4798,23 +4831,20 @@ Low priority, from reorganizing matias's memory (2026-11-25):
     for a few hours around its time, and the model takes the long tail.
   - **Jev**, from TypeSafe AI, a decision model known so far only through vendor claims:
     the lights on file are the bursts to replay it on beside Haiku.
-- **A second model family through Chat Completions.** DeepSeek V4-Pro runs an agent like
-  matias for about a tenth of Opus 5.5, priced on a real week, and trails it by 5 to 20
-  points on the benchmarks the two share. Chat Completions is also what OpenRouter, Kimi,
-  Qwen, vLLM and Ollama speak, so one transport opens them all:
-  - **The transport**: `src/transport/openai.ts` with a translator beside it, as `steps.ts`
-    is for Google. System blocks become one system message, `tool_use` and `tool_result`
-    become `tool_calls` and `tool`, thinking becomes `reasoning_content`, which every
-    earlier turn sends back once tools are in play. The reply is rebuilt as an Anthropic
-    `Message`.
-  - **The provider**: `^deepseek-` names, efforts mapped to `reasoning_effort`, no
+- **An open model for an agent's daily work.** DeepSeek V4-Pro runs an agent like matias for
+  about a tenth of Opus 5.5, priced on a real week, and trails it by 5 to 20 points on the
+  benchmarks the two share. `openrouter` and `architect` reach it and its kin; what is left
+  before an agent lives on one:
+  - **The trial**: a replay of a few dozen real turns, side by side.
+  - **`deepseek` as a provider of its own**, on its Messages endpoint: `^deepseek-` names, no
     keep-alive (its cache is free to write and lives hours to days), and price rows that
     know its off-peak half.
   - **Media**: V4-Pro reads no images and no route takes documents, so each becomes a text
     marker carrying its `path`, unless a processor describes it first.
-
-  A replay of a few dozen real turns, side by side, comes before any of it; DeepSeek's
-  Anthropic-compatible endpoint serves that trial with no transport.
+  - **A price for a routed call.** An exchange sells each call at whoever's price serves it,
+    so those calls are unpriced until the org writes a row. OpenRouter says what a call cost
+    in its answer (`usage.cost`) and Architect in a receipt read apart; the usage table has
+    no column for either.
 
 ## 11. Reference landscape (what we took from each)
 

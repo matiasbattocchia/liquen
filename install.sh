@@ -61,7 +61,7 @@ if tty && [ -z "$(ls -A "$org/data/agents" 2>/dev/null)" ]; then
   if [ -n "$name" ]; then liquen --dir "$org" agent "$name"; fi
 fi
 
-if ! grep -Eq '^(ANTHROPIC|GEMINI)_API_KEY=.' "$org/.env" 2>/dev/null; then
+if ! grep -Eq '^(ANTHROPIC|GEMINI|OPENAI|ARCHITECT|OPENROUTER)_API_KEY=.' "$org/.env" 2>/dev/null; then
   key=""
   if tty; then
     trap 'stty echo </dev/tty' EXIT

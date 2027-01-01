@@ -31,8 +31,8 @@
  *     never from the environment. Argument defaults are ergonomics for direct callers
  *     (tests); they are the named constants defined here, the single source.
  *   · env is for secrets only (tokens the services hold; `ANTHROPIC_API_KEY` belongs to
- *     the SDK's own credential chain, not to us; `GEMINI_API_KEY` is the Google edge's; a key
- *     in the vault — `liquen connect ai` — answers before either). The org lives where its config.yaml
+ *     the SDK's own credential chain, not to us; the other providers' are their edges'; a key
+ *     in the vault — `liquen connect ai` — answers before any). The org lives where its config.yaml
  *     lives — cwd selects it, no variable does. Session choices (which agent a REPL faces)
  *     are CLI arguments — per-invocation by nature, no seat in the file.
  */
@@ -178,7 +178,7 @@ export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 /** What a surface hears of the mind at work, quietest first (§9). */
 export const PRESENCE_LEVELS: readonly PresenceLevel[] = ["off", "waiting", "tools"];
 /** The model providers a transport exists for (transport/mod.ts); `provider: null` ⇒ the first. */
-export const PROVIDERS = ["anthropic", "google"] as const;
+export const PROVIDERS = ["anthropic", "google", "openai", "architect", "openrouter"] as const;
 /** The networks a bubble may be on (`deployment.network`). */
 export const NETWORKS = ["own", "host"] as const;
 export type ProviderName = (typeof PROVIDERS)[number];

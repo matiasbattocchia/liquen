@@ -33,7 +33,7 @@ Deno.test("parseAiArgs: refuses what no transport could spend", () => {
     assert(err.message.includes(word), `${err.message} should mention ${word}`);
   };
   bad([], "provider is required");
-  bad(["openai"], 'no provider "openai"');
+  bad(["acme"], 'no provider "acme"');
   bad(["google", "anthropic"], "one provider");
   bad(["google", "--shared", "--agent", "ana"], "not both");
   bad(["google", "--agent"], "needs a value");
@@ -116,4 +116,6 @@ Deno.test("refusal: Google's JSON body says its own sentence; anything else pass
   const body = JSON.stringify({ error: { code: 400, message: "API key not valid.", details: [] } });
   assertEquals(refusal(new Error(body)), "400 API key not valid.");
   assertEquals(refusal(new Error("401 invalid x-api-key")), "401 invalid x-api-key");
+  const behind = '401 {"error":{"message":"Invalid API key.","code":401}}';
+  assertEquals(refusal(new Error(behind)), "401 Invalid API key.");
 });

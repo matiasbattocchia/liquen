@@ -26,6 +26,15 @@ import { DEFAULT_WARM_HOURS, EFFORTS, type ProviderName } from "../config.ts";
 import type { Effort } from "../types.ts";
 import { anthropicClient, anthropicTransport } from "./anthropic.ts";
 import { googleClient, googleTransport } from "./google.ts";
+import {
+  ARCHITECT_DIALECT,
+  architectClient,
+  OPENAI_DIALECT,
+  openaiClient,
+  responsesTransport,
+} from "./openai.ts";
+import { openrouterClient, openrouterTransport } from "./openrouter.ts";
+import { signed } from "./signed.ts";
 
 /** Re-exported: main picks a transport here, and never needs to reach into mu. */
 export type { ModelTransport };
@@ -43,7 +52,8 @@ export interface Provider {
 
 /** How a provider's cache reads a request back. `marked`: from the blocks an earlier
  *  request marked, wherever they fall (Anthropic's `cache_control`). `implicit`: only as far
- *  as an earlier request ran, give or take its last couple of thousand tokens (Gemini). */
+ *  as an earlier request ran, give or take its last couple of thousand tokens (Gemini, and
+ *  OpenAI, which writes the cache where each request ends). */
 export type CacheKind = "marked" | "implicit";
 
 export const ANTHROPIC: Provider = { name: "anthropic", efforts: EFFORTS, cache: "marked" };
@@ -53,7 +63,22 @@ export const GOOGLE: Provider = {
   efforts: ["low", "medium", "high"], // `thinking_level`: minimal · low · medium · high
   models: /^gemini-/,
 };
-const PROVIDERS: readonly Provider[] = [ANTHROPIC, GOOGLE];
+export const OPENAI: Provider = {
+  name: "openai",
+  cache: "implicit",
+  efforts: EFFORTS, // which of them a model takes is the API's to judge
+  models: /^(gpt-|chatgpt-|o\d|ft:)/,
+};
+/** An exchange: a model is whichever maker's, by the exchange's own name for it. */
+export const ARCHITECT: Provider = { name: "architect", cache: "implicit", efforts: EFFORTS };
+export const OPENROUTER: Provider = {
+  name: "openrouter",
+  // the marks go through, and most of the makers behind them cache by their own lights
+  cache: "implicit",
+  efforts: EFFORTS, // fitted to the ones a model has, by OpenRouter
+  models: /^[~@]?[\w.-]+\/./, // `<maker>/<model>`
+};
+const PROVIDERS: readonly Provider[] = [ANTHROPIC, GOOGLE, OPENAI, ARCHITECT, OPENROUTER];
 
 /** The catalog's `provider` (null ⇒ Anthropic) → the provider. */
 export function providerOf(name: string | null | undefined): Provider {
@@ -84,8 +109,9 @@ export function aiKey(provider: ProviderName, agentId?: string): string {
   return agentId ? `ai:${provider}:${agentId}` : `ai:${provider}`;
 }
 
-/** The API key a call spends, looked up at every call: undefined leaves it to the SDK's own
- *  chain, the environment's (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, an `ant auth login`). */
+/** The API key a call spends, looked up at every call: undefined leaves it to the
+ *  environment's (`ANTHROPIC_API_KEY` or an `ant auth login`, `GEMINI_API_KEY`,
+ *  `OPENAI_API_KEY`, `ARCHITECT_API_KEY`, `OPENROUTER_API_KEY`). */
 export type KeyOf = (provider: ProviderName, agentId?: string) => Promise<string | undefined>;
 
 /** The vault's keys: the agent's own row before the org's. A closed vault (sealed.ts) holds
@@ -134,11 +160,17 @@ export function transports(
   };
 }
 
-/** The provider's own client behind a transport: `key` undefined is the SDK's chain. */
+/** The provider's own client behind a transport: `key` undefined is the environment's. */
+const EDGES: Record<ProviderName, (key: string | undefined) => ModelTransport> = {
+  anthropic: (key) => anthropicTransport(anthropicClient(key)),
+  google: (key) => googleTransport(googleClient(key)),
+  openai: (key) => responsesTransport(openaiClient(key), OPENAI_DIALECT),
+  architect: (key) => responsesTransport(architectClient(key), ARCHITECT_DIALECT),
+  openrouter: (key) => openrouterTransport(openrouterClient(key)),
+};
+
 function clientTransport(p: Provider, key: string | undefined): ModelTransport {
-  return p.name === "google"
-    ? googleTransport(googleClient(key))
-    : anthropicTransport(anthropicClient(key));
+  return signed(p.name, EDGES[p.name](key));
 }
 
 /** How long a call may go without a delta before it counts as a dropped connection. A

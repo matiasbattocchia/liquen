@@ -33,10 +33,21 @@ One of, in the developer's preference order:
 
 Claude-Code/claude.ai subscription logins do NOT work for the API — only the two above.
 
-An agent declared `provider: "google"` (a `gemini-*` model) reads `GEMINI_API_KEY` from `.env`.
+An agent's `provider` says who answers it, and `model` is that provider's own name for one:
+
+| `provider` | `model` | key in `.env` |
+| --- | --- | --- |
+| `anthropic` (the default) | `claude-*` | `ANTHROPIC_API_KEY` |
+| `google` | `gemini-*` | `GEMINI_API_KEY` |
+| `openai` | `gpt-*`, `o*` | `OPENAI_API_KEY` |
+| `architect` | the exchange's own names | `ARCHITECT_API_KEY` |
+| `openrouter` | `<maker>/<model>` | `OPENROUTER_API_KEY` |
+
+With the decision model on, `decision.model` must be one of that provider's too: it judges on
+the agent's own.
 
 Or keep the key in the vault, where it wins over the environment and is read at every call
-(no restart): `liquen connect ai <anthropic|google> [--agent <id>]`, pasted or piped. With
+(no restart): `liquen connect ai <provider> [--agent <id>]`, pasted or piped. With
 `--agent` it is that agent's own, spent before the org's.
 
 ## 3. First run

@@ -169,6 +169,18 @@ Deno.test("checkProvider: a google agent must name a gemini model at a depth the
   checkProvider({ agentId: "a", model: "anything", effort: "xhigh" });
 });
 
+Deno.test("checkProvider: a model is named as its provider names it", () => {
+  const ok = (provider: string, model: string) =>
+    checkProvider({ agentId: "a", provider, model, effort: "max" });
+  const bad = (provider: string, model: string) =>
+    assertThrows(() => ok(provider, model), Error, `is not a ${provider} model`);
+  for (const m of ["gpt-6-luna", "o4-mini", "ft:gpt-5.4-mini:acme::x"]) ok("openai", m);
+  for (const m of ["claude-sonnet-5", "openai/gpt-6-luna"]) bad("openai", m);
+  for (const m of ["anthropic/claude-haiku-5.5", "~anthropic/claude-latest"]) ok("openrouter", m);
+  for (const m of ["claude-sonnet-5", "/x", "openai/"]) bad("openrouter", m);
+  ok("architect", "deepseek-v4.1-flash"); // the exchange's own names, whoever's model
+});
+
 /** A `make` that records the key each client was built with, and answers with it. */
 function recorder() {
   const built: (string | undefined)[] = [];
