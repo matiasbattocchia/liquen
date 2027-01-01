@@ -7,6 +7,7 @@ import {
   ask,
   bridgeError,
   FloodWait,
+  NotServing,
   OldBridge,
   serves,
   speaking,
@@ -69,7 +70,7 @@ Deno.test("a refusal is an error of the class the retry reads, in the bridge's w
   assertEquals((await of(seats))[2], "549: left");
   // something between answered in its place
   assertEquals(await of(new Response("<h1>Bad gateway</h1>", { status: 502 })), [
-    DispatchError,
+    NotServing,
     502,
     "<h1>Bad gateway</h1>",
   ]);

@@ -15,7 +15,7 @@
  * What the bridge or the account cannot do (501) it will not do later. A session the bridge
  * does not hold is an account signed out. A flood wait names its seconds (`FloodWait`). The
  * bridge's refusals carry a `code`: one with none was said by whatever stands between, a proxy
- * with no route for a moment, and refuses nothing of the bridge's.
+ * with no route for a moment, and refuses nothing of the bridge's (`NotServing`).
  */
 
 import { DispatchError, SignedOut, Unconfirmed } from "../errors.ts";
@@ -35,6 +35,13 @@ export class FloodWait extends DispatchError {
     super(message, 429);
   }
 }
+
+/** A call the bridge did not get to, whatever it was: the session has no line or its keys do
+ *  not open, the bridge is starting, or what stands between has no route to it. */
+export class NotServing extends DispatchError {}
+
+/** The words a bridge says that in. */
+const NOT_SERVING = new Set(["not_connected", "keys_unavailable", "standby"]);
 
 /** What the bridge does not serve: this call, now or later. */
 export class Unsupported extends DispatchError {
@@ -145,8 +152,9 @@ export async function bridgeError(res: Response): Promise<DispatchError> {
     const seconds = refusal.retry_after ?? Number(res.headers.get("retry-after"));
     if (seconds > 0) return new FloodWait(words, seconds);
   }
-  const between = !code && res.status < 500 && res.status !== 401 && res.status !== 429;
-  return new DispatchError(words, between ? 502 : res.status);
+  const between = !code && res.status !== 401 && res.status !== 429;
+  if (between) return new NotServing(words, res.status < 500 ? 502 : res.status);
+  return new (NOT_SERVING.has(code!) ? NotServing : DispatchError)(words, res.status);
 }
 
 /** One call's answer as JSON; a refusal throws. */

@@ -57,19 +57,6 @@ export async function statusOf(
   }
 }
 
-/** Whether a session stands connected now, which one whose bridge does not say does not. */
-export async function connectedNow(
-  bridge: () => Promise<Bridge>,
-  session: string,
-  opts?: AskOptions,
-): Promise<boolean> {
-  try {
-    return !!(await statusOf(await bridge(), session, opts))?.connected;
-  } catch {
-    return false;
-  }
-}
-
 /** The account as the platform calls it, as its row keeps it. Nothing when the bridge cannot
  *  say now, a session still connecting among them. */
 export async function selfOf(

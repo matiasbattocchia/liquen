@@ -9439,10 +9439,7 @@ minutes.
 A page of history is waited for three minutes, where it was thirty seconds: the bridge gives
 Telegram one, and then asks once more over a new line. A stop does not wait for it.
 
-Open: contract 2.1 says `503 not_connected` both when the bridge has no line and when the
-platform failed on this call with the session connected, so liquen asks how the session stands
-at each failure. From 2.2 on the second is `503 upstream`. Once both bridges speak it, the code
-tells the two apart and that question goes (`connectedNow`).
+What a failure is of is the bridge's word since 2027-01-01 (below).
 
 ### A rule for one chat is not missed while the platform cannot be asked (2026-12-28) — FIXED
 
@@ -9948,6 +9945,22 @@ already replaced, and the grant reads signed out. Whether GitHub then revokes th
 grant is unknown. A process of an older release takes no claim, so a roll that runs both for
 a moment can still spend one token twice; the refusal check covers this release's side
 once the other's write has landed.
+
+### Whose a file's failure is, by the bridge's word (2027-01-01)
+
+A file that kept failing was let go after twenty minutes with its session connected, and
+liquen asked the bridge how the session stood at each failure. The question was for contract
+2.1, whose `503 not_connected` is both a session with no line and a call the platform failed.
+From 2.2 on the second is `503 upstream`, and both bridges liquen runs say it, so the word is
+enough and the question is gone (`connectedNow`). A failure counts against the file unless it
+is of the session or of its bridge (`ofSession`): `not_connected`, `keys_unavailable`,
+`standby`, a 401, a rate limit, an answer with no code, which is a proxy's, and a call that
+reached nobody.
+
+liquen still takes a bridge of contract 2.1. Asking for 2.2 would have refused one that hands
+over no files, to which none of this matters. One that hands them over and words the platform's
+failure as `not_connected` has the file waited for until it comes or is refused, and the lines
+behind it wait too: a newer release of the bridge is the way out.
 
 ### What is open (2026-10-20)
 

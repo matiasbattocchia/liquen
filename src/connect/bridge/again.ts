@@ -10,15 +10,15 @@
  *
  * A session has many files to ask for, and one that is not to be had must not hold the rest
  * (`askFor`). A refusal of it lets it go, and so does any other failure once it has lasted
- * `ONE_MS` as the thing's own (`itsOwn`), the session connected at each. What is said of the
- * session (`ofSession`), and whatever fails while the session is not connected or its bridge
- * does not answer, is no word on the thing: it is waited for, however long that lasts, and its
- * failures are counted from the start again.
+ * `ONE_MS`. What is said of the session or of its bridge (`ofSession`) is no word on the thing:
+ * it is waited for, however long that lasts, and its failures are counted from the start again.
+ * The bridge tells the two apart: a call the platform failed with the session connected is
+ * `upstream`, and a session with no line is `not_connected`.
  */
 
 import { DispatchError } from "../errors.ts";
-import { Unreadable } from "../http.ts";
-import { FloodWait } from "./call.ts";
+import { Unreached, Unreadable } from "../http.ts";
+import { FloodWait, NotServing } from "./call.ts";
 
 const RETRY_MS = 1_000;
 const RETRY_CAP_MS = 30_000;
@@ -35,10 +35,13 @@ export const refused = (err: unknown): boolean =>
   err instanceof Unreadable ||
   err instanceof DispatchError && err.code !== undefined && err.code < 500 && err.code !== 429;
 
-/** Whether `err` is of the session, or of the token that names it, whatever was asked for: a
- *  401, and a rate limit. */
+/** Whether `err` is of the session, of the token that names it or of its bridge, whatever was
+ *  asked for: a 401, a rate limit, a call the bridge did not get to, and one that did not
+ *  reach it. */
 export const ofSession = (err: unknown): boolean =>
-  err instanceof DispatchError && (err.code === 401 || err.code === 429);
+  err instanceof NotServing ||
+  err instanceof DispatchError && (err.code === 401 || err.code === 429) ||
+  err instanceof Unreached && !err.asked;
 
 /** One thing asked for, and the run of failures it is in: when the first and the last were. */
 export interface One {
@@ -46,11 +49,6 @@ export interface One {
 }
 
 export interface AskForDeps {
-  /** Whether a failure can be the thing's own, asked at each: the session stands connected, at
-   *  least. The failure may not say it: a bridge of contract 2.1 has one code, `not_connected`,
-   *  for a line that is down and for a call the platform failed, where a later one words the
-   *  second `upstream`. */
-  itsOwn: () => Promise<boolean>;
   /** Told why the thing is let go. */
   letGo: (err: unknown) => void;
   /** A clock that stands still while the machine sleeps. */
@@ -62,7 +60,7 @@ export interface AskForDeps {
 export async function askFor<T>(
   one: One,
   work: () => Promise<T>,
-  { itsOwn, letGo, now = () => performance.now() }: AskForDeps,
+  { letGo, now = () => performance.now() }: AskForDeps,
 ): Promise<T | undefined> {
   const { failing } = one;
   one.failing = undefined;
@@ -72,7 +70,6 @@ export async function askFor<T>(
   } catch (err) {
     if (ofSession(err)) throw err;
     if (!refused(err)) {
-      if (!await itsOwn()) throw err;
       const last = now();
       const first = run?.first ?? last;
       if (last - first < ONE_MS) {
