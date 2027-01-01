@@ -1,7 +1,9 @@
 /**
  * connect/bridge/history.ts — an account's history: what its row says is still owed, and the
- * reading of it, chat by chat, on a bridge whose pairing brings none by itself and that pages
- * it (`readable`). Where the bridge does neither, nothing is owed and nothing is asked.
+ * reading of it, chat by chat, on a bridge that pages it (`readable`). Such a bridge's pairing
+ * is asked to bring none, where it can: a reading has an end, and a pairing's history has none
+ * that anybody says. A bridge that pages none is left to bring it with the pairing, and where
+ * it does neither, nothing is owed and nothing is asked.
  *
  * The sign-in writes what is owed on the account's row, `extra.history`: every chat's lines
  * from `since`, where the listening stopped (`connect/history.ts`), to the sign-in. A sign-in
@@ -31,10 +33,10 @@ import type { BridgeBatch } from "./wire.ts";
  *  over a new line, before it says that it did not. */
 const PAGE_MS = 3 * 60_000;
 
-/** Whether a bridge's accounts have their history read so: it brings none with the pairing,
- *  and lists the chats and pages each one's lines. */
+/** Whether a bridge's accounts have their history read so: it lists the chats and pages each
+ *  one's lines. */
 export const readable = (can: Capabilities): boolean =>
-  !can.history?.at_pairing && serves(can, "history.read") && serves(can, "chats.list");
+  serves(can, "history.read") && serves(can, "chats.list");
 
 /** Whether a bridge hands over an account's history at all, with the pairing or after it. */
 export const imports = (can: Capabilities): boolean => !!can.history?.at_pairing || readable(can);

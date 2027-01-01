@@ -2,7 +2,16 @@ import { assert, assertEquals, assertRejects } from "@std/assert";
 import type { ConnectionRow } from "../../store/connections.ts";
 import { DispatchError, SignedOut } from "../errors.ts";
 import { dueOf, owedOf, readHistory } from "./history.ts";
-import { type Call, CAN, each, fakeBridge, refusal, type Route } from "./testing.ts";
+import {
+  AT_PAIRING,
+  type Call,
+  CAN,
+  each,
+  EITHER_WAY,
+  fakeBridge,
+  refusal,
+  type Route,
+} from "./testing.ts";
 import type { BridgeBatch } from "./wire.ts";
 
 const SESSION = "700100@acme";
@@ -255,8 +264,16 @@ Deno.test("history: a bridge that does not say what it serves is asked until it 
     "GET /capabilities": each(refusal(503, "not_connected"), none, CAN),
   });
   assertEquals([taken.length, rows.length], [3, 1]);
-  const plain = await read({ "GET /capabilities": { ...CAN, history: { read: null } } });
-  assertEquals([plain.calls, plain.failed, plain.rows], [[], [], []]); // and it stays owed
+  for (const history of [{ read: null }, AT_PAIRING]) {
+    const plain = await read({ "GET /capabilities": { ...CAN, history } });
+    assertEquals([plain.calls, plain.failed, plain.rows], [[], [], []]); // and it stays owed
+  }
+  // one that pages it is read, whether or not its pairing could have brought it
+  const either = await read({
+    ...second({ batch: lines(["there", "05"]) }),
+    "GET /capabilities": { ...CAN, history: EITHER_WAY },
+  });
+  assertEquals([either.taken, either.rows], [taken, rows]);
 });
 
 Deno.test("history: a rate limit and a bridge that is away are waited out, no chat lost to them", async () => {

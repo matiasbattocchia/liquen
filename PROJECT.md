@@ -9824,6 +9824,33 @@ the removal of an account has to end the rooms it gave.
 Rejected: leaving the shared accounts out of each tool and of the wake, one check for each
 door, and a mark on the account saying who reads it.
 
+### The bridges liquen runs, brought up to date (2027-01-01)
+
+WhatsApp's from v0.5.0 to v0.7.6 and Telegram's from v0.2.1 to v0.5.0. Nobody signs in again:
+each opens the store the other left. liquen asks for contract 2.1 as before, so an org whose
+`bridgeUrl` names an older bridge keeps it.
+
+- WhatsApp's files are downloaded as liquen asks for them, where the bridge had them before it
+  handed the line over. A line with a file waits for its session to be connected, and the
+  lines after it wait too. The rules for a file that fails held without a change.
+- Telegram's pairing can bring the history itself, sixty days of it when it is told nothing.
+  liquen reads that history after the sign-in and knows when it is done, which the bridge never
+  says of a pairing's, so it asks the pairing for none (`no_history`) and reads as it did. An
+  account whose reading a restart cuts short goes on with it.
+- Reactions in Telegram's direct chats arrive.
+
+Rehearsed with the released binaries under liquen, offline, in an org made up for it: lines and
+files the old bridges owed, pulled and posted, landed once each under the new ones, and so they
+did going back and forward again. A file whose session was offline held its lines and lost
+none. Each bridge took what a sign-in asks of it.
+
+**Not checked:** a live account on either, so neither a file downloaded from WhatsApp nor a
+sign-in carried to its end.
+
+**Going back** to WhatsApp's v0.5.0 with a file nobody has read yet: the old bridge answers
+`500` for it, and the lines behind it wait. Read the streams first, or give those files up with
+the statement in the bridge's README.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

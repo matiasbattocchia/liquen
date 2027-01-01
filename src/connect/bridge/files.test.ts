@@ -97,13 +97,29 @@ Deno.test("files: one the bridge refuses is a placeholder that says what it was,
 });
 
 Deno.test("files: one that does not come yet holds its batch, each try asking again, until it has failed for too long with the session connected", async () => {
-  // the platform's own failure, which a bridge words as its line down
-  const silent = refusal(503, "not_connected", "no response in 1m0s");
-  await withFiles(() => silent.clone(), async ({ land, asked, dropped, fails }) => {
-    await fails(ONE_MS, "no response");
-    assertEquals([asked(), dropped.length], [20, 0]);
+  // the platform's own failure, which a bridge of contract 2.1 words as its line down
+  for (const code of ["upstream", "not_connected"]) {
+    const silent = refusal(503, code, "no response in 1m0s");
+    await withFiles(() => silent.clone(), async ({ land, asked, dropped, fails }) => {
+      await fails(ONE_MS, "no response");
+      assertEquals([asked(), dropped.length], [20, 0]);
+      assertEquals(contentOf(await land(photo())).kind, "media_placeholder");
+      assertStringIncludes(String(dropped[0]), "a.jpg is not to be had: no response");
+    });
+  }
+});
+
+Deno.test("files: one the bridge downloads as it is asked for is kept once it has come, and given up once the bridge does", async () => {
+  const coming = refusal(503, "upstream", "the file is still on its way");
+  await withFiles(each(() => coming.clone(), bytes), async ({ land, dropped, fails }) => {
+    await fails(60_000, "still on its way");
+    assertEquals([contentOf(await land(photo())).type, dropped], ["file", []]);
+  });
+  const gone = refusal(404, "gone", "it failed five times");
+  await withFiles(each(() => coming.clone(), gone), async ({ land, dropped, fails }) => {
+    await fails(60_000, "still on its way");
     assertEquals(contentOf(await land(photo())).kind, "media_placeholder");
-    assertStringIncludes(String(dropped[0]), "a.jpg is not to be had: no response");
+    assertStringIncludes(String(dropped[0]), "a.jpg is not to be had: it failed five times");
   });
 });
 

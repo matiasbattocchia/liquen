@@ -25,8 +25,8 @@ export interface Call {
 /** What a route answers: a JSON body, a whole response, or either worked out of the call. */
 export type Route = unknown | ((call: Call) => unknown);
 
-/** What a bridge that serves everything says it can do: the account's history by reading it,
- *  as Telegram's. */
+/** What a bridge that serves everything says it can do, the account's history by reading it
+ *  once the account is in. */
 export const CAN: Capabilities = {
   contract: "2.1",
   delivery: ["push", "pull"],
@@ -41,6 +41,8 @@ export const CAN: Capabilities = {
 };
 /** The history of a bridge whose pairing brings it, as WhatsApp's. */
 export const AT_PAIRING: Capabilities["history"] = { at_pairing: true, read: null };
+/** And of one that pages it too, as Telegram's. */
+export const EITHER_WAY: Capabilities["history"] = { at_pairing: true, read: "page" };
 
 /** A bridge answering by `METHOD /path`, each call recorded; no route is a 404 with no
  *  body, as something between would answer. It serves everything (`CAN`) unless its

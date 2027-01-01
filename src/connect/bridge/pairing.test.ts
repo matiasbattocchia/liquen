@@ -13,7 +13,16 @@ import { FloodWait } from "./call.ts";
 import { ingestUrlOf } from "./config.ts";
 import type { BridgeKind } from "./kind.ts";
 import { follow, land, openPairing, type Pairing, settle, type Step } from "./pairing.ts";
-import { AT_PAIRING, type Call, CAN, each, fakeDoor, refusal, type Route } from "./testing.ts";
+import {
+  AT_PAIRING,
+  type Call,
+  CAN,
+  each,
+  EITHER_WAY,
+  fakeDoor,
+  refusal,
+  type Route,
+} from "./testing.ts";
 
 const [WHATSAPP, TELEGRAM] = BRIDGES;
 
@@ -423,6 +432,22 @@ Deno.test("a sign-in that finds history still owed keeps its start, within histo
     assertEquals((again.history as { since: string }).since, heard);
     assertEquals(again.asked, brings ? heard : undefined);
     assertEquals((await signIn({ history: mark }, "self", day(2))).history, null);
+  }
+});
+
+Deno.test("a sign-in to a bridge that pages the history asks its pairing for none, where it can bring it too, and owes it to be read", async () => {
+  const heard = new Date(Date.now() - 86_400_000).toISOString();
+  for (const kind of BRIDGES) {
+    const { address, phone } = ACCOUNT[kind.service];
+    for (const [history, none] of [[EITHER_WAY, true], [CAN.history, undefined]] as const) {
+      const w = world(kind, { "GET /capabilities": { ...CAN, history } }, { heard, phone });
+      await openPairing(w.door, { agent: "ana" });
+      const [body] = asks(w.calls, "POST /sessions");
+      assertEquals([body!.history_since, body!.no_history], [undefined, none]);
+      await land(w.door, { address, session: `${address}@acme` }, { agent: "ana" }, NOW);
+      const { history: owed, connected_at } = w.connections[0].extra!;
+      assertEquals(owed, { since: heard, opened: NOW, until: connected_at });
+    }
   }
 });
 

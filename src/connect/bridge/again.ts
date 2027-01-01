@@ -48,8 +48,9 @@ export interface One {
 
 export interface AskForDeps {
   /** Whether a failure can be the thing's own, asked at each: the session stands connected, at
-   *  least. The failure does not say it: contract 2.1 has one code, `not_connected`, for a
-   *  line that is down and for a call the platform failed. */
+   *  least. The failure may not say it: a bridge of contract 2.1 has one code, `not_connected`,
+   *  for a line that is down and for a call the platform failed, where a later one words the
+   *  second `upstream`. */
   itsOwn: () => Promise<boolean>;
   /** Told why the thing is let go. */
   letGo: (err: unknown) => void;

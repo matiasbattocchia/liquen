@@ -33,10 +33,10 @@ import { heardUntil, historySince } from "../history.ts";
 import { connectAs, modeFor, modeWords } from "../mode.ts";
 import { digits, type FlowCtx, type Gate, type SignInLog } from "../signin.ts";
 import { refused } from "./again.ts";
-import { answerOf, serves, speaking, Unsupported } from "./call.ts";
+import { answerOf, type Capabilities, serves, speaking, Unsupported } from "./call.ts";
 import { type Bridge, bridgeReach } from "./child.ts";
 import { type BridgeConfig, bridgeConfig, ingestUrlOf } from "./config.ts";
-import { imports, owedOf } from "./history.ts";
+import { imports, owedOf, readable } from "./history.ts";
 import type { BridgeKind } from "./kind.ts";
 import { endSession, hear, ruleOf, selfOf } from "./session.ts";
 
@@ -132,8 +132,15 @@ async function historyFrom(
 
 /** The history a pairing asks for, where it brings the account's by itself: what the log is
  *  missing of the account it will most likely land as, the whole window when nothing says
- *  which that is, and none for an account kept to its chat with itself. */
-async function historyAsked(door: Door, asked: Asked): Promise<Record<string, unknown>> {
+ *  which that is, and none for an account kept to its chat with itself, nor where it is read
+ *  once the account is in (`history.ts`). */
+async function historyAsked(
+  door: Door,
+  asked: Asked,
+  can: Capabilities,
+): Promise<Record<string, unknown>> {
+  if (!can.history?.at_pairing) return {};
+  if (readable(can)) return { no_history: true };
   const { kind, log } = door;
   const account = await guessed(door, asked);
   const since = await modeFor(log, kind.service, account, asked.mode) === "self"
@@ -153,7 +160,7 @@ export async function openPairing(door: Door, asked: Asked): Promise<Pairing> {
     ...(cfg.delivery === "push"
       ? { webhook_url: ingestUrlOf(kind.service, cfg, door.edgePort) }
       : {}),
-    ...(can.history?.at_pairing ? await historyAsked(door, asked) : {}),
+    ...await historyAsked(door, asked, can),
     // a rule takes hold from the account's first line, before its row is there to say it. A
     // sign-in that names no mode names none: what the bridge keeps for the account stands
     ...(asked.mode && serves(can, "filter") ? { filter: ruleOf(asked.mode === "self") } : {}),

@@ -370,8 +370,8 @@ own mind surfaces), and `historySince` starts the range there, never further bac
 the connection's `historyDays`. A bridged pairing names it to the bridge as `history_since`
 (or `no_history`). WhatsApp's phone hears the ask at pairing alone, so the bridge asks it
 for the whole days back to that moment and hands over no message older. Telegram keeps its
-history on the server and brings none with the pairing (`history.at_pairing`), so the
-connection's process reads it after, chat by chat (§3).
+history on the server and its bridge pages it (`history.read`), so the pairing is asked for
+none and the connection's process reads it after, chat by chat (§3).
 
 What a bridged sign-in imports is owed on the account's row until it is in (`extra.history`,
 `bridge/history.ts`). A sign-in that finds some of it owed takes the listening to have stopped
@@ -592,7 +592,7 @@ is nobody, only when the bridge says so (`bridgeError`, `call.ts`). Of a refusal
 | `pairing.ts`, `signin.ts` | a sign-in: the pairing, followed until the account is in, and the map it writes |
 | `session.ts` | a session's standing, its rule, its end |
 | `ingest.ts`, `files.ts`, `entities.ts`, `bio.ts` | what the bridge says, read into the log: the lines, their files, a text's formatting, a stranger's about |
-| `pull.ts`, `history.ts`, `readers.ts`, `again.ts` | the reads liquen makes: a stream that is asked for, the history a pairing brings none of |
+| `pull.ts`, `history.ts`, `readers.ts`, `again.ts` | the reads liquen makes: a stream that is asked for, the history of an account whose bridge pages it |
 | `dispatch.ts` | the agents' sends, each said once |
 | `contact.ts`, `rooms.ts` | the address book and the rooms, for main |
 | `probe.ts` | whether the bridge is there, asked about each account |
@@ -677,14 +677,15 @@ account did on another device, back to where an earlier receipt reached.
 
 **Files** are fetched from the bridge by the name it gives them (`media/<id>`) and kept
 before their line lands, a message's or the one an edit put in its place, whose line then
-carries the file the message has now. One the bridge refuses, or answers with in a header
-nobody can read (the type is its sender's word), becomes a `media_placeholder` that says what
-it was, and so does one that has failed for twenty minutes on end with the session connected
-at each try. A session that is refused or not connected, a rate limit, a bridge that is away
-and a store of liquen's own that fails say nothing of the file: the page waits for as long as
-they last. A history's files are named and left on the platform. So a line's file is one the
-store keeps or a link (`http(s)`), and any other address a bridge writes is read as no file at
-all.
+carries the file the message has now. The bridge downloads one from the platform as it is
+asked for, so a file can be still to come, and comes only while its session is connected. One
+the bridge refuses, or answers with in a header nobody can read (the type is its sender's
+word), becomes a `media_placeholder` that says what it was, and so does one that has failed
+for twenty minutes on end with the session connected at each try. A session that is refused or
+not connected, a rate limit, a bridge that is away and a store of liquen's own that fails say
+nothing of the file: the page waits for as long as they last. A history's files are named and
+left on the platform. So a line's file is one the store keeps or a link (`http(s)`), and any
+other address a bridge writes is read as no file at all.
 
 **A row is one message**, so what comes back of it, an echo, a receipt or a reply, finds its
 line. A send of several is a row for each, written one after another: each file, the first
@@ -1229,7 +1230,10 @@ code to scan (Settings → Devices → Link Desktop Device), or with `--phone` t
 sends, then the two-step password when the account has one.
 
 **The history is read after the sign-in** (`bridge/history.ts`), since Telegram keeps it on
-the server and brings none with the pairing. The sign-in writes on the row what is owed
+the server and the bridge pages it. The bridge could bring it with the pairing too, and is told
+not to (`no_history`): it says when each chat is in and never when all are, where a reading
+ends. What is said between the pairing and the session's first connection, seconds as a rule,
+it hands over by itself all the same. The sign-in writes on the row what is owed
 (`extra.history`: from where the listening stopped, until the sign-in), and the connection's
 process reads it chat by chat behind the live lines, waiting out a rate limit for as long
 as it lasts, as `backfill`. The mark says it is read once every chat is in; a read cut short,
