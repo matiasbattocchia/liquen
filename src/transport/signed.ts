@@ -65,15 +65,33 @@ function reasoned(
   });
 }
 
+/** What Gemini takes for the seal of a tool cycle it did not write. It refuses one that has
+ *  none while the turn it belongs to is open. */
+const UNSEALED: Anthropic.ThinkingBlockParam = {
+  type: "thinking",
+  thinking: "",
+  signature: "skip_thought_signature_validator",
+};
+
 /** The messages of a request `from` was sent, for `to` to answer. A bare seal in them is
  *  `from`'s, which is all that tells Anthropic's from Google's: where the two differ, `to`
- *  with a bare seal of its own is handed no reasoning at all. */
+ *  with a bare seal of its own is handed no reasoning at all, and Google's calls come with
+ *  the word that says so. */
 export function handed(
   from: ProviderName | undefined,
   to: ProviderName,
   messages: Anthropic.MessageParam[],
 ): Anthropic.MessageParam[] {
-  return from === to || !BARE.includes(to) ? messages : reasoned(messages, () => undefined);
+  if (from === to || !BARE.includes(to)) return messages;
+  const bare = reasoned(messages, () => undefined);
+  return to === "google" ? bare.map(unsealed) : bare;
+}
+
+/** A message with `UNSEALED` ahead of the first call it makes. */
+function unsealed(m: Anthropic.MessageParam): Anthropic.MessageParam {
+  if (m.role !== "assistant" || typeof m.content === "string") return m;
+  const call = m.content.findIndex((b) => b.type === "tool_use");
+  return call < 0 ? m : { ...m, content: m.content.toSpliced(call, 0, UNSEALED) };
 }
 
 /** The seal as `name` wrote it, or nothing when another did. */

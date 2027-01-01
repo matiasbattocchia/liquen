@@ -9949,10 +9949,14 @@ what was sent, character for character. By hand, a scratch org over a local stan
 Anthropic's API: what the API received is what is kept, for the step, its replay and its
 rebuild, and the `LIQUEN_JOB` a command printed found its request.
 
-**Not checked:** a replay against a live provider, so none across two. `deno task smoke` holds
-that check (`replay.test.ts`), for a checkout with both keys in its `.env`. Gemini refuses a tool
-cycle without its own thought signature ("A second provider"), so a step of another
-provider's taken mid-turn is expected to get a 400 there; the other way has no such rule.
+**Live**, an agent ran a tool on `gemini-3.5-flash` and `claude-sonnet-5` answered each step of
+its turn, and the same with the two changed about, each step as it was sent and drawn again
+(`deno task smoke`, `replay.test.ts`). Gemini refused Claude's step amid the tool cycle, for
+want of a thought signature. It takes `skip_thought_signature_validator` in the place of one,
+for calls in parallel and cycle after cycle, so a request handed to it carries that word. Its
+documentation of today does not name it, and a refusal there would be the word's end.
+
+**Not checked:** OpenAI, Architect and OpenRouter, on either side of a replay.
 
 ### Two processes re-issuing one rotating grant signed it out (2027-01-01) — FIXED
 

@@ -3483,7 +3483,8 @@ by its id, its handle, or the id of a call it made, which the call's command has
 `LIQUEN_JOB`: whatever a command stamps with it leads back to what the model read when it
 chose that command. A replay runs no tool, writes no row and is metered as `replay`. A seal
 is its provider's (§5), so a request that crosses between Anthropic and Google goes without
-its reasoning. `--rebuild` sends the step drawn anew by the render that runs now
+its reasoning, and Google, which refuses an open turn's call with no seal, is given the word it
+takes for one. `--rebuild` sends the step drawn anew by the render that runs now
 (`rebuilt.ts`): the system, the tools and the instructions are the ones it had, and its
 messages come from the rows its window held, read no further than the last event it read,
 with what the log does not hold (the anchor's lines, the roster, the accounts' names) as the

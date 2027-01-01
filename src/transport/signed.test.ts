@@ -10,6 +10,8 @@ const thought = (signature: string): Anthropic.ThinkingBlockParam => ({
 });
 const ok: Anthropic.TextBlockParam = { type: "text", text: "ok" };
 
+const SKIPS = "skip_thought_signature_validator";
+
 Deno.test("own: a request carries its provider's reasoning, unsealed, and nobody else's", () => {
   const messages: Anthropic.MessageParam[] = [{
     role: "assistant",
@@ -51,6 +53,36 @@ Deno.test("handed: a request sent to one bare-sealed provider reaches the other 
   assertEquals(handed("openai", "google", messages), bare);
   assertEquals(handed("anthropic", "anthropic", messages), messages);
   assertEquals(handed("anthropic", "openai", messages), messages); // `own` picks its own there
+});
+
+Deno.test("handed: to Google, another's calls come after the word it takes for a seal, one to a message", () => {
+  const use = (id: string): Anthropic.ToolUseBlockParam => ({
+    type: "tool_use",
+    id,
+    name: "echo",
+    input: {},
+  });
+  const answers: Anthropic.MessageParam = {
+    role: "user",
+    content: [{ type: "tool_result", tool_use_id: "a", content: "ok" }],
+  };
+  const turn = (...lead: Anthropic.ContentBlockParam[]): Anthropic.MessageParam[] => [
+    { role: "assistant", content: [...lead, ok, use("a"), use("b")] },
+    answers,
+    { role: "assistant", content: "listo" },
+  ];
+  const sealed = [
+    {
+      role: "assistant",
+      content: [ok, { ...thought(SKIPS), thinking: "" }, use("a"), use("b")],
+    },
+    answers,
+    { role: "assistant", content: "listo" },
+  ] as Anthropic.MessageParam[];
+  assertEquals(handed("anthropic", "google", turn(thought("c2ln"))), sealed);
+  assertEquals(handed("openai", "google", turn(thought("openai:Z0FB"))), sealed);
+  assertEquals(handed("google", "google", turn(thought("c2ln"))), turn(thought("c2ln")));
+  assertEquals(handed("google", "anthropic", turn(thought("c2ln"))), turn());
 });
 
 Deno.test("signed: an answer's reasoning is sealed in its provider's name, a bare one's left as it is", async () => {
