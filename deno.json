@@ -56,7 +56,7 @@
     "deps": "deno run -A --no-lock audit/deps.ts",
     "fix": "deno fmt && deno lint",
     "test": "deno test -A",
-    "smoke": "deno test -A --env-file=.env src/transport/",
+    "smoke": "deno test -A --env-file=.env src/transport/ src/replay.test.ts",
     "cli": "deno run -A --env-file=.env src/cli.ts",
     "repl": "deno run -A --env-file=.env src/repl.ts",
     "start": "deno run -A --env-file=.env src/start.ts",

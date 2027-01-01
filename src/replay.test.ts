@@ -6,11 +6,14 @@ import {
   assertThrows,
 } from "@std/assert";
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Emission } from "./mu.ts";
+import type { ProviderName } from "./config.ts";
+import type { Emission, ModelTransport } from "./mu.ts";
 import { seekRequest } from "./export.ts";
 import { rebuilt } from "./rebuilt.ts";
 import { shortId } from "./render.ts";
 import { parseReplayArgs, replayed } from "./replay.ts";
+import { anthropicClient, anthropicTransport } from "./transport/anthropic.ts";
+import { googleClient, googleTransport } from "./transport/google.ts";
 import { providerOf } from "./transport/mod.ts";
 import { openFileDocs } from "./store/docs.ts";
 import { openLog } from "./store/log.ts";
@@ -60,9 +63,16 @@ const wrote = (text: string): Draft =>
     },
   });
 
+/** A provider itself, in a script's place. */
+interface Live {
+  provider: ProviderName;
+  model: string;
+  transport: ModelTransport;
+}
+
 /** One agent, invoked by hand: each look runs on whatever the log holds by then. */
 async function bench(
-  script: (Anthropic.Message | Error)[],
+  script: (Anthropic.Message | Error)[] | Live,
   fn: (b: {
     log: Awaited<ReturnType<typeof openLog>>;
     look: () => Promise<unknown>;
@@ -85,14 +95,15 @@ async function bench(
     sessionId: "mind",
   }]);
   const ids: string[] = [];
-  const transport = kept(scripted(script).transport, {
+  const live = Array.isArray(script) ? undefined : script;
+  const transport = kept(Array.isArray(script) ? scripted(script).transport : script.transport, {
     keepRequest: async (r) => {
       const id = await log.keepRequest(r);
       ids.push(id);
       return id;
     },
     answerRequest: log.answerRequest,
-  }, { agentId: "a1" });
+  }, { agentId: "a1", ...(live ? { provider: live.provider } : {}) });
   const echo = {
     spec: { name: "echo", input_schema: { type: "object" as const } },
     execute: (input: unknown) => Promise.resolve({ echoed: input } as never),
@@ -103,7 +114,7 @@ async function bench(
   try {
     await fn({
       log,
-      look: () => xi(CONFIG, ports),
+      look: () => xi(live ? { ...CONFIG, model: live.model, maxTokens: 8192 } : CONFIG, ports),
       edit,
       requests: async () => await Promise.all(ids.map(async (id) => (await log.keptRequest(id))!)),
     });
@@ -258,6 +269,55 @@ Deno.test("replayed: the request goes as it was sent, or drawn again, to the mod
     assertEquals((await log.read({ types: ["message"] })).length, 2);
   });
 });
+
+// Real calls, a few cents of them, skipped unless both keys are set: `deno task smoke`. An
+// agent runs a tool on one provider, and each of its steps is then answered by the other, as
+// it was sent and drawn again: the step that opens the turn, and the one amid its tool cycle.
+const LIVE: Record<"anthropic" | "google", Live & { key: string }> = {
+  anthropic: {
+    provider: "anthropic",
+    model: "claude-sonnet-5",
+    key: "ANTHROPIC_API_KEY",
+    transport: (...call) => anthropicTransport(anthropicClient())(...call),
+  },
+  google: {
+    provider: "google",
+    model: Deno.env.get("GEMINI_SMOKE_MODEL") ?? "gemini-3.5-flash",
+    key: "GEMINI_API_KEY",
+    transport: (...call) => googleTransport(googleClient())(...call),
+  },
+};
+for (const [from, to] of [[LIVE.google, LIVE.anthropic], [LIVE.anthropic, LIVE.google]]) {
+  Deno.test({
+    name: `smoke: a turn of ${from.provider}'s, each step answered by ${to.provider}`,
+    ignore: !Deno.env.get(from.key) || !Deno.env.get(to.key),
+    fn: () =>
+      bench(from, async ({ log, look, requests }) => {
+        await log.publish(said("Call the echo tool once with v = 7, then tell me what it said."));
+        for (let i = 0; i < 4; i++) await look();
+        const steps = await requests();
+        assert(steps.length >= 2, `expected a tool cycle, got ${steps.length} step(s)`);
+        const cycle = JSON.stringify(steps[1].params.messages);
+        assertStringIncludes(cycle, '"tool_use"');
+        assertStringIncludes(cycle, '"tool_result"');
+        const refused: string[] = [];
+        for (const [i, step] of steps.slice(0, 2).entries()) {
+          for (const rebuild of [false, true]) {
+            const { content, stop_reason } = await replayed(
+              step,
+              { provider: providerOf(to.provider), model: to.model, rebuild },
+              { log, load, transport: to.transport },
+            ).catch((err: Error) => ({ content: [], stop_reason: err.message }));
+            const answered = content.some((b) => b.type === "text" || b.type === "tool_use");
+            if (!answered) {
+              refused.push(`step ${i + 1}, ${rebuild ? "drawn again" : "as sent"}: ${stop_reason}`);
+            }
+          }
+        }
+        assertEquals(refused, []);
+      }),
+  });
+}
 
 Deno.test("liquen replay: what it takes, and what it refuses", () => {
   assertEquals(

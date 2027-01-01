@@ -9949,12 +9949,10 @@ what was sent, character for character. By hand, a scratch org over a local stan
 Anthropic's API: what the API received is what is kept, for the step, its replay and its
 rebuild, and the `LIQUEN_JOB` a command printed found its request.
 
-**Not checked:** a replay against a live provider, so none across two. Gemini refuses a tool
+**Not checked:** a replay against a live provider, so none across two. `deno task smoke` holds
+that check (`replay.test.ts`), for a checkout with both keys in its `.env`. Gemini refuses a tool
 cycle without its own thought signature ("A second provider"), so a step of another
 provider's taken mid-turn is expected to get a 400 there; the other way has no such rule.
-
-**Seen while measuring:** `beforePool` reads each room below the checkpoint in about 130 ms on a
-183 MB log, seventeen of them for one think, 2.2 s of main's thread. It is the live path's own.
 
 ### Two processes re-issuing one rotating grant signed it out (2027-01-01) — FIXED
 
