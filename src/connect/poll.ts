@@ -325,6 +325,7 @@ export async function runPollIngest(
     clearInterval(timer);
     await sweep.catch(() => {/* onError already said it */});
     client.close();
+    await broker.settle();
     await creds.close();
     await log.close();
   };

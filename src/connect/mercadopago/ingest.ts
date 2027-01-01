@@ -98,15 +98,17 @@ export async function runWebhook(): Promise<() => Promise<void>> {
   const store = await openStore(root);
   const log = await store.log();
   const creds = await store.vault();
+  const broker = createGrantBroker({ creds });
   // `log.publish` passed straight through — a wrapper lambda would flatten its overloads
   const server = await serveIngest(
     root,
     SERVICE,
-    createMercadopagoWebhook({ publish: log.publish, creds, broker: createGrantBroker({ creds }) }),
+    createMercadopagoWebhook({ publish: log.publish, creds, broker }),
   );
   console.error(`[ingest] serving ${server.addr.path} → ${root}/data/log`);
   return async () => {
     await server.shutdown(); // stop accepting, finish the requests already in
+    await broker.settle();
     await creds.close();
     await log.close();
   };

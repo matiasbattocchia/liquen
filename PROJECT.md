@@ -9925,6 +9925,30 @@ v0.3.0 brings no history.
 
 **Not checked:** a live pairing under liquen, on either.
 
+### Two processes re-issuing one rotating grant signed it out (2027-01-01) — FIXED
+
+Main's egress proxy and the github connector's dispatch each hold a broker, and each
+re-issued an expired grant on its own. A member's GitHub user token (eight hours, its
+refresh token rotated at every use) found expired at the same moment by an agent's `gh` and
+by a post under the member's name was spent twice; the second spend was refused as
+`invalid_grant`, which reads as the grant's end, and the member had to sign in again. A row
+read before the other process wrote did the same. Microsoft's grants rotate too, and main
+alone held two brokers, the proxy's and the Teams rooms'. A re-issue is now claimed in the
+vault (`reissues`) by one broker at a time across processes: under the claim the row is read
+again, a caller that finds the claim held spends the holder's token, a refusal of a refresh
+token that moved meanwhile uses the row's new pair, and a stopping process settles its
+brokers before their vault handles close. The issuer's call times out at ten seconds, inside
+the thirty-second claim. A store an earlier release made gains the table when it is opened,
+on either engine, and the earlier release opens it again.
+
+Open: the pair an issuer rotated is lost when the process dies between the answer and the
+write (a SIGKILL, the supervisor's five-second grace run out, a crash), or when the call is
+abandoned at its timeout after the issuer acted: the next re-issue spends a refresh token
+already replaced, and the grant reads signed out. Whether GitHub then revokes the whole
+grant is unknown. A process of an older release takes no claim, so a roll that runs both for
+a moment can still spend one token twice; the refusal check covers this release's side
+once the other's write has landed.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

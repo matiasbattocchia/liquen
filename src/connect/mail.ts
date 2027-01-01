@@ -714,6 +714,7 @@ export async function runMailDispatch(
   console.error(`[dispatch] ${service} mail: watching ${dir}/log for outbound sends`);
   return async () => {
     await stop();
+    await broker.settle();
     await creds.close();
     await log.close();
   };

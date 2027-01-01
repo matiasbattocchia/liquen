@@ -635,6 +635,8 @@ async function installProxy(
     },
     async close() {
       await proxy.shutdown();
+      // a swap cut off mid-refresh still writes the pair the issuer rotated
+      await broker.settle();
       await creds.close();
       await log.close();
     },

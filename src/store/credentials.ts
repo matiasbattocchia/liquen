@@ -25,6 +25,12 @@
  *     processes. A ticket settles once, in one UPDATE; settled rows past their deadline
  *     are swept at every open. The link carries the id alone, so nobody holding it can
  *     change whom it binds.
+ *   • reissues — who is re-issuing a grant right now (proxy/grants.ts), so a refresh
+ *     token that rotates on every use is spent by one process at a time: the grant's key,
+ *     the holder (minted per claim) and when the claim lapses (epoch ms). A claim is one
+ *     statement, taken only where none is held or the last has lapsed, and it is held
+ *     across the issuer's round trip as a row, never as an open transaction. A holder
+ *     drops its row when it is done; one that died leaves it to lapse.
  *
  * Broker-side by construction: connectors read rows; agents never can (the exec plane
  * has no port here). On Postgres the same table wears RLS deny-all (§9).
@@ -69,6 +75,12 @@ export interface Credentials {
   noteTicket(id: string, extra: Record<string, unknown>): Promise<void>;
   /** Settle a ticket: true for the one call that settled it. */
   settleTicket(id: string): Promise<boolean>;
+  /** Claim the re-issue of the grant `key` for `holder` until `lapses` (epoch ms): true
+   *  when this call holds it, across every process on the store. A claim nobody holds,
+   *  or one lapsed by `at`, is taken; a live one stays its holder's. */
+  claimReissue(key: string, holder: string, at: number, lapses: number): Promise<boolean>;
+  /** Let the claim go, if `holder` still holds it. */
+  releaseReissue(key: string, holder: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -106,6 +118,12 @@ export const CREDENTIALS_DDL = `CREATE TABLE IF NOT EXISTS credentials (
   extra      TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
+);`;
+
+const REISSUES_DDL = `CREATE TABLE IF NOT EXISTS reissues (
+  key    TEXT PRIMARY KEY,
+  holder TEXT NOT NULL,
+  lapses INTEGER NOT NULL
 );`;
 
 /** A GitHub grant's hosts (connect/github/connect.ts `GRANT_HOSTS`) as the raise to SQLite's
@@ -151,6 +169,7 @@ export async function openCredentials(
        used    INTEGER NOT NULL DEFAULT 0
      );
      ${SIGN_INS_DDL}
+     ${REISSUES_DDL}
      ${VAULT_SEAL_DDL}`,
   );
   // field-wise merge, in SQL: every top-level field of `b` lands WHOLE over `a`'s. The
@@ -197,6 +216,12 @@ export async function openCredentials(
   );
   const settleT = db.prepare("UPDATE sign_ins SET settled = 1 WHERE ticket = ? AND settled = 0");
   const sweepT = db.prepare("DELETE FROM sign_ins WHERE settled = 1 AND deadline <= ?");
+  const claimR = db.prepare(
+    `INSERT INTO reissues (key, holder, lapses) VALUES (?1, ?2, ?4)
+     ON CONFLICT(key) DO UPDATE SET holder = excluded.holder, lapses = excluded.lapses
+       WHERE reissues.lapses <= ?3`,
+  );
+  const releaseR = db.prepare("DELETE FROM reissues WHERE key = ? AND holder = ?");
   type RawTicket = {
     ticket: string;
     service: string;
@@ -315,6 +340,15 @@ export async function openCredentials(
 
     settleTicket(id): Promise<boolean> {
       return Promise.resolve(Number(settleT.run(id).changes) > 0);
+    },
+
+    claimReissue(key, holder, at, lapses): Promise<boolean> {
+      return Promise.resolve(Number(claimR.run(key, holder, at, lapses).changes) > 0);
+    },
+
+    releaseReissue(key, holder): Promise<void> {
+      releaseR.run(key, holder);
+      return Promise.resolve();
     },
 
     seal(): Promise<SealRow | null> {

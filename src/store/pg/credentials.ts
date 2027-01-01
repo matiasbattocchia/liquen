@@ -188,6 +188,23 @@ export async function openPgCredentials(
       ) > 0;
     },
 
+    async claimReissue(key, holder, at, lapses): Promise<boolean> {
+      return await count(
+        sql,
+        `INSERT INTO reissues (key, holder, lapses) VALUES ($1::text, $2::text, $4::bigint)
+         ON CONFLICT (key) DO UPDATE SET holder = excluded.holder, lapses = excluded.lapses
+           WHERE reissues.lapses <= $3::bigint`,
+        [key, holder, at, lapses],
+      ) > 0;
+    },
+
+    async releaseReissue(key, holder): Promise<void> {
+      await count(sql, "DELETE FROM reissues WHERE key = $1::text AND holder = $2::text", [
+        key,
+        holder,
+      ]);
+    },
+
     async seal(): Promise<SealRow | null> {
       const [r] = await rows<SealRow>(sql, "SELECT wrapper, wrapped FROM vault_seal WHERE id = 1");
       return r ?? null;

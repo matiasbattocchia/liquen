@@ -527,9 +527,10 @@ export async function start(
   // the rooms (§9): one port per service whose API opens and changes conversations, over
   // the vault the dispatcher posts with — so a room is opened by the grant that speaks in
   // it; a bridge's session is the grant
+  const broker = createGrantBroker({ creds });
   const rooms: XiPorts["rooms"] = {
     slack: on("slack", slackRooms({ tokenFor: slackTokenFor(creds) })),
-    microsoft: on("microsoft", teamsRooms({ broker: createGrantBroker({ creds }), creds })),
+    microsoft: on("microsoft", teamsRooms({ broker, creds })),
     ...bridged(bridgeRooms),
   };
   // the messages a send makes on a bridged service (§3): the agent's `send` and the mirror's
@@ -1345,6 +1346,7 @@ export async function start(
       // a retention pass ends at its next batch, and its lease is let go before the log goes
       if (retaining) await withTimeout(retaining, config.stopTimeoutMs ?? STOP_TIMEOUT_MS);
       await docs.close();
+      await broker.settle(); // a turn cut off mid-refresh still writes the pair rotated
       await creds.close();
       await log.close();
     },
