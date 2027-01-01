@@ -6,8 +6,8 @@
 
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { DatabaseSync } from "node:sqlite";
-import { type Log, openLog, placeIn, streamsOf } from "./log.ts";
-import type { Row } from "./events.ts";
+import { type Log, openLog, placeIn, type ReadQuery, SQLITE, streamsOf } from "./log.ts";
+import { build, type Row } from "./events.ts";
 import { idAt } from "./id.ts";
 import { CREDENTIALS_DDL } from "./credentials.ts";
 import type { Draft, MessageEvent } from "../types.ts";
@@ -651,6 +651,38 @@ Deno.test("a tail's looks walk an index: appends by id, moves by when they moved
     assertStringIncludes(plan(appends.after, look), "(id>?)");
     assertStringIncludes(plan(moves.after, look), "events_updated (updated_at>?)");
     assertStringIncludes(plan(moves.newest, {}), "events_updated");
+    db.close();
+    return Promise.resolve();
+  });
+});
+
+Deno.test("a room's read walks the room, whatever else the read asks", async () => {
+  await withLog((_log, dir) => {
+    const db = new DatabaseSync(`${dir}/log.db`);
+    const plan = (q: ReadQuery) => {
+      const { sql, params } = build(q, SQLITE);
+      return (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[])
+        .map((r) => r.detail).join("\n");
+    };
+    const room = {
+      service: "local",
+      connection: "org",
+      conversation: "mind@m",
+      types: ["message" as const],
+      copies: false,
+      limit: 5,
+    };
+    const walks = "events_room (conversation_address=?";
+    assertStringIncludes(plan({ ...room, beforeId: "9" }), `${walks} AND id<?)`);
+    assertStringIncludes(
+      plan({ ...room, beforeId: "9", after: "2026-07-16T00:00:00.000Z" }),
+      `${walks} AND id<?)`,
+    );
+    assertStringIncludes(
+      plan({ ...room, afterId: "1", beforeId: "9" }),
+      `${walks} AND id>? AND id<?)`,
+    );
+    assertStringIncludes(plan(room), `${walks})`);
     db.close();
     return Promise.resolve();
   });

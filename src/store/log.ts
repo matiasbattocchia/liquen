@@ -443,7 +443,7 @@ export type Log =
 
 const DB_FILE = "log.db";
 /** The read's engine-specific expressions, as SQLite's JSON functions write them. */
-const SQLITE: Dialect = {
+export const SQLITE: Dialect = {
   state: "json_extract(status, '$.state')",
   unflagged: (key) => `json_extract(extra, '$.${key}') IS NOT 1`,
   lacks: (key) => `json_extract(extra, '$.${key}') IS NULL`,
@@ -645,7 +645,11 @@ export async function openLog(
      );
      CREATE UNIQUE INDEX IF NOT EXISTS events_external
        ON events(external_id) WHERE external_id IS NOT NULL;
-     CREATE INDEX IF NOT EXISTS events_conv ON events(conversation_address);
+     -- a room's rows in the log's order, so a read that names a room walks that room alone.
+     -- The id is what has the planner take it over \`events_ref\`: a store keeps no
+     -- statistics, and a read that names a type too could walk every message of the org
+     CREATE INDEX IF NOT EXISTS events_room ON events(conversation_address, id);
+     DROP INDEX IF EXISTS events_conv;
      CREATE INDEX IF NOT EXISTS events_timestamp ON events(timestamp);
      CREATE INDEX IF NOT EXISTS events_session ON events(session_id);
      CREATE INDEX IF NOT EXISTS events_agent ON events(agent_id);
