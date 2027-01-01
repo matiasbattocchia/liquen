@@ -562,7 +562,9 @@ think: re-triggered; model continues (multi-send: "working on it" → work → r
 The unrolled model is a **tape computer — one per agent**: each agent is a *serial*
 machine (one mu at a time; its conversations are timeshared, messages are interrupts, mu
 is the CPU), and **different agents run in parallel**. So: **per-session serialization (the lease — the
-one must) + cross-agent parallelism** (a global provider-rate cap is deferred, §10).
+one must) + cross-agent parallelism** (a global provider-rate cap is deferred, §10). Within a
+step the calls run in parallel too, save its sends, which run one after another: a conversation
+reads them in the order they were written.
 
 - **Turns are atomic — interruption is admission, never preemption.** New events land in
   the log and are seen at the next spawn. A stop *interrupts acts* (killable processes),
