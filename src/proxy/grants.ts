@@ -28,8 +28,20 @@
  * endpoint, `microsoft:…` at the tenant's (the app row says which). Microsoft rotates the
  * refresh token on every use, so the answer's is stored back. The refresh_token and the
  * private key never leave this module.
- * Concurrent calls for one grant share a single in-flight re-issue (no double-spend of the
- * one-time nonce, but also no redundant round-trips).
+ *
+ * A rotating refresh token spends ONCE: spent again, the issuer refuses it as it refuses a
+ * revoked grant. So a grant is re-issued by one caller at a time across every broker on the
+ * store, in whatever process — main's proxy, a connector's dispatch, a poll. Calls in one
+ * broker share its in-flight re-issue; across brokers the re-issue is CLAIMED in the vault
+ * (`claimReissue`), a row held for the issuer's round trip, never an open transaction.
+ * Under the claim the row is read again, and a token written since the caller looked is
+ * spent as it is. A caller that finds the claim held reads the row until the holder's token
+ * lands, or takes the claim when it is let go or has lapsed. A refusal is believed only of
+ * the refresh token the row still holds: one that moved meanwhile was rotated by another
+ * writer, and the row's new pair is used. A claim outlives the issuer's timeout and the
+ * write after it, so only a holder that died loses it. A stopping process settles its
+ * brokers before their vault handles close (`settle`): the issuer may already have rotated
+ * a pair whose write has not landed, and that pair is the grant.
  */
 
 import { createPrivateKey, createSign } from "node:crypto";
@@ -56,9 +68,10 @@ export interface GrantBroker {
   accessTokenFor(handle: string, host?: string, path?: string): Promise<string | null>;
   /** Why the last `accessTokenFor` on this handle answered null, when the grant was the
    *  reason: `signedOut` when the issuer ended the access for good (a refresh refused as
-   *  `invalid_grant`, an app uninstalled, the vault row gone) — the principal links the
-   *  account again — else a refusal of ours to fix (an app row missing). Cleared by the
-   *  next token it hands out. */
+   *  `invalid_grant` while the row still holds the token refused, an app uninstalled, the
+   *  vault row gone) — the principal links the account again — else a refusal of ours to
+   *  fix (an app row missing, another process holding the re-issue past its wait). Cleared
+   *  by the next token it hands out. */
   refusal?(handle: string): Refusal | undefined;
 }
 
@@ -88,7 +101,7 @@ export async function tokenOf(
 }
 
 export interface BrokerDeps {
-  creds: Pick<Credentials, "get" | "put">;
+  creds: Pick<Credentials, "get" | "put" | "claimReissue" | "releaseReissue">;
   /** An OAuth token endpoint spent with a refresh grant — injectable for tests; default
    *  POSTs `url` form-encoded. */
   refresh?: (url: string, body: URLSearchParams) => Promise<TokenResponse>;
@@ -120,8 +133,26 @@ export interface InstallationToken {
 // refresh a shade early: a token that expires mid-flight would 401 the tool
 const SKEW_MS = 60_000;
 const HANDLE_PREFIX = "mu-grant-";
+/** How long an issuer has to answer a re-issue before it is abandoned. */
+const ISSUER_TIMEOUT_MS = 10_000;
+/** How long a claim on a re-issue holds: the issuer's timeout, the write after it (which
+ *  may wait out SQLite's busy timeout), and a margin. Past it, the holder is presumed dead. */
+const CLAIM_MS = 30_000;
+/** How often a caller that finds the claim held reads the row again. */
+const CLAIM_POLL_MS = 200;
+/** How long that caller waits before it gives up: past a whole claim, so the claim of a
+ *  holder that died lapses within the wait; only claims others hold back to back outlast
+ *  it. */
+const CLAIM_WAIT_MS = 2 * CLAIM_MS;
 
-export function createGrantBroker(deps: BrokerDeps): GrantBroker {
+/** A broker as its process holds it: the port, and the re-issues it has on the wire. */
+export interface BrokerHandle extends GrantBroker {
+  /** Every re-issue this broker holds the claim for, landed or failed. A process awaits it
+   *  before closing the vault handle the broker writes through. */
+  settle(): Promise<void>;
+}
+
+export function createGrantBroker(deps: BrokerDeps): BrokerHandle {
   const refresh = deps.refresh ?? defaultRefresh;
   const installationToken = deps.installationToken ?? defaultInstallationToken;
   const userToken = deps.userToken ?? defaultUserToken;
@@ -129,6 +160,7 @@ export function createGrantBroker(deps: BrokerDeps): GrantBroker {
   const byHandle = new Map<string, Grant>();
   const byKey = new Map<string, string>(); // credentialKey → handle (idempotence)
   const inflight = new Map<string, Promise<string | null>>(); // credentialKey → refresh
+  const held = new Set<Promise<string | null>>(); // the re-issues under this broker's claim
   const refusals = new Map<string, Refusal>(); // credentialKey → why the last re-issue failed
   const refuse = (key: string, reason: string, signedOut = false): null => {
     refusals.set(key, { reason, signedOut });
@@ -270,14 +302,70 @@ export function createGrantBroker(deps: BrokerDeps): GrantBroker {
     return tok.access_token;
   };
 
-  const doRefresh = async (key: string): Promise<string | null> => {
-    const row = await deps.creds.get(key);
-    if (!row) return refuse(key, "the vault holds no such grant", true);
-    // the row itself says which issuer re-issues it (see header)
+  // the row itself says which issuer re-issues it (see header)
+  const spend = (key: string, row: CredentialRow): Promise<string | null> => {
     if (row.extra?.installation_id !== undefined) return refreshGithub(key, row);
     if (row.extra?.app_id !== undefined) return refreshGithubUser(key, row);
     if (key.startsWith("microsoft:")) return refreshMicrosoft(key, row);
     return refreshGoogle(key, row);
+  };
+
+  const fresh = (row: CredentialRow): boolean => {
+    const expiry = typeof row.extra?.expiry === "string" ? Date.parse(row.extra.expiry) : NaN;
+    return !!row.value.access_token && Number.isFinite(expiry) && expiry - now() > SKEW_MS;
+  };
+
+  // the token a row holds that needs no re-issue: a static one, one still fresh, or one
+  // written since `seen` was read — another process re-issued the grant meanwhile
+  const current = (row: CredentialRow, seen: CredentialRow): string | undefined => {
+    if (row.value.token) return row.value.token;
+    if (fresh(row)) return row.value.access_token;
+    const access = row.value.access_token;
+    return access && access !== seen.value.access_token ? access : undefined;
+  };
+
+  // under the claim: the row as it is now, and a refusal checked against it
+  const reissueHeld = async (key: string, seen: CredentialRow): Promise<string | null> => {
+    let row = await deps.creds.get(key);
+    for (let again = false;; again = true) {
+      if (!row) return refuse(key, "the vault holds no such grant", true);
+      const ready = current(row, seen);
+      if (ready) return ready;
+      const token = await spend(key, row);
+      if (token !== null || again || !refusals.get(key)?.signedOut) return token;
+      // refused as dead: a refresh token another writer rotated meanwhile is not the
+      // grant's end, and the row says whether it moved
+      const after = await deps.creds.get(key);
+      if (after?.value.refresh_token === row.value.refresh_token) return null;
+      refusals.delete(key);
+      [seen, row] = [row, after];
+    }
+  };
+
+  // one re-issue at a time across every broker on the store (see header)
+  const reissue = async (key: string, seen: CredentialRow): Promise<string | null> => {
+    const holder = crypto.randomUUID();
+    for (let waited = 0;; waited += CLAIM_POLL_MS) {
+      const at = now();
+      if (await deps.creds.claimReissue(key, holder, at, at + CLAIM_MS)) {
+        const flight = reissueHeld(key, seen).finally(() =>
+          // a release that fails leaves the claim to lapse
+          deps.creds.releaseReissue(key, holder).catch(() => {})
+        );
+        held.add(flight);
+        try {
+          return await flight;
+        } finally {
+          held.delete(flight);
+        }
+      }
+      if (waited >= CLAIM_WAIT_MS) return refuse(key, "another process holds its re-issue");
+      await new Promise((r) => setTimeout(r, CLAIM_POLL_MS));
+      const row = await deps.creds.get(key);
+      if (!row) return refuse(key, "the vault holds no such grant", true);
+      const ready = current(row, seen);
+      if (ready) return ready;
+    }
   };
 
   return {
@@ -301,18 +389,19 @@ export function createGrantBroker(deps: BrokerDeps): GrantBroker {
       if (path !== undefined && !pathAllowed(row.extra?.paths, path)) return null;
       refusals.delete(key);
       if (row.value.token) return row.value.token; // static — nothing expires, nothing refreshes
-      const expiry = typeof row.extra?.expiry === "string" ? Date.parse(row.extra.expiry) : NaN;
-      if (row.value.access_token && Number.isFinite(expiry) && expiry - now() > SKEW_MS) {
-        return row.value.access_token; // still fresh
-      }
+      if (fresh(row)) return row.value.access_token;
 
-      // expired (or unknown expiry): refresh — but only once per grant concurrently
+      // expired (or unknown expiry): re-issue — once per grant, however many ask
       let flight = inflight.get(key);
       if (!flight) {
-        flight = doRefresh(key).finally(() => inflight.delete(key));
+        flight = reissue(key, row).finally(() => inflight.delete(key));
         inflight.set(key, flight);
       }
       return await flight;
+    },
+
+    async settle(): Promise<void> {
+      await Promise.allSettled([...held]);
     },
 
     refusal(handle: string): Refusal | undefined {
@@ -408,6 +497,7 @@ async function defaultRefresh(url: string, body: URLSearchParams): Promise<Token
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body,
+    signal: AbortSignal.timeout(ISSUER_TIMEOUT_MS),
   });
   return await res.json() as TokenResponse;
 }
@@ -419,6 +509,7 @@ async function defaultUserToken(body: URLSearchParams): Promise<TokenResponse> {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
     body,
+    signal: AbortSignal.timeout(ISSUER_TIMEOUT_MS),
   });
   return await res.json() as TokenResponse;
 }
@@ -432,6 +523,7 @@ async function defaultInstallationToken(
     {
       method: "POST",
       headers: { authorization: `Bearer ${jwt}`, accept: "application/vnd.github+json" },
+      signal: AbortSignal.timeout(ISSUER_TIMEOUT_MS),
     },
   );
   return await res.json() as InstallationToken;

@@ -1,5 +1,6 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import { DispatchError } from "../errors.ts";
+import { Unreached } from "../http.ts";
 import { again, askFor, ofSession, type One, ONE_MS } from "./again.ts";
 import { bridgeError, FloodWait } from "./call.ts";
 import { refusal } from "./testing.ts";
@@ -42,9 +43,8 @@ Deno.test("again: a rate limit is waited for as long as it says", async () => {
  *  answers whether it was let go; the clock stands a minute after the last. */
 function never() {
   const one: One = {};
-  const at = { now: 0, own: true, err: new Error("no answer") as unknown };
+  const at = { now: 0, err: new Error("no answer") as unknown };
   const deps = {
-    itsOwn: () => Promise.resolve(at.own),
     letGo: () => {},
     now: () => at.now,
   };
@@ -68,23 +68,21 @@ Deno.test("askFor: what fails for so long by its own fault is let go, and what i
 });
 
 Deno.test("askFor: what says nothing of the thing is no part of how long it failed, which is counted from the start after it", async () => {
-  const between: ((at: ReturnType<typeof never>["at"]) => void)[] = [
-    (at) => at.own = false,
-    (at) => at.err = new FloodWait("wait", 30),
-  ];
-  for (const other of between) {
+  const down = await bridgeError(refusal(503, "not_connected"));
+  for (const other of [down, new FloodWait("wait", 30)]) {
     const { at, tries } = never();
-    const { own, err } = at;
+    const { err } = at;
     assertEquals(await tries(RUN), false);
-    other(at);
+    at.err = other;
     assertEquals(await tries(RUN * 3), false); // however long that lasts
-    Object.assign(at, { own, err });
+    at.err = err;
     assertEquals([await tries(RUN), await tries(1)], [false, true]);
   }
   // nor when it comes and goes
   const { at, tries } = never();
+  const { err } = at;
   for (let i = 0; i < RUN * 3; i++) {
-    at.own = i % 2 === 0;
+    at.err = i % 2 === 0 ? err : down;
     assertEquals(await tries(1), false);
   }
 });
@@ -99,7 +97,6 @@ Deno.test("askFor: the time in which nobody asked is no failure, the bridge away
   const one: One = {};
   const ask = () =>
     askFor(one, () => Promise.reject(new Error("no answer")), {
-      itsOwn: () => Promise.resolve(true),
       letGo: () => {},
     });
   try {
@@ -111,18 +108,36 @@ Deno.test("askFor: the time in which nobody asked is no failure, the bridge away
   }
 });
 
-Deno.test("ofSession: a token refused, a session gone and a rate limit say nothing of what was asked for", async () => {
+Deno.test("ofSession: a token refused, a session gone, a rate limit and a bridge that does not serve say nothing of what was asked for", async () => {
   const of = async (status: number, code: string) =>
     ofSession(await bridgeError(refusal(status, code)));
   assertEquals(
     [await of(401, "unauthorized"), await of(404, "unknown_session"), await of(429, "slow")],
     [true, true, true],
   );
-  assertEquals(
-    [await of(403, "forbidden"), await of(404, "gone"), await of(500, "internal")],
-    [false, false, false],
-  );
-  assertEquals(ofSession(new Error("away")), false);
+  for (const code of ["not_connected", "keys_unavailable", "standby"]) {
+    assertEquals(await of(503, code), true, code);
+  }
+  // no word of the bridge's: what stands between it and here
+  for (const status of [404, 500, 502, 503]) {
+    const err = await bridgeError(new Response("no route", { status }));
+    assertEquals(ofSession(err), true, String(status));
+  }
+  for (
+    const [status, code] of [
+      [403, "forbidden"],
+      [404, "gone"],
+      [500, "internal"],
+      [503, "upstream"],
+      [503, "unavailable"],
+    ] as const
+  ) assertEquals(await of(status, code), false, code);
+  // a bridge nobody reached, and one that heard and did not answer
+  assertEquals([false, true].map((asked) => ofSession(new Unreached("away", asked))), [
+    true,
+    false,
+  ]);
+  assertEquals(ofSession(new Error("cut off")), false);
 });
 
 Deno.test("again: a refusal is the last word, and so is a bridge's that does not do that", async () => {

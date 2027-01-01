@@ -24,7 +24,6 @@ import type { Storage } from "../../store/storage.ts";
 import { askFor, type One } from "./again.ts";
 import { ask, bridgeError, serves, sessionPath } from "./call.ts";
 import type { Bridge } from "./child.ts";
-import { connectedNow } from "./session.ts";
 import type { BridgeBatch, BridgeContent, BridgeFile } from "./wire.ts";
 
 /** How long a file may take, from the platform to the bridge to here. */
@@ -77,15 +76,13 @@ export function createFiles(deps: FilesDeps): Files {
     const id = file.uri.slice(file.uri.lastIndexOf("/") + 1);
     const path = `${sessionPath(session)}/media/${encodeURIComponent(id)}`;
     const name = file.name ?? file.mime_type;
-    const about = () => deps.bridge(account);
+    const bridge = await deps.bridge(account);
+    if (!serves(await bridge.can(), "media")) return null;
     const bytes = await askFor(one, async () => {
-      const bridge = await about();
-      if (!serves(await bridge.can(), "media")) return undefined;
       const res = await ask(bridge, "GET", path, undefined, { timeoutMs: FETCH_MS });
       if (!res.ok) throw await bridgeError(res);
       return new Uint8Array(await res.arrayBuffer());
     }, {
-      itsOwn: () => connectedNow(about, session),
       letGo: (err) => {
         const why = err instanceof Error ? err.message : err;
         deps.onError(new Error(`${name} is not to be had: ${why}`));

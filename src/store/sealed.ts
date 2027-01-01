@@ -192,6 +192,8 @@ export async function sealedVault(
     tickets: () => raw.tickets(),
     noteTicket: (id, extra) => raw.noteTicket(id, extra),
     settleTicket: (id) => raw.settleTicket(id),
+    claimReissue: (key, holder, at, lapses) => raw.claimReissue(key, holder, at, lapses),
+    releaseReissue: (key, holder) => raw.releaseReissue(key, holder),
     close: () => raw.close(),
   };
 }

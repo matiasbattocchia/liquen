@@ -71,7 +71,9 @@ connector never learns which) and imports only the seam module, **`src/connector
 store (`openStore`: the log's `publish`, subscribe/`setDelivery`, the vault, the grant broker),
 `connectorConfig`, the event types, the dispatch error contract, `connectAccount` for an
 agent's account on a gateway (§3), and `entry` — the rule every liquen process ends by. A deep
-import from a connector is a contract violation, not a convenience.
+import from a connector is a contract violation, not a convenience. A grant broker writes what
+it re-issues through the vault handle it was made over, so a stop awaits `broker.settle()`
+before that handle closes.
 
 Run an `import.meta.main` body through `entry` and a custom connector fails the way a
 shipped one does: `throw new Error("the bridge did not answer within 120s")` reaches the

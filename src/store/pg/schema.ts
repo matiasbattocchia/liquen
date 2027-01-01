@@ -432,6 +432,11 @@ CREATE TABLE IF NOT EXISTS sign_ins (
   settled  integer NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS sign_ins_open ON sign_ins (service, key) WHERE settled = 0;
+CREATE TABLE IF NOT EXISTS reissues (
+  key    ${T} PRIMARY KEY,
+  holder ${T} NOT NULL,
+  lapses bigint NOT NULL
+);
 CREATE TABLE IF NOT EXISTS vault_seal (
   id         integer PRIMARY KEY CHECK (id = 1),
   wrapper    ${T} NOT NULL,

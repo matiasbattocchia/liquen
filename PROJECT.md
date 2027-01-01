@@ -9439,10 +9439,7 @@ minutes.
 A page of history is waited for three minutes, where it was thirty seconds: the bridge gives
 Telegram one, and then asks once more over a new line. A stop does not wait for it.
 
-Open: contract 2.1 says `503 not_connected` both when the bridge has no line and when the
-platform failed on this call with the session connected, so liquen asks how the session stands
-at each failure. From 2.2 on the second is `503 upstream`. Once both bridges speak it, the code
-tells the two apart and that question goes (`connectedNow`).
+What a failure is of is the bridge's word since 2027-01-01 (below).
 
 ### A rule for one chat is not missed while the platform cannot be asked (2026-12-28) — FIXED
 
@@ -9958,6 +9955,46 @@ provider's taken mid-turn is expected to get a 400 there; the other way has no s
 
 **Seen while measuring:** `beforePool` reads each room below the checkpoint in about 130 ms on a
 183 MB log, seventeen of them for one think, 2.2 s of main's thread. It is the live path's own.
+
+### Two processes re-issuing one rotating grant signed it out (2027-01-01) — FIXED
+
+Main's egress proxy and the github connector's dispatch each hold a broker, and each
+re-issued an expired grant on its own. A member's GitHub user token (eight hours, its
+refresh token rotated at every use) found expired at the same moment by an agent's `gh` and
+by a post under the member's name was spent twice; the second spend was refused as
+`invalid_grant`, which reads as the grant's end, and the member had to sign in again. A row
+read before the other process wrote did the same. Microsoft's grants rotate too, and main
+alone held two brokers, the proxy's and the Teams rooms'. A re-issue is now claimed in the
+vault (`reissues`) by one broker at a time across processes: under the claim the row is read
+again, a caller that finds the claim held spends the holder's token, a refusal of a refresh
+token that moved meanwhile uses the row's new pair, and a stopping process settles its
+brokers before their vault handles close. The issuer's call times out at ten seconds, inside
+the thirty-second claim. A store an earlier release made gains the table when it is opened,
+on either engine, and the earlier release opens it again.
+
+Open: the pair an issuer rotated is lost when the process dies between the answer and the
+write (a SIGKILL, the supervisor's five-second grace run out, a crash), or when the call is
+abandoned at its timeout after the issuer acted: the next re-issue spends a refresh token
+already replaced, and the grant reads signed out. Whether GitHub then revokes the whole
+grant is unknown. A process of an older release takes no claim, so a roll that runs both for
+a moment can still spend one token twice; the refusal check covers this release's side
+once the other's write has landed.
+
+### Whose a file's failure is, by the bridge's word (2027-01-01)
+
+A file that kept failing was let go after twenty minutes with its session connected, and
+liquen asked the bridge how the session stood at each failure. The question was for contract
+2.1, whose `503 not_connected` is both a session with no line and a call the platform failed.
+From 2.2 on the second is `503 upstream`, and both bridges liquen runs say it, so the word is
+enough and the question is gone (`connectedNow`). A failure counts against the file unless it
+is of the session or of its bridge (`ofSession`): `not_connected`, `keys_unavailable`,
+`standby`, a 401, a rate limit, an answer with no code, which is a proxy's, and a call that
+reached nobody.
+
+liquen still takes a bridge of contract 2.1. Asking for 2.2 would have refused one that hands
+over no files, to which none of this matters. One that hands them over and words the platform's
+failure as `not_connected` has the file waited for until it comes or is refused, and the lines
+behind it wait too: a newer release of the bridge is the way out.
 
 ### What is open (2026-10-20)
 

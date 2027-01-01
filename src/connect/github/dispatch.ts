@@ -260,6 +260,7 @@ export async function runDispatch(): Promise<() => Promise<void>> {
   console.error(`[dispatch] watching ${dir}/log for outbound sends`);
   return async () => {
     await stop();
+    await broker.settle();
     await creds.close();
     await log.close();
   };

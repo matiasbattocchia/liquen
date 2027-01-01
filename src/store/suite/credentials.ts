@@ -82,6 +82,30 @@ export function credentialsSuite(s: Substrate): void {
     }
   });
 
+  /** A grant's re-issue is claimed by one holder at a time across handles — two processes'
+   *  — and a claim is let go only by its holder, or lapses at the time it named. The clock
+   *  is the caller's: every claim quotes when it is asked and when it lapses. */
+  Deno.test("a re-issue is claimed by one holder at a time, until let go or lapsed", async () => {
+    const store = await s.fresh();
+    const [a, b] = [await store.vault(), await store.vault()];
+    try {
+      assertEquals(await a.claimReissue("github:ana", "one", 1_000, 2_000), true);
+      assertEquals(await b.claimReissue("github:ana", "two", 1_500, 2_500), false); // held
+      assertEquals(await b.claimReissue("google:ana", "two", 1_500, 2_500), true); // its own
+      await b.releaseReissue("github:ana", "two"); // not the holder: nothing is let go
+      assertEquals(await b.claimReissue("github:ana", "two", 1_999, 2_999), false);
+      assertEquals(await b.claimReissue("github:ana", "two", 2_000, 3_000), true); // lapsed
+      await a.releaseReissue("github:ana", "one"); // a holder past its lapse lets nothing go
+      assertEquals(await a.claimReissue("github:ana", "three", 2_100, 3_100), false);
+      await b.releaseReissue("github:ana", "two");
+      assertEquals(await a.claimReissue("github:ana", "three", 2_100, 3_100), true);
+    } finally {
+      await a.close();
+      await b.close();
+      await store.drop();
+    }
+  });
+
   /** A deleted secret is gone from every read, and a second delete finds nothing. */
   Deno.test("delete drops the row, and says whether there was one", async () => {
     const store = await s.fresh();

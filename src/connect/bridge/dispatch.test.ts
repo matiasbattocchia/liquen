@@ -15,7 +15,7 @@ import { shortId } from "../../render.ts";
 import { BRIDGES } from "../bridges.ts";
 import { DispatchError, SignedOut, Unconfirmed } from "../errors.ts";
 import { Unreached } from "../http.ts";
-import { FloodWait, Unsupported } from "./call.ts";
+import { FloodWait, NotServing, Unsupported } from "./call.ts";
 import { RETRY_BACKOFF_MS } from "../../store/sweep.ts";
 import {
   type BridgeDispatchDeps,
@@ -424,7 +424,7 @@ Deno.test("sendThrough: what may have gone out is unconfirmed; what did not keep
   const broke = await failing(() => new Response("{", { status: 200 }));
   assertEquals(class_(broke), [Unconfirmed, 504]);
   // it sent nothing: so it does this one
-  assertEquals(class_(await failing(refusal(503, "not_connected"))), [DispatchError, 503]);
+  assertEquals(class_(await failing(refusal(503, "not_connected"))), [NotServing, 503]);
   assertEquals(class_(await failing(refusal(409, "in_flight"))), [DispatchError, 503]);
   const flood = await failing(refusal(429, "rate_limited", "wait", { retry_after: 30 }));
   assert(flood instanceof FloodWait && flood.seconds === 30);

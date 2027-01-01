@@ -3947,6 +3947,18 @@ true for exec (kernel handles it), false for control (only harness/human authori
      Not the nicest (CA to manage, cert-pinning
      fights) but the most secure, with no per-service tiers and no interim mechanisms;
      rungs 1–2 above are recorded as the analysis of why they lost, not as options.
+- **A grant is re-issued by one process at a time** (`grants.ts`). Every process that
+  spends grants holds a broker of its own — main's proxy and its rooms, each connector's
+  dispatch, poll and webhook — and GitHub's user tokens and Microsoft's rotate the refresh
+  token at every use: spent twice, the second spend is refused as a revoked grant is, and
+  the account reads signed out. So the re-issue is claimed in the vault (`reissues`, one
+  statement on either engine): a row held for the issuer's round trip, never an open
+  transaction, lapsing past the issuer's timeout and the write after it, so only a holder
+  that died loses it. Under the claim the row is read again, and a token another process
+  wrote meanwhile is spent as it is; a caller that finds the claim held waits for that
+  token; a refusal is believed only of the refresh token the row still holds. A stopping
+  process settles its brokers before their vault handles close: the issuer may have
+  rotated a pair whose write has not landed, and that pair is the grant.
 - **Smuggled credentials** (the proxy's complement): the proxy protects broker-held
   secrets from the sandbox, but cannot stop NEW secrets being born inside it — e.g. the
   agent social-engineers the principal into `gh auth login` (or a pasted token) so a real

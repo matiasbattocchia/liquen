@@ -2087,6 +2087,7 @@ export async function runIngest(): Promise<() => Promise<void>> {
     );
     return async () => {
       await catchUp.settle();
+      await broker.settle();
       await creds.close();
       await log.close();
     };
@@ -2122,6 +2123,7 @@ export async function runIngest(): Promise<() => Promise<void>> {
     await Promise.allSettled(inflight);
     await stopKeeper();
     await catchUp.settle();
+    await broker.settle();
     await creds.close();
     await log.close();
   };
@@ -2160,6 +2162,7 @@ export async function runDispatch(): Promise<() => Promise<void>> {
   console.error(`[dispatch] microsoft teams: watching ${dir}/log for outbound sends`);
   return async () => {
     await stop();
+    await broker.settle();
     await creds.close();
     await log.close();
   };

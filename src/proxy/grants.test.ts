@@ -553,3 +553,251 @@ Deno.test("accessTokenFor: a microsoft grant refreshes at its app's tenant, and 
     assertEquals(calls.length, 1);
   });
 });
+
+type Vault = Awaited<ReturnType<typeof openCredentials>>;
+
+/** Two handles on one vault: two processes' views of it, a broker over each. */
+async function withTwoHandles(fn: (a: Vault, b: Vault) => Promise<void>): Promise<void> {
+  const dir = await Deno.makeTempDir();
+  await membersAt(dir, "ana", "bo");
+  const [a, b] = [await openCredentials(dir), await openCredentials(dir)];
+  try {
+    await fn(a, b);
+  } finally {
+    await a.close();
+    await b.close();
+    await Deno.remove(dir, { recursive: true });
+  }
+}
+
+/** A member's grant on the GitHub app's user leg, its access token expired. */
+async function seedUserGrant(creds: Vault): Promise<void> {
+  await creds.put({ key: "github:app:7", value: { client_id: "Iv1.abc" } });
+  await creds.put({
+    key: "github:ana",
+    value: { access_token: "ghu_0", refresh_token: "ghr_1" },
+    agentId: "ana",
+    extra: { app_id: "7", login: "ana-dev", expiry: "2020-01-01T00:00:00Z" },
+  });
+}
+
+/** GitHub's user-token endpoint as it rotates: a refresh token is spent the moment it
+ *  arrives, for a new pair answered `ms` later, and one spent before is refused as dead. */
+function rotatingIssuer(ms = 30) {
+  let live = "ghr_1";
+  let n = 0;
+  const spent: string[] = [];
+  const userToken = async (body: URLSearchParams): Promise<TokenResponse> => {
+    const token = body.get("refresh_token")!;
+    spent.push(token);
+    let answer: TokenResponse = { error: "invalid_grant", error_description: "already used" };
+    if (token === live) {
+      live = `ghr_${++n + 1}`;
+      answer = { access_token: `ghu_${n}`, refresh_token: live, expires_in: 28800 };
+    }
+    await new Promise((r) => setTimeout(r, ms));
+    return answer;
+  };
+  return { spent, userToken };
+}
+
+Deno.test("two brokers on one vault re-issue a rotating grant once, and neither signs it out", async () => {
+  await withTwoHandles(async (a, b) => {
+    await seedUserGrant(a);
+    const issuer = rotatingIssuer();
+    // main's proxy and the github connector's dispatch, each a process with its own broker
+    const proxy = createGrantBroker({ creds: a, userToken: issuer.userToken });
+    const dispatch = createGrantBroker({ creds: b, userToken: issuer.userToken });
+    const race = () =>
+      Promise.all(
+        [proxy, dispatch, proxy, dispatch].map((broker) => tokenOf(broker, "github:ana", "ana")),
+      );
+
+    assertEquals(await race(), ["ghu_1", "ghu_1", "ghu_1", "ghu_1"]);
+    assertEquals(issuer.spent, ["ghr_1"], "the refresh token is spent once");
+    assertEquals((await b.get("github:ana"))!.value.refresh_token, "ghr_2");
+
+    // the next expiry spends the rotated token, once again, whoever asks
+    await a.put({ key: "github:ana", value: {}, extra: { expiry: "2020-01-01T00:00:00Z" } });
+    assertEquals(await race(), ["ghu_2", "ghu_2", "ghu_2", "ghu_2"]);
+    assertEquals(issuer.spent, ["ghr_1", "ghr_2"]);
+    assertEquals(proxy.refusal!(proxy.issue("github:ana")), undefined);
+    assertEquals(dispatch.refusal!(dispatch.issue("github:ana")), undefined);
+  });
+});
+
+Deno.test("a broker that read the row before another re-issued it spends the token written, not the refresh token", async () => {
+  await withTwoHandles(async (a, b) => {
+    await seedUserGrant(a);
+    const issuer = rotatingIssuer(0);
+    // this process reads the expired row, and is held there while the other re-issues it
+    let resume!: () => void;
+    const held = new Promise<void>((r) => resume = r);
+    let reads = 0;
+    const slow = {
+      ...a,
+      get: async (key: string) => {
+        const row = await a.get(key);
+        if (reads++ === 0) await held;
+        return row;
+      },
+    };
+    const stale = createGrantBroker({ creds: slow, userToken: issuer.userToken });
+    const other = createGrantBroker({ creds: b, userToken: issuer.userToken });
+    const late = tokenOf(stale, "github:ana", "ana");
+    await new Promise((r) => setTimeout(r, 0));
+    assertEquals(await tokenOf(other, "github:ana", "ana"), "ghu_1");
+    resume();
+    assertEquals(await late, "ghu_1");
+    assertEquals(issuer.spent, ["ghr_1"]);
+  });
+});
+
+Deno.test("a refusal of a refresh token another writer rotated meanwhile uses the row it wrote", async () => {
+  await withTwoHandles(async (a, b) => {
+    await seedUserGrant(a);
+    // a writer that takes no claim (a process of an older release) spends the token first:
+    // the issuer refuses this broker's spend as it would a revoked grant
+    const broker = createGrantBroker({
+      creds: a,
+      userToken: async () => {
+        await b.put({
+          key: "github:ana",
+          value: { access_token: "ghu_theirs", refresh_token: "ghr_theirs" },
+          extra: { expiry: new Date(Date.now() + 28800_000).toISOString() },
+        });
+        return { error: "invalid_grant" };
+      },
+    });
+    const h = broker.issue("github:ana", "ana");
+    assertEquals(await broker.accessTokenFor(h), "ghu_theirs");
+    assertEquals(broker.refusal!(h), undefined);
+
+    // a refusal of the token the row still holds is the grant's end
+    await a.put({ key: "github:ana", value: {}, extra: { expiry: "2020-01-01T00:00:00Z" } });
+    const dead = createGrantBroker({
+      creds: a,
+      userToken: () => Promise.resolve({ error: "invalid_grant" }),
+    });
+    await assertRejects(() => tokenOf(dead, "github:ana"), SignedOut, "invalid_grant");
+  });
+});
+
+Deno.test("a re-issue another broker holds is waited out, and the claim of one that died is taken once it lapses", async () => {
+  await withTwoHandles(async (a, b) => {
+    await seedUserGrant(a);
+    const issuer = rotatingIssuer(0);
+    const t0 = Date.now();
+    assert(await b.claimReissue("github:ana", "elsewhere", t0, t0 + 60_000));
+    const broker = createGrantBroker({ creds: a, userToken: issuer.userToken });
+    const waiting = tokenOf(broker, "github:ana", "ana");
+    await new Promise((r) => setTimeout(r, 300));
+    assertEquals(issuer.spent, [], "nothing is spent while the claim is held");
+    // let go with no token written: the waiter takes the claim and re-issues
+    await b.releaseReissue("github:ana", "elsewhere");
+    assertEquals(await waiting, "ghu_1");
+
+    // a holder that died never lets go, and its claim lapses at the time it named
+    await a.put({ key: "github:ana", value: {}, extra: { expiry: "2020-01-01T00:00:00Z" } });
+    assert(await b.claimReissue("github:ana", "dead", t0, t0 + 1_000));
+    const later = createGrantBroker({
+      creds: a,
+      userToken: issuer.userToken,
+      now: () => t0 + 1_000,
+    });
+    assertEquals(await tokenOf(later, "github:ana", "ana"), "ghu_2");
+    assertEquals(issuer.spent, ["ghr_1", "ghr_2"]);
+  });
+});
+
+Deno.test("settle: the re-issue on the wire has landed in the vault when settle answers", async () => {
+  await withVault(async (creds) => {
+    await seedUserGrant(creds);
+    const issuer = rotatingIssuer(50);
+    const broker = createGrantBroker({ creds, userToken: issuer.userToken });
+    const pending = broker.accessTokenFor(broker.issue("github:ana"));
+    while (issuer.spent.length === 0) await new Promise((r) => setTimeout(r, 5));
+    await broker.settle();
+    assertEquals((await creds.get("github:ana"))!.value.refresh_token, "ghr_2");
+    assert(await creds.claimReissue("github:ana", "next", Date.now(), Date.now() + 1)); // let go
+    assertEquals(await pending, "ghu_1");
+  });
+});
+
+/** A broker in a worker of its own — its own isolate and its own handle on the vault, a
+ *  process's view — that asks for the grant's token on `go`, against the issuer at `url`.
+ *  `ready` once it is open, so the asks of several start together. */
+function brokerWorker(
+  dir: string,
+  url: string,
+): { ready: Promise<string>; go: () => Promise<string> } {
+  const code = `
+  import { openCredentials } from ${JSON.stringify(import.meta.resolve("../store/credentials.ts"))};
+  import { createGrantBroker, tokenOf } from ${JSON.stringify(import.meta.resolve("./grants.ts"))};
+  const creds = await openCredentials(${JSON.stringify(dir)});
+  const broker = createGrantBroker({
+    creds,
+    userToken: async (body) => await (await fetch(${
+    JSON.stringify(url)
+  }, { method: "POST", body })).json(),
+  });
+  self.onmessage = async () => {
+    let said;
+    try { said = await tokenOf(broker, "github:ana", "ana"); } catch (err) { said = String(err); }
+    await creds.close();
+    self.postMessage(said);
+  };
+  self.postMessage("ready");
+`;
+  const w = new Worker(URL.createObjectURL(new Blob([code], { type: "application/javascript" })), {
+    type: "module",
+  });
+  const next = () =>
+    new Promise<string>((resolve, reject) => {
+      w.onmessage = (e) => resolve(e.data);
+      w.onerror = (e) => reject(e.error ?? new Error(e.message));
+    });
+  const ready = next();
+  return {
+    ready,
+    go: async () => {
+      await ready;
+      const said = next();
+      w.postMessage("go");
+      try {
+        return await said;
+      } finally {
+        w.terminate();
+      }
+    },
+  };
+}
+
+Deno.test("brokers in four isolates, each on its own handle, spend a rotating refresh token once", async () => {
+  const dir = await Deno.makeTempDir();
+  await membersAt(dir, "ana", "bo");
+  const seeding = await openCredentials(dir);
+  await seedUserGrant(seeding);
+  const issuer = rotatingIssuer(50);
+  const server = Deno.serve(
+    { port: 0, hostname: "127.0.0.1", onListen() {} },
+    async (req) => Response.json(await issuer.userToken(new URLSearchParams(await req.text()))),
+  );
+  try {
+    const url = `http://127.0.0.1:${server.addr.port}/`;
+    const workers = [1, 2, 3, 4].map(() => brokerWorker(dir, url));
+    await Promise.all(workers.map((w) => w.ready));
+    assertEquals(await Promise.all(workers.map((w) => w.go())), [
+      "ghu_1",
+      "ghu_1",
+      "ghu_1",
+      "ghu_1",
+    ]);
+    assertEquals(issuer.spent, ["ghr_1"]);
+    assertEquals((await seeding.get("github:ana"))!.value.refresh_token, "ghr_2");
+  } finally {
+    await server.shutdown();
+    await seeding.close();
+    await Deno.remove(dir, { recursive: true });
+  }
+});

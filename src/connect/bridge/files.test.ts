@@ -7,8 +7,7 @@ import { CAN, each, fakeBridge, refusal, type Route } from "./testing.ts";
 import type { BridgeBatch, BridgeFile } from "./wire.ts";
 
 const SESSION = "700100@acme";
-const HERE = `GET /sessions/${SESSION}`;
-const AT = `${HERE}/media/m1`;
+const AT = `GET /sessions/${SESSION}/media/m1`;
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 1]);
 const bytes = () => new Response(JPEG);
 
@@ -28,8 +27,7 @@ const photo = (over: Partial<BridgeBatch> = {}): BridgeBatch => ({
   ...over,
 });
 
-/** The files of a bridge that answers `route` for the one there is, its session connected
- *  unless `over` says otherwise. */
+/** The files of a bridge that answers `route` for the one there is. */
 async function withFiles(
   route: Route,
   body: (at: {
@@ -44,7 +42,7 @@ async function withFiles(
 ) {
   const dir = await Deno.makeTempDir();
   try {
-    const { bridge, calls } = fakeBridge({ [AT]: route, [HERE]: { connected: true }, ...over });
+    const { bridge, calls } = fakeBridge({ [AT]: route, ...over });
     const storage = fileStorage(dir);
     const dropped: unknown[] = [];
     let at = 0;
@@ -96,17 +94,14 @@ Deno.test("files: one the bridge refuses is a placeholder that says what it was,
   });
 });
 
-Deno.test("files: one that does not come yet holds its batch, each try asking again, until it has failed for too long with the session connected", async () => {
-  // the platform's own failure, which a bridge of contract 2.1 words as its line down
-  for (const code of ["upstream", "not_connected"]) {
-    const silent = refusal(503, code, "no response in 1m0s");
-    await withFiles(() => silent.clone(), async ({ land, asked, dropped, fails }) => {
-      await fails(ONE_MS, "no response");
-      assertEquals([asked(), dropped.length], [20, 0]);
-      assertEquals(contentOf(await land(photo())).kind, "media_placeholder");
-      assertStringIncludes(String(dropped[0]), "a.jpg is not to be had: no response");
-    });
-  }
+Deno.test("files: one that does not come yet holds its batch, each try asking again, until it has failed for too long", async () => {
+  const silent = refusal(503, "upstream", "no response in 1m0s");
+  await withFiles(() => silent.clone(), async ({ land, asked, dropped, fails }) => {
+    await fails(ONE_MS, "no response");
+    assertEquals([asked(), dropped.length], [20, 0]);
+    assertEquals(contentOf(await land(photo())).kind, "media_placeholder");
+    assertStringIncludes(String(dropped[0]), "a.jpg is not to be had: no response");
+  });
 });
 
 Deno.test("files: one the bridge downloads as it is asked for is kept once it has come, and given up once the bridge does", async () => {
@@ -124,22 +119,20 @@ Deno.test("files: one the bridge downloads as it is asked for is kept once it ha
 });
 
 Deno.test("files: what is of the session or its line, the bridge away, and what is liquen's own say nothing of the file, however long it lasts", async () => {
-  const away = refusal(503, "not_connected", "the line is down");
-  const said: [Response, over?: Record<string, Route>][] = [
-    [refusal(401, "unauthorized", "no such token")],
-    [refusal(404, "unknown_session", "it is signed out")],
-    [refusal(429, "rate_limited", "slow down", { retry_after: 30 })],
-    [away, { [HERE]: { connected: false } }],
-    [away, { [HERE]: () => Promise.reject(new Error("nobody there")) }],
+  const said = [
+    refusal(401, "unauthorized", "no such token"),
+    refusal(404, "unknown_session", "it is signed out"),
+    refusal(429, "rate_limited", "slow down", { retry_after: 30 }),
+    refusal(503, "not_connected", "the line is down"),
   ];
-  for (const [refused, over] of said) {
+  for (const refused of said) {
     let ill = true;
     const { message } = await refused.clone().json();
     await withFiles(() => ill ? refused.clone() : bytes(), async ({ land, dropped, fails }) => {
       await fails(ONE_MS * 3, message);
       ill = false;
       assertEquals([contentOf(await land(photo())).type, dropped], ["file", []]);
-    }, over);
+    });
   }
   await withFiles(bytes, async ({ land, storage, dropped, fails }) => {
     const { put } = storage;
