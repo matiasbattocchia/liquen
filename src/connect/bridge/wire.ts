@@ -274,7 +274,7 @@ export type BridgeItem =
 export interface BridgeBatch {
   /** The account. */
   organization_address: string;
-  /** True on history, a pairing's or a read's — never on live traffic. */
+  /** True on the history a pairing brings, never on live traffic. */
   history?: boolean;
   messages?: BridgeMessage[];
   statuses?: BridgeStatus[];

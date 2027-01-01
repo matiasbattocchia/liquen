@@ -1,6 +1,6 @@
 /**
  * connect/bridge/readers.ts — what a connection's process reads by asking, one reader per
- * account and kind, following the map as the process runs.
+ * account, following the map as the process runs.
  *
  * `wanted` says what the rows ask for now, each reader under a key. `reconcile` starts the
  * ones that are missing and ends the ones nobody asks for any more: a sign-in's row starts

@@ -9,12 +9,12 @@
  * the way main stops: no new work, drain what is in flight, exit.
  *
  * Inbound is one way in (`ingest.ts`), for the pages a bridge posts to the served address and
- * for the ones asked of it (`readers.ts`): the stream of an account signed in to be asked
- * (`pull.ts`) and the history a sign-in left owed (`history.ts`). The readers follow the map:
- * at the start, when a sign-in's note lands, and every `RECONCILE_MS`. The files either
- * names are fetched from the bridge (`files.ts`). The address serves the outbound bytes too:
- * `/media/<signed>` is minted by the outbound half and verified here from the vault's key. The
- * signature IS the authorization, so the route sits BEFORE the bearer's check.
+ * for the ones asked of it, the stream of each account signed in to be asked (`pull.ts`). Its
+ * readers (`readers.ts`) follow the map: at the start, when a sign-in's note lands, and every
+ * `RECONCILE_MS`. The files either names are fetched from the bridge (`files.ts`). The address
+ * serves the outbound bytes too: `/media/<signed>` is minted by the outbound half and verified
+ * here from the vault's key. The signature IS the authorization, so the route sits BEFORE the
+ * bearer's check.
  *
  * Outbound is the posting loop (`dispatch.ts`) and the probe (`probe.ts`). Every call goes to
  * the bridge as the org states it then, on the bearer of whoever owns the account it is about
@@ -46,7 +46,6 @@ import { type Bridge, bridgeReach, runBridge } from "./child.ts";
 import { personAt } from "./contact.ts";
 import { createBridgeDispatch, sendThrough } from "./dispatch.ts";
 import { createFiles } from "./files.ts";
-import { dueOf, readHistory } from "./history.ts";
 import { createBridgeIngest } from "./ingest.ts";
 import type { BridgeKind } from "./kind.ts";
 import { grantSender } from "./pairing.ts";
@@ -143,24 +142,14 @@ export async function seam(kind: BridgeKind, deps: SeamDeps): Promise<() => Prom
     const wanted = new Map<string, Read>();
     for (const row of (await log.connections()).filter((r) => r.service === service)) {
       const session = sessionOf(row);
-      if (session === undefined) continue;
-      const deps = (what: string) => ({
+      if (session === undefined || !pulled(row)) continue;
+      const what = `the stream of ${session}`;
+      const deps = {
         bridge: () => bridgeOf(row.address),
         ingest,
-        store: log,
         onError: (err: unknown) => failing(what, err),
-      });
-      if (pulled(row)) {
-        const what = `the stream of ${session}`;
-        wanted.set(what, (signal) => pullSession(session, deps(what), signal));
-      }
-      // the rows alone say who is read, so a bridge that is away ends no reader: each asks it
-      // what it serves, and waits for its word
-      const due = dueOf(row);
-      if (due) {
-        const what = `the history of ${session} from ${due.since} to ${due.until}`;
-        wanted.set(what, (signal) => readHistory(row, session, due, deps(what), signal));
-      }
+      };
+      wanted.set(what, (signal) => pullSession(session, deps, signal));
     }
     return wanted;
   }, failing);

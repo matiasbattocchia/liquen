@@ -25,24 +25,19 @@ export interface Call {
 /** What a route answers: a JSON body, a whole response, or either worked out of the call. */
 export type Route = unknown | ((call: Call) => unknown);
 
-/** What a bridge that serves everything says it can do, the account's history by reading it
- *  once the account is in. */
+/** What a bridge that serves everything says it can do. */
 export const CAN: Capabilities = {
   contract: "2.1",
   delivery: ["push", "pull"],
   pairing: { steps: ["code", "password"] },
   filter: {},
   chats: { list: "all", join: ["link", "handle"] },
-  history: { at_pairing: false, read: "page" },
+  history: { at_pairing: true },
   members: {},
   people: {},
   media: {},
   dispatch: { sends: true },
 };
-/** The history of a bridge whose pairing brings it, as WhatsApp's. */
-export const AT_PAIRING: Capabilities["history"] = { at_pairing: true, read: null };
-/** And of one that pages it too, as Telegram's. */
-export const EITHER_WAY: Capabilities["history"] = { at_pairing: true, read: "page" };
 
 /** A bridge answering by `METHOD /path`, each call recorded; no route is a 404 with no
  *  body, as something between would answer. It serves everything (`CAN`) unless its
@@ -119,7 +114,6 @@ export function fakeDoor(
 ) {
   const account = opts.account ?? "5491100000000";
   const { bridge, calls } = fakeBridge({
-    "GET /capabilities": { ...CAN, history: AT_PAIRING },
     [`PUT /sessions/${account}@acme/filter`]: {},
     [`DELETE /sessions/${account}@acme`]: {},
     ...routes,

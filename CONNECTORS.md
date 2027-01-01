@@ -368,23 +368,20 @@ account before the sign-in, leaving out what lands whether the wire is up or not
 (imported history, the mirror's copies, an agent's sends, the door's note, the account's
 own mind surfaces), and `historySince` starts the range there, never further back than
 the connection's `historyDays`. A bridged pairing names it to the bridge as `history_since`
-(or `no_history`). WhatsApp's phone hears the ask at pairing alone, so the bridge asks it
-for the whole days back to that moment and hands over no message older. Telegram keeps its
-history on the server and its bridge pages it (`history.read`), so the pairing is asked for
-none and the connection's process reads it after, chat by chat (§3).
+(or `no_history`), and the bridge brings it on the account's stream. WhatsApp's phone hears the
+ask at pairing alone, so the bridge asks it for the whole days back to that moment and hands
+over no message older. Telegram keeps its history on the server, and the bridge asks for it
+chat by chat, the latest first.
 
-What a bridged sign-in imports is owed on the account's row until it is in (`extra.history`,
-`bridge/history.ts`). A sign-in that finds some of it owed takes the listening to have stopped
-where that began, however recent the last line heard, so `historyDays` bounds it like any
-other. The reading of Telegram's says when it is done. Of what a WhatsApp pairing brings nobody
-says when all of it is in, so it stays owed, and each pairing asks for it again; what the log
+Nobody says when all a pairing brings is in, so it stays owed on the account's row
+(`extra.history`), and the next sign-in takes the listening to have stopped where that began,
+however recent the last line heard. `historyDays` bounds it like any other, and what the log
 holds already merges by its id. An account that was removed is owed nothing: signed in again,
 its import starts at the last line heard, as any does.
 
-An import is history: it wakes nobody and brings no files. What was said while the account was
-signing in, from when the pairing was opened until its row stood, is news, whichever way it
-comes. Telegram's live lines begin at the login, and WhatsApp's phone hands over all it held
-until then as history, so on both the history can be the only one to bring those lines.
+An import is history: it wakes nobody and brings no files. What the bridge hands over live is
+news. So a line said while the account was signing in is whichever the bridge says it is: the
+ones from before its session first connected come as history.
 
 ### The address book: the service keeps it, the name carries it
 
@@ -592,7 +589,7 @@ is nobody, only when the bridge says so (`bridgeError`, `call.ts`). Of a refusal
 | `pairing.ts`, `signin.ts` | a sign-in: the pairing, followed until the account is in, and the map it writes |
 | `session.ts` | a session's standing, its rule, its end |
 | `ingest.ts`, `files.ts`, `entities.ts`, `bio.ts` | what the bridge says, read into the log: the lines, their files, a text's formatting, a stranger's about |
-| `pull.ts`, `history.ts`, `readers.ts`, `again.ts` | the reads liquen makes: a stream that is asked for, the history of an account whose bridge pages it |
+| `pull.ts`, `readers.ts`, `again.ts` | the read liquen makes: a stream that is asked for |
 | `dispatch.ts` | the agents' sends, each said once |
 | `contact.ts`, `rooms.ts` | the address book and the rooms, for main |
 | `probe.ts` | whether the bridge is there, asked about each account |
@@ -1229,19 +1226,10 @@ has its own. `liquen connect telegram [agent]`, or `--shared`, signs an account 
 code to scan (Settings → Devices → Link Desktop Device), or with `--phone` the code Telegram
 sends, then the two-step password when the account has one.
 
-**The history is read after the sign-in** (`bridge/history.ts`), since Telegram keeps it on
-the server and the bridge pages it. The bridge could bring it with the pairing too, and is told
-not to (`no_history`): it says when each chat is in and never when all are, where a reading
-ends. What is said between the pairing and the session's first connection, seconds as a rule,
-it hands over by itself all the same. The sign-in writes on the row what is owed
-(`extra.history`: from where the listening stopped, until the sign-in), and the connection's
-process reads it chat by chat behind the live lines, waiting out a rate limit for as long
-as it lasts, as `backfill`. The mark says it is read once every chat is in; a read cut short,
-by a restart or by a session that ends, begins again, and what it had brought merges by its
-id. One chat never holds the rest: refused, it is said and passed over, and so is one that goes
-on failing for twenty minutes while the session is connected and Telegram answers for another
-chat. When it answers for none, the trouble is Telegram's and the reading waits. What is
-refused of the session leaves the history owed.
+**The history takes a bridge of v0.3.0 or later.** An earlier one, where `bridgeUrl` names it,
+brings none with the pairing (`history.at_pairing`), and the account starts with its live lines.
+The bridge keeps how far it has brought each chat, so an import goes on after a restart, and it
+goes no faster than liquen takes it.
 
 **Addresses.** The connection is the account's user id. A conversation is its marked id,
 as Telegram's own clients spell it: a user's id, `-<id>` for a basic group, `-100<id>`

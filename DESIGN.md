@@ -1195,12 +1195,11 @@ removal fails them all.
 
 **A sign-in's history.** A sign-in imports what the log is missing of the account and no
 more: from where the listening stopped, the newest line the wire brought before it, never
-further back than the connection's `historyDays`. A WhatsApp pairing asks the phone for
-that range, since the phone hears the ask at pairing and never after; Telegram keeps its
-history on the server, so the connection's process reads it once the account is in. What is
-not in yet stays owed on the row, and a later sign-in begins no later than it does, within
-the same bound; an account that was removed is owed nothing. What was said while the account
-was signing in is news, not history, whichever way it comes.
+further back than the connection's `historyDays`. The pairing names that range to the bridge,
+which brings it on the account's stream. Nobody says when all of it is in, so it stays owed on
+the row, and a later sign-in begins no later than it does, within the same bound; an account
+that was removed is owed nothing. What the bridge hands over as history is history, and what it
+hands over live is news.
 
 **Who steers.** Derived from the same rows when the entry says nothing: an agent that owns
 an account — a revoked one included — is a person's, and steers itself; an agent that

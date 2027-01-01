@@ -9902,6 +9902,29 @@ Rejected: a transport per provider, where two that speak one API would each carr
 translation; and keeping reasoning by the model that wrote it, which OpenAI sorts out itself.
 It drops what another of its models sealed and says so, and the run log repeats it.
 
+### A sign-in's history comes one way, WhatsApp's and Telegram's (2027-01-01)
+
+Telegram's bridge brings the history with the pairing since v0.3.0, as WhatsApp's always did,
+and liquen had a reader of its own for it. The reader is gone: both pairings name from when,
+and the history comes on the stream.
+
+- **What comes as history is history.** A line said while the account was signing in was taken
+  out of it and made news, by when the pairing was opened and when the row stood. Nobody is
+  woken by one now, and its file stays on the platform. The person is at their phone then, and
+  the rule missed the lines of an account signed in again anyway (the open note of 2026-12-27,
+  which this closes).
+- **The row keeps one date**, from when the history was asked for (`extra.history.since`). It
+  stays owed on both, since neither bridge says when all of it is in.
+- **A Telegram account signed in again by its number is found by it.** Telegram names an
+  account by an id, so the number found no row: the whole window was asked for, and a `--self`
+  account was asked for history.
+
+**On upgrading:** a Telegram account whose history liquen was still reading keeps what it has,
+and the rest comes when it is signed in again. A `bridgeUrl` that names a Telegram bridge before
+v0.3.0 brings no history.
+
+**Not checked:** a live pairing under liquen, on either.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

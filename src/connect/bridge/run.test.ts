@@ -1,24 +1,17 @@
 import { assertEquals } from "@std/assert";
 import { socketOf } from "../../edge.ts";
-import { GRANT_NOTES } from "../../store/connections.ts";
 import { openCredentials } from "../../store/credentials.ts";
 import { type Log, openLog } from "../../store/log.ts";
 import { fileStorage } from "../../store/storage.ts";
-import type { Draft, MessageEvent } from "../../types.ts";
+import type { MessageEvent } from "../../types.ts";
 import { BRIDGES } from "../bridges.ts";
 import type { BridgeKind } from "./kind.ts";
-import { grantSender } from "./pairing.ts";
 import { seam } from "./run.ts";
-import { type Call, CAN, fakeBridge, refusal, type Route } from "./testing.ts";
+import { type Call, CAN, fakeBridge, type Route } from "./testing.ts";
 import type { BridgeBatch } from "./wire.ts";
 
 const ACCOUNT = "700100";
 const SESSION = `${ACCOUNT}@acme`;
-const history = {
-  since: "2026-12-01T00:00:00Z",
-  opened: "2026-12-19T23:58:00Z",
-  until: "2026-12-20T00:00:00Z",
-};
 
 /** A connection of `kind` running over its own log, with ana's account signed in to a bridge
  *  with these routes; `post` hands it a batch, as the bridge would. Answers what the bridge
@@ -98,18 +91,12 @@ const stranger = (i: number) => ({
   content: { type: "text" as const, kind: "text", text: "hola" },
 });
 
-Deno.test("a bridge that reads no history and tells of nobody is asked for neither, and nothing is said of it", async () => {
+Deno.test("a bridge that tells of nobody is not asked who a stranger is, and nothing is said of it", async () => {
   for (const kind of BRIDGES) {
     const { calls, said } = await running(
       kind,
-      {
-        "GET /capabilities": {
-          ...CAN,
-          history: { read: null },
-          people: undefined,
-        },
-      },
-      { history }, // owed by a sign-in to a bridge that did
+      { "GET /capabilities": { ...CAN, people: undefined } },
+      {},
       async ({ log, post }) => {
         const messages = [1, 2, 3].map(stranger);
         assertEquals(await post({ messages }), 204);
@@ -127,24 +114,23 @@ Deno.test("a bridge that reads no history and tells of nobody is asked for neith
       new Set(calls.map((c) => `${c.method} ${c.path}`)),
       new Set([`GET /sessions/${SESSION}`]),
     );
-    assertEquals(said.filter((line) => /7770001|history|who|FAILED/.test(line)), []);
+    assertEquals(said.filter((line) => /7770001|who|FAILED/.test(line)), []);
   }
 });
 
-Deno.test("a bridge that does both is asked for the history owed and for who a stranger is, whose address no line of the run log names", async () => {
+Deno.test("a bridge that tells of people is asked who a stranger is, whose address no line of the run log names", async () => {
   for (const kind of BRIDGES) {
     const { calls, said } = await running(
       kind,
       {
-        [`GET /sessions/${SESSION}/chats`]: { chats: [] },
         [`GET /sessions/${SESSION}/people/777000111`]: () =>
           Response.json({ code: "internal", message: "no" }, { status: 500 }),
       },
-      { history },
+      {},
       async ({ post }) => void await post({ messages: [stranger(1)] }),
     );
     const asked = calls.map((c) => c.path.slice(`/sessions/${SESSION}`.length));
-    assertEquals(new Set(asked), new Set(["", "/chats", "/people/777000111"]));
+    assertEquals(new Set(asked), new Set(["", "/people/777000111"]));
     const [line] = said.filter((l) => l.includes("who a stranger is"));
     assertEquals([!!line, said.some((l) => l.includes("777000111"))], [true, false]);
   }
@@ -214,55 +200,5 @@ Deno.test("a file whose type its sender wrote in characters no header takes is a
   } finally {
     listener.close();
     await serving;
-  }
-});
-
-Deno.test("a bridge that for a moment does not say what it serves ends no history being read", async () => {
-  for (const kind of BRIDGES) {
-    let says = true;
-    const reading = Promise.withResolvers<void>();
-    const page = Promise.withResolvers<void>();
-    const { calls } = await running(
-      kind,
-      {
-        "GET /capabilities": () => says ? CAN : refusal(503, "not_connected"),
-        [`GET /sessions/${SESSION}/chats`]: {
-          chats: [{ address: "777000111", kind: "direct" }],
-        },
-        [`GET /sessions/${SESSION}/chats/777000111/messages`]: async () => {
-          reading.resolve();
-          await page.promise;
-          return { batch: { organization_address: ACCOUNT, messages: [] } };
-        },
-      },
-      { history },
-      async ({ log }) => {
-        await reading.promise;
-        says = false;
-        // a sign-in's note, on which the readers are brought in line with the rows
-        await log.publish({
-          ts: new Date().toISOString(),
-          type: "message",
-          envelope: {
-            service: kind.service,
-            connection_address: ACCOUNT,
-            conversation: { address: GRANT_NOTES },
-            sender: { address: grantSender(kind.service) },
-          },
-          parts: [{ type: "text", kind: "text", text: "connected" }],
-        } as Draft);
-        await new Promise((r) => setTimeout(r, 100));
-        page.resolve();
-        const read = async () => {
-          const row = await log.connection(kind.service, ACCOUNT);
-          return (row?.extra?.history as { read?: string }).read;
-        };
-        for (let i = 0; i < 100 && await read() === undefined; i++) {
-          await new Promise((r) => setTimeout(r, 20));
-        }
-        assertEquals(await read(), history.until);
-      },
-    );
-    assertEquals(calls.filter((c) => c.path.endsWith("/chats")).length, 1);
   }
 });

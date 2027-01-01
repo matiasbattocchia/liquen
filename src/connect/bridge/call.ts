@@ -52,8 +52,8 @@ export interface Capabilities {
   filter?: unknown;
   /** `join`: by what a chat is joined, `link` and `handle`. */
   chats?: { list?: string; join?: string[] };
-  /** Whether a pairing brings the account's history by itself, and how it is read after. */
-  history?: { at_pairing?: boolean; read?: string | null };
+  /** Whether a pairing brings the account's history. */
+  history?: { at_pairing?: boolean };
   members?: unknown;
   people?: unknown;
   media?: unknown;
@@ -61,7 +61,7 @@ export interface Capabilities {
 }
 
 /** Whether `need` is among what a bridge can do: a key, one under it, or a word of its list
- *  (`people`, `history.read`, `delivery.pull`). */
+ *  (`people`, `history.at_pairing`, `delivery.pull`). */
 export function serves(can: Capabilities, need: string): boolean {
   let at: unknown = can;
   for (const key of need.split(".")) {

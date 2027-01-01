@@ -3,18 +3,17 @@
  * whose a failure is.
  *
  * What a bridge owes a session it keeps until it is taken, so nothing it hands over is tried
- * again here: the item is refused, and it comes again. Two reads are liquen's own, and nobody
- * repeats them for it: the stream of a session signed in to be asked (`pull.ts`) and the
- * history of an account's chats (`history.ts`). A failure of either is waited out, twice as
- * long each time up to `RETRY_CAP_MS`, or for as long as the bridge says (`FloodWait`). A
- * refusal is the bridge's last word, and is thrown.
+ * again here: the item is refused, and it comes again. One read is liquen's own, and nobody
+ * repeats it for it: the stream of a session signed in to be asked (`pull.ts`). A failure of it
+ * is waited out, twice as long each time up to `RETRY_CAP_MS`, or for as long as the bridge
+ * says (`FloodWait`). A refusal is the bridge's last word, and is thrown.
  *
- * A session has many things to ask for, the history of each chat and each file, and one that
- * is not to be had must not hold the rest (`askFor`). A refusal of it lets it go, and so does
- * any other failure once it has lasted `ONE_MS` as the thing's own (`itsOwn`), the session
- * connected at each. What is said of the session (`ofSession`), and whatever fails while the
- * session is not connected or its bridge does not answer, is no word on the thing: it is
- * waited for, however long that lasts, and its failures are counted from the start again.
+ * A session has many files to ask for, and one that is not to be had must not hold the rest
+ * (`askFor`). A refusal of it lets it go, and so does any other failure once it has lasted
+ * `ONE_MS` as the thing's own (`itsOwn`), the session connected at each. What is said of the
+ * session (`ofSession`), and whatever fails while the session is not connected or its bridge
+ * does not answer, is no word on the thing: it is waited for, however long that lasts, and its
+ * failures are counted from the start again.
  */
 
 import { DispatchError } from "../errors.ts";

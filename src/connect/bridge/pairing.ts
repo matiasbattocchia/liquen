@@ -36,7 +36,6 @@ import { refused } from "./again.ts";
 import { answerOf, type Capabilities, serves, speaking, Unsupported } from "./call.ts";
 import { type Bridge, bridgeReach } from "./child.ts";
 import { type BridgeConfig, bridgeConfig, ingestUrlOf } from "./config.ts";
-import { imports, owedOf, readable } from "./history.ts";
 import type { BridgeKind } from "./kind.ts";
 import { endSession, hear, ruleOf, selfOf } from "./session.ts";
 
@@ -101,23 +100,26 @@ export interface Pairing {
   error?: string;
 }
 
-/** The account a pairing will most likely land as, where a number names it: the one it is
- *  for, else the phone on its agent's row, else the one account of the service its agent
- *  owns. */
+/** The account a pairing will most likely land as: the standing one with the number it is for,
+ *  or with the one on its agent's row, else the number itself, which is what WhatsApp calls an
+ *  account; with no number, the one account of the service its agent owns. */
 async function guessed({ kind, log }: Door, { agent, phone }: Asked): Promise<string | undefined> {
-  if (phone) return digits(phone);
-  if (!agent) return undefined;
-  const declared = (await log.agents()).find((a) => a.agentId === agent)?.phone;
-  if (declared) return digits(declared);
-  const own = (await log.connections()).filter((c) =>
-    c.service === kind.service && c.agentId === agent
-  );
+  const number = phone ?? (agent && (await log.agents()).find((a) => a.agentId === agent)?.phone);
+  if (!number && !agent) return undefined;
+  const standing = (await log.connections()).filter((c) => c.service === kind.service);
+  if (number) {
+    const its = standing.find((c) => (c.extra?.phone ?? c.address) === digits(number));
+    return its?.address ?? digits(number);
+  }
+  const own = standing.filter((c) => c.agentId === agent);
   return own.length === 1 ? own[0].address : undefined;
 }
 
 /** Where the history a sign-in at `at` imports begins (`connect/history.ts`): where the
- *  listening stopped on `account`, which is where what an earlier sign-in left owed begins if
- *  that is before, and no further back than `historyDays`; undefined for none. */
+ *  listening stopped on `account`, which is where the history an earlier sign-in asked for
+ *  begins if that is before, and no further back than `historyDays`; undefined for none.
+ *  Nobody says when all a pairing brings is in, so what one asked for stays owed
+ *  (`extra.history`) until the account is removed. */
 async function historyFrom(
   { kind: { service }, cfg, log }: Door,
   account: string | undefined,
@@ -125,22 +127,21 @@ async function historyFrom(
 ): Promise<string | undefined> {
   if (cfg.historyDays === 0) return undefined;
   const heard = account ? await heardUntil(log, service, account, at) : undefined;
-  const owed = account ? owedOf(await log.connection(service, account)) : undefined;
+  const row = account ? await log.connection(service, account) : undefined;
+  const owed = row?.deletedAt ? undefined : row?.extra?.history as { since: string } | undefined;
   const stopped = heard && owed && owed.since < heard ? owed.since : heard;
   return historySince(at, cfg.historyDays, stopped);
 }
 
-/** The history a pairing asks for, where it brings the account's by itself: what the log is
- *  missing of the account it will most likely land as, the whole window when nothing says
- *  which that is, and none for an account kept to its chat with itself, nor where it is read
- *  once the account is in (`history.ts`). */
+/** The history a pairing asks for: what the log is missing of the account it will most likely
+ *  land as, the whole window when nothing says which that is, and none for an account kept to
+ *  its chat with itself. A bridge whose pairings bring none is asked for nothing. */
 async function historyAsked(
   door: Door,
   asked: Asked,
   can: Capabilities,
 ): Promise<Record<string, unknown>> {
   if (!can.history?.at_pairing) return {};
-  if (readable(can)) return { no_history: true };
   const { kind, log } = door;
   const account = await guessed(door, asked);
   const since = await modeFor(log, kind.service, account, asked.mode) === "self"
@@ -244,8 +245,8 @@ export async function follow(
 
 /** An account that is in, written: its session's rule, the anchor row, the owner's
  *  membership, its name, the note. `opened` is when the pairing was: what the log heard of
- *  the account by then is where its history begins, and what is said of it since is news.
- *  Answers the account as a person knows it. One that cannot be written is dropped. */
+ *  the account by then is where its history begins. Answers the account as a person knows it.
+ *  One that cannot be written is dropped. */
 export const land = (
   door: Door,
   paired: Paired,
@@ -263,7 +264,7 @@ async function written(
   const { service, label } = kind;
   const phone = said ?? given;
   const mode = await modeFor(log, service, address, asked);
-  const since = mode === "self" || !imports(await speaking(bridge, kind))
+  const since = mode === "self" || !(await speaking(bridge, kind)).history?.at_pairing
     ? undefined
     : await historyFrom(door, address, opened);
   await hear(bridge, session, mode === "self");
@@ -281,9 +282,9 @@ async function written(
       organization_id: tenantOf(root, cfg),
       delivery: cfg.delivery,
       ...(agent ? { mirrors: { self: address } } : {}),
-      // one that imports none leaves what an earlier one is owed (`history.ts`), save to an
+      // one that imports none leaves what an earlier one is owed (`historyFrom`), save to an
       // account removed since
-      ...(since ? { history: { since, opened, until: now } } : removed ? { history: null } : {}),
+      ...(since ? { history: { since } } : removed ? { history: null } : {}),
     },
   }, mode);
   if (agent) {

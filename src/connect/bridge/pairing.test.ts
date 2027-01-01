@@ -13,16 +13,7 @@ import { FloodWait } from "./call.ts";
 import { ingestUrlOf } from "./config.ts";
 import type { BridgeKind } from "./kind.ts";
 import { follow, land, openPairing, type Pairing, settle, type Step } from "./pairing.ts";
-import {
-  AT_PAIRING,
-  type Call,
-  CAN,
-  each,
-  EITHER_WAY,
-  fakeDoor,
-  refusal,
-  type Route,
-} from "./testing.ts";
+import { type Call, CAN, each, fakeDoor, refusal, type Route } from "./testing.ts";
 
 const [WHATSAPP, TELEGRAM] = BRIDGES;
 
@@ -145,6 +136,24 @@ Deno.test("openPairing: history from where the listening stopped on its number, 
   }
 });
 
+Deno.test("openPairing: an account is found by its number where the platform calls it something else, whoever gives the number", async () => {
+  const heard = new Date(Date.now() - 86_400_000).toISOString();
+  const { address, phone } = ACCOUNT.telegram;
+  const row = { service: "telegram", address, agentId: "ana" };
+  const other = { ...row, address: "700999", extra: { phone: "5491100000999" } };
+  for (const by of [{ asked: phone }, { declared: phone }]) {
+    const signIn = async (extra: Record<string, unknown>) => {
+      const rows = [other, { ...row, extra: { phone, ...extra } }];
+      const w = world(TELEGRAM, {}, { heard, rows, phone: by.declared });
+      await openPairing(w.door, { agent: "ana", phone: by.asked });
+      return { body: asks(w.calls, "POST /sessions")[0]!, read: w.read };
+    };
+    const { body, read } = await signIn({});
+    assertEquals([body.history_since, read[0].connection], [heard, address]);
+    assertEquals((await signIn(modeMarks("self"))).body.no_history, true);
+  }
+});
+
 Deno.test("follow: what the pairing shows as it changes, until the account is in", async () => {
   const { door } = world(WHATSAPP, {
     "GET /sessions/pending/p1": each(pending({ qr_code: "qr-two" }), paired(WHATSAPP)),
@@ -256,11 +265,8 @@ Deno.test("land: a member's account is one row at its address, theirs, with its 
     ]);
     const { connected_at, history, ...extra } = w.connections[0].extra!;
     assertEquals(typeof connected_at, "string");
-    assertEquals(history, {
-      since: new Date(Date.parse(NOW) - 60 * 86_400_000).toISOString(),
-      opened: NOW,
-      until: connected_at,
-    });
+    const since = new Date(Date.parse(NOW) - 60 * 86_400_000).toISOString();
+    assertEquals(history, { since });
     assertEquals([{ ...w.connections[0], extra }], [{
       service: kind.service,
       address,
@@ -391,71 +397,44 @@ Deno.test("land: a shared account is nobody's: a credentialed row, no membership
   }
 });
 
-Deno.test("a sign-in that finds history still owed keeps its start, within historyDays, and one of an account removed since is owed nothing", async () => {
+Deno.test("a sign-in asks from where an earlier one did, within historyDays, and one of an account removed since from where the listening stopped", async () => {
   const at = Date.now();
   const day = (n: number) => new Date(at - n * 86_400_000).toISOString();
   const NOW = day(0);
   const heard = day(1);
-  const mark = { since: day(20), opened: day(10), until: day(9) };
+  const history = { since: day(20) };
   for (const kind of BRIDGES) {
-    const { address, phone } = ACCOUNT[kind.service];
-    const brings = kind === WHATSAPP;
-    const can = { "GET /capabilities": { ...CAN, ...(brings ? { history: AT_PAIRING } : {}) } };
+    const { address } = ACCOUNT[kind.service];
     const signIn = async (extra: Record<string, unknown>, mode?: Mode, deletedAt?: string) => {
       const row = { service: kind.service, address, agentId: "ana", extra, deletedAt };
-      const w = world(kind, can, { heard, phone, rows: [row] });
+      const w = world(kind, {}, { heard, rows: [row] });
       await openPairing(w.door, { agent: "ana", ...(mode ? { mode } : {}) });
       const [asked] = asks(w.calls, "POST /sessions");
       const account = { address, session: `${address}@acme` };
       await land(w.door, account, { agent: "ana", ...(mode ? { mode } : {}) }, NOW);
-      const { history, connected_at } = w.connections[0].extra!;
-      return { asked: asked!.history_since, history, connected_at };
+      return { asked: asked!.history_since, owed: w.connections[0].extra!.history };
     };
-    // none owed: from where the listening stopped
-    for (const extra of [{}, { history: { ...mark, read: mark.until } }]) {
-      const { asked, history, connected_at } = await signIn(extra);
-      assertEquals(history, { since: heard, opened: NOW, until: connected_at });
-      assertEquals(asked, brings ? heard : undefined); // where the pairing brings it
-    }
-    // some of it owed: lines heard since say nothing of what was not brought
-    const { asked, history, connected_at } = await signIn({ history: mark }, "others");
-    assertEquals(history, { since: mark.since, opened: NOW, until: connected_at });
-    assertEquals(asked, brings ? mark.since : undefined);
+    // none asked for before: from where the listening stopped
+    assertEquals(await signIn({}), { asked: heard, owed: { since: heard } });
+    // lines heard since say nothing of what was not brought
+    assertEquals(await signIn({ history }, "others"), { asked: history.since, owed: history });
     // and one that imports none leaves it owed as it was
-    assertEquals((await signIn({ history: mark }, "self")).history, undefined);
+    assertEquals(await signIn({ history }, "self"), { asked: undefined, owed: undefined });
     // however long it was owed, a sign-in asks no further back than the window
-    const old = await signIn({ history: { ...mark, since: day(425) } });
-    assertEquals((old.history as { since: string }).since, day(60));
-    if (brings) assertEquals(Date.parse(String(old.asked)) - Date.parse(day(60)) < 60_000, true);
+    const old = await signIn({ history: { since: day(425) } });
+    assertEquals(old.owed, { since: day(60) });
+    assertEquals(Date.parse(String(old.asked)) - Date.parse(day(60)) < 60_000, true);
     // what was owed of an account that was removed is owed no more
-    const again = await signIn({ history: mark }, undefined, day(2));
-    assertEquals((again.history as { since: string }).since, heard);
-    assertEquals(again.asked, brings ? heard : undefined);
-    assertEquals((await signIn({ history: mark }, "self", day(2))).history, null);
+    assertEquals((await signIn({ history }, undefined, day(2))).owed, { since: heard });
+    assertEquals((await signIn({ history }, "self", day(2))).owed, null);
   }
 });
 
-Deno.test("a sign-in to a bridge that pages the history asks its pairing for none, where it can bring it too, and owes it to be read", async () => {
-  const heard = new Date(Date.now() - 86_400_000).toISOString();
-  for (const kind of BRIDGES) {
-    const { address, phone } = ACCOUNT[kind.service];
-    for (const [history, none] of [[EITHER_WAY, true], [CAN.history, undefined]] as const) {
-      const w = world(kind, { "GET /capabilities": { ...CAN, history } }, { heard, phone });
-      await openPairing(w.door, { agent: "ana" });
-      const [body] = asks(w.calls, "POST /sessions");
-      assertEquals([body!.history_since, body!.no_history], [undefined, none]);
-      await land(w.door, { address, session: `${address}@acme` }, { agent: "ana" }, NOW);
-      const { history: owed, connected_at } = w.connections[0].extra!;
-      assertEquals(owed, { since: heard, opened: NOW, until: connected_at });
-    }
-  }
-});
-
-Deno.test("a sign-in to a bridge that hands over no history, whichever way, is asked for none and owes none", async () => {
+Deno.test("a sign-in to a bridge whose pairings bring no history is asked for none and owes none", async () => {
   for (const kind of BRIDGES) {
     const { address } = ACCOUNT[kind.service];
     const w = world(kind, {
-      "GET /capabilities": { ...CAN, history: { read: null } },
+      "GET /capabilities": { ...CAN, history: { at_pairing: false } },
     });
     await openPairing(w.door, { agent: "ana" });
     const [body] = asks(w.calls, "POST /sessions");
