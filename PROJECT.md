@@ -6957,9 +6957,8 @@ Open:
 ### Witnesses, and a Teams DM with an org account (2026-09-27) — NEVER MERGED
 
 Two pieces of work written on 26 and 27 Sep never reached main, whether forgotten or
-abandoned. They stood uncommitted in a worktree until 13 Nov, and branch `teams-alias`
-(c90c73b) now holds them as they were. It starts from f7a0abb, far behind main, so it is a
-reference to read, not a patch to apply. Its PROJECT and DESIGN text tells the whole of it.
+abandoned, and their code is not kept: main answered both needs another way. This is the
+record of them.
 
 - **A principal's Teams DM with an org account as a mind surface.** The first line a
   member sends in a oneOnOne with the org account records the chat on the account's row,
