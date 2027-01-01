@@ -136,7 +136,9 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS events_external ON events (external_id)
   WHERE external_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS events_conv ON events (conversation_address);
+-- a room's rows in the log's order, for a read that names a room
+CREATE INDEX IF NOT EXISTS events_room ON events (conversation_address, id);
+DROP INDEX IF EXISTS events_conv;
 CREATE INDEX IF NOT EXISTS events_timestamp ON events (timestamp);
 CREATE INDEX IF NOT EXISTS events_session ON events (session_id);
 CREATE INDEX IF NOT EXISTS events_agent ON events (agent_id);

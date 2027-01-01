@@ -9962,6 +9962,20 @@ over no files, to which none of this matters. One that hands them over and words
 failure as `not_connected` has the file waited for until it comes or is refused, and the lines
 behind it wait too: a newer release of the bridge is the way out.
 
+### A think read every message of the org for each of its rooms (2027-01-01) — FIXED
+
+On a 183 MB log of 120,931 rows, the `<before>` lines of one think took 2.1 s of main's thread:
+17 rooms, about 130 ms each, whatever a room held. A store has no statistics, so SQLite took
+`events_ref` for its `type` and walked every message there is, where the room had an index of
+its own.
+
+- **The room's index carries the id** (`events_room`, in the place of `events_conv`), and the
+  planner takes it with no statistics to go by. The same 17 reads take 112 ms. It is laid at the
+  next open, in 0.3 s on that log, and costs 4.5 MB more than the one it replaces.
+- **Rejected:** `ANALYZE`, which does as well (102 ms) for as long as somebody runs it; and
+  `events_ref` with its columns turned around, which costs nothing and leaves the sweep of open
+  asks, which reads by type alone, unfinished after 50 s.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones
