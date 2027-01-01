@@ -43,5 +43,6 @@ export async function retain(
 /** A pass as the run log says it: counts, never content. */
 export function retainedLine(days: number, e: Expired): string {
   return `[retention] past ${days} day${days === 1 ? "" : "s"}: ${e.cleared} row(s) cleared, ` +
-    `${e.kept} kept for what still reads them, ${e.egress} egress request(s) deleted`;
+    `${e.kept} kept for what still reads them, ${e.egress} egress and ${e.requests} model ` +
+    `request(s) deleted`;
 }

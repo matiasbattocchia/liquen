@@ -187,6 +187,32 @@ CREATE TABLE IF NOT EXISTS egress (
 );
 CREATE INDEX IF NOT EXISTS egress_created ON egress (created_at);
 
+-- the models' requests (requests.ts): a body keeps the order of its keys, so it is text
+CREATE TABLE IF NOT EXISTS requests (
+  id         ${T} PRIMARY KEY,
+  created_at ${T} NOT NULL,
+  agent_id   ${T},
+  turn_id    ${T},
+  kind       ${T},
+  provider   ${T},
+  version    ${T},
+  since      ${T} NOT NULL,
+  hash       ${T} NOT NULL,
+  body       ${T} NOT NULL,
+  drawn      ${T},
+  answer     ${T}
+);
+CREATE UNIQUE INDEX IF NOT EXISTS requests_step ON requests (turn_id, hash)
+  WHERE turn_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS requests_since ON requests (since);
+CREATE TABLE IF NOT EXISTS blocks (
+  n     bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  hash  ${T} NOT NULL UNIQUE,
+  since ${T} NOT NULL,
+  body  bytea NOT NULL
+);
+CREATE INDEX IF NOT EXISTS blocks_since ON blocks (since);
+
 CREATE TABLE IF NOT EXISTS locks (
   name   ${T} PRIMARY KEY,
   born   bigint NOT NULL,

@@ -384,7 +384,8 @@ const SYSTEM: Entry[] = [
     value: DEFAULT_RETENTION_DAYS,
     doc: "how many days the log keeps what was said: once a day, a row both stamped and " +
       "written longer ago than that loses its words, files and transcript and keeps who, " +
-      "where and when, and the egress proxy's requests as old are deleted; an agent's " +
+      "where and when, the egress proxy's requests as old are deleted, and so is every kept " +
+      "model request that carries such a row; an agent's " +
       "window, a send still going out, an ask still open and a calendar event still to " +
       "come are kept whatever their age, and spend is never cleared; null ⇒ the log keeps " +
       "everything",

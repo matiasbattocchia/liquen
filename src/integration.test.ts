@@ -46,6 +46,9 @@ async function laid(root: string): Promise<void> {
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Emission, ModelTransport } from "./mu.ts";
 import { canned, members, scripted } from "./testing.ts";
+import { kept } from "./transport/kept.ts";
+import { rebuilt } from "./rebuilt.ts";
+import { filled } from "./store/requests.ts";
 import { describeAsk } from "./describe.ts";
 import { shortId, textOf } from "./render.ts";
 import { answer, answerRows, isRefusal, refusalText, type Said } from "./verdict.ts";
@@ -212,12 +215,24 @@ async function scenario(
   const preloaded: Event[] = [];
   for (const e of preload) preloaded.push((await log.publish(e))!);
   const { transport, calls } = scripted(script);
-  const main = fanOut({ ...CONFIG, ...config }, log, {
+  const own: XiPorts = {
     log,
     docs: await docsAt(`${dir}/docs`),
     transport,
     exec: { echo: echoTool },
     ...ports,
+  };
+  const requests: Promise<string>[] = [];
+  const main = fanOut({ ...CONFIG, ...config }, log, {
+    ...own,
+    transport: kept(own.transport, {
+      ...log,
+      keepRequest: (r) => {
+        const id = log.keepRequest(r);
+        requests.push(id);
+        return id;
+      },
+    }, { agentId: config.agentId ?? CONFIG.agentId }),
   });
   try {
     await fn({
@@ -227,6 +242,17 @@ async function scenario(
       publishAll: (es) => log.publish(es),
       preloaded,
     });
+    await main.stop();
+    // whatever a scenario makes an agent read, each of its thinks draws again to what it was
+    for (const id of await Promise.all(requests)) {
+      const was = (await log.keptRequest(id))!;
+      if (was.kind !== "think") continue;
+      const load = own.media ?? (() => Promise.resolve(null));
+      assertEquals(
+        JSON.stringify(await rebuilt(own.log, was, load)),
+        JSON.stringify(await filled(was.params, load)),
+      );
+    }
   } finally {
     await main.stop();
     await log.close();

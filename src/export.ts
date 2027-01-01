@@ -13,6 +13,7 @@
 
 import type { Event, Json, SessionRef, ToolResultEvent, ToolUseEvent } from "./types.ts";
 import type { UsageRow } from "./store/log.ts";
+import type { KeptRequest, Requests } from "./store/requests.ts";
 import type { ExecRecord } from "./xi.ts";
 import { describeCall, lineOf } from "./describe.ts";
 import { errorTextOf, hhmm, ownVoice, shortId, textOf, unloadOf } from "./render.ts";
@@ -52,6 +53,33 @@ export async function seekTurn(
   prices?: Price[],
 ): Promise<Turn | undefined> {
   for await (const t of walkTurns(log, ref, { prices })) if (findTurn([t], key)) return t;
+}
+
+/** The model request `key` names (store/requests.ts): its own id; its step's; the id of a row
+ *  the step wrote, a call's being the `LIQUEN_JOB` its command ran with; or, in the session
+ *  `ref`, what `findTurn` takes, a turn standing for its first step and `last` for the last. */
+export async function seekRequest(
+  log: TurnReader & Pick<Requests, "keptRequest">,
+  ref: SessionRef,
+  key: string,
+): Promise<KeptRequest> {
+  const row = await log.keptRequest(key) ?? await rowById(log, key);
+  if (row && "params" in row) return row;
+  let step = row?.payload?.turn_id;
+  if (typeof step !== "string") {
+    const turn = await seekTurn(log, ref, key);
+    if (!turn) {
+      throw new Error(
+        `no request, step or call "${key}" in ${sessionAddress(ref.agentId, ref.id)}: ` +
+          "`liquen log tool-calls` lists the steps",
+      );
+    }
+    step = turn.steps.find((s) => s === key || shortId(s) === key) ??
+      turn.steps.at(key === "last" ? -1 : 0)!;
+  }
+  const kept = await log.keptRequest(step);
+  if (!kept) throw new Error(`the request of step ${step} is not kept`);
+  return kept;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

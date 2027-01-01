@@ -90,6 +90,9 @@ Deno.test("a view takes the shared filters and its own flags, and refuses anothe
   );
   assertThrows(() => parseLogArgs("errors", ["--kind", "nope"], "UTC"), Error, "--kind is one of");
   assertThrows(() => parseLogArgs("spend", ["--by", "week"], "UTC"), Error, "--by is one of");
+  assertEquals(parseLogArgs("request", ["3f2a1b", "--json"], "UTC").key, "3f2a1b");
+  assertThrows(() => parseLogArgs("request", [], "UTC"), Error, "which one?");
+  assertThrows(() => parseLogArgs("turns", ["3f2a1b"], "UTC"), Error, "unknown argument 3f2a1b");
   assertThrows(() => parseLogArgs("logs", [], "UTC"), Error, 'no view "logs"');
   assertThrows(
     () => parseLogArgs("turns", ["--since", "1h", "--until", "2h"], "UTC", now),

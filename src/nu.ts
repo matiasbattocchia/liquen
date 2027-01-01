@@ -19,6 +19,7 @@ import type {
   Draft,
   Emit,
   Event,
+  EventId,
   Extra,
   MessageEvent,
   Session,
@@ -28,7 +29,7 @@ import type {
 } from "./types.ts";
 import type { DocEntry } from "./store/docs.ts";
 import type { MediaBlock } from "./store/media.ts";
-import { newId } from "./store/id.ts";
+import { newId, timeOf } from "./store/id.ts";
 import { LOCAL_CONNECTION, sessionAddress } from "./session.ts";
 import { buildSummary, pinnedCut } from "./compact.ts";
 import type { CacheKind } from "./transport/mod.ts";
@@ -53,6 +54,7 @@ import {
   type ModelTransport,
   mu,
   retryable,
+  type Source,
   type StepInput,
   type StepResult,
 } from "./mu.ts";
@@ -166,6 +168,8 @@ export interface TurnInput {
   media?: ReadonlyMap<string, MediaBlock>;
   /** Each room's past below the checkpoint's floor, for its `<before>` (§5): xi reads it. */
   before?: BeforePool;
+  /** The floor xi read a window with no checkpoint from (`AgentConfig.since`). */
+  floor?: string;
   /** Who is one of us (§4, §5): names and principals, read off the registry by xi. */
   roster?: Roster;
   /** The account behind each surface, by address — the name the service shows for it,
@@ -191,6 +195,22 @@ function turnOf(input: TurnInput, transport: ModelTransport) {
     agentId: config.agentId,
     conversation: sessionAddress(config.agentId, config.sessionId),
   };
+  const source = (now: string): Source => ({
+    since: oldestOf(input) ?? now,
+    ...(input.media?.size ? { media: input.media } : {}),
+    drawn: {
+      session: config.sessionId,
+      ...(input.events.length ? { through: input.events.at(-1)!.id } : {}),
+      ...(input.floor ? { floor: input.floor } : {}),
+      now,
+      zone: config.timezone,
+      ambient: input.ambient,
+      roster: input.roster,
+      connections: input.connections,
+      compactAt: config.compactAt,
+      keepRecent: config.keepRecent,
+    } satisfies Drawn,
+  });
   // one session, one place: thinking, calls and the closing message all land in the
   // conversation the session speaks in (§4) — the internal ones are simply not delivered.
   const here = {
@@ -245,7 +265,14 @@ function turnOf(input: TurnInput, transport: ModelTransport) {
         return { ...res, tries, ...(refused.size ? { unreadable: [...refused] } : {}) };
       }
       refused.add(uri);
-      current = { ...current, messages: redraw!(refused) };
+      const { source: from } = current;
+      current = {
+        ...current,
+        messages: redraw!(refused),
+        ...(from
+          ? { source: { ...from, drawn: { ...from.drawn, unreadable: [...refused] } } }
+          : {}),
+      };
     }
   };
 
@@ -267,7 +294,41 @@ function turnOf(input: TurnInput, transport: ModelTransport) {
     bins: input.bins,
   };
 
-  return { session, here, turnId, attempt, env };
+  return { session, here, turnId, attempt, env, source };
+}
+
+/** What a request was drawn from beside the log's rows, its own system and its own tools:
+ *  with those, what draws it again (`rebuilt.ts`). Names the session and the window's two
+ *  ends, and holds what was live when it was read. */
+export interface Drawn {
+  session: string;
+  /** The last event the window held. */
+  through?: EventId;
+  /** The floor a window with no checkpoint opens on (`AgentConfig.since`). */
+  floor?: string;
+  now: string;
+  zone?: string;
+  ambient?: string[];
+  roster?: Roster;
+  connections?: Record<string, string>;
+  compactAt?: number;
+  keepRecent?: number;
+  /** The files left out after the provider refused them in this same step. */
+  unreadable?: string[];
+}
+
+/** The moment of the oldest line this turn reads: the later of its event time and its landing,
+ *  which is what the retention counts a row from (store/retention.ts). A row already expired
+ *  holds no words to date. */
+function oldestOf({ events, before }: TurnInput): string | undefined {
+  let oldest = Infinity;
+  for (
+    const e of [...events, ...before?.rows ?? [], ...before?.refs ?? [], ...before?.home ?? []]
+  ) {
+    if (e.status?.expired_at) continue;
+    oldest = Math.min(oldest, Math.max(Date.parse(e.ts), timeOf(e.id)));
+  }
+  return Number.isFinite(oldest) ? new Date(oldest).toISOString() : undefined;
 }
 
 /** What render reads for this invocation — the think's request, and the checkpoint's: the
@@ -315,7 +376,7 @@ export async function checkpoint(
   emit?: Emit,
 ): Promise<TurnOutput> {
   const { config } = input;
-  const { session, turnId, attempt, env } = turnOf(input, transport);
+  const { session, turnId, attempt, env, source } = turnOf(input, transport);
   const now = new Date().toISOString();
   const draw = (archive: Archive, unreadable?: ReadonlySet<string>) =>
     render({ ...renderInput(input, session, env, now, unreadable), archive }).messages;
@@ -340,7 +401,7 @@ export async function checkpoint(
     signal: input.signal,
   }, async (step) => {
     const res = await attempt(
-      { ...step, kind: "checkpoint" },
+      { ...step, kind: "checkpoint", source: source(now) },
       emit && ((d) => emit(d.kind === "text" ? { ...d, kind: "checkpoint" } : d)),
       drawn && ((u) => draw(drawn!, u)),
     );
@@ -362,7 +423,7 @@ export async function nu(
 ): Promise<TurnOutput> {
   const { config } = input;
   const self = { id: config.agentId, session_id: config.sessionId };
-  const { session, here, turnId, attempt, env } = turnOf(input, transport);
+  const { session, here, turnId, attempt, env, source } = turnOf(input, transport);
   const ts = () => new Date().toISOString();
   // what the request this error ends read through: the same horizon a step records (§5)
   const horizon = input.events.at(-1)?.id;
@@ -391,6 +452,7 @@ export async function nu(
       tools: input.tools,
       turnId,
       kind: "think",
+      source: source(now),
       signal: input.signal,
     },
     emit,

@@ -23,6 +23,7 @@
     "./whatsapp-bridge": "./src/commands/whatsapp-bridge.ts",
     "./telegram-bridge": "./src/commands/telegram-bridge.ts",
     "./log": "./src/commands/log.ts",
+    "./replay": "./src/commands/replay.ts",
     "./vault": "./src/commands/vault.ts"
   },
   "publish": {
@@ -69,6 +70,7 @@
     "connect": "deno run -A --env-file=.env src/connect/connect.ts",
     "status": "deno run -A --env-file=.env src/connect/status.ts",
     "log": "deno run -A --env-file=.env src/log.ts",
+    "replay": "deno run -A --env-file=.env src/replay.ts",
     "vault": "deno run -A --env-file=.env src/vault.ts",
     "proxy": "deno run -A --env-file=.env src/proxy/proxy.ts",
     "run:slack": "deno run -A --env-file=.env src/connect/slack/run.ts",

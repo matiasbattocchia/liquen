@@ -33,27 +33,47 @@ export function signed(name: ProviderName, transport: ModelTransport): ModelTran
   };
 }
 
-/** The messages with `name`'s own reasoning in them, its seals as the provider wrote them. A
- *  message that held nothing but another's reasoning goes with it: no wire takes an empty one. */
+/** The messages with `name`'s own reasoning in them, its seals as the provider wrote them. */
 export function own(
   name: ProviderName,
   messages: Anthropic.MessageParam[],
+): Anthropic.MessageParam[] {
+  return reasoned(messages, (seal) => opened(name, seal));
+}
+
+/** The messages with each block's seal as `open` answers it, and without the blocks it
+ *  answers nothing for. A message that held nothing else goes with them: no wire takes an
+ *  empty one. */
+function reasoned(
+  messages: Anthropic.MessageParam[],
+  open: (seal: string) => string | undefined,
 ): Anthropic.MessageParam[] {
   return messages.flatMap((m): Anthropic.MessageParam[] => {
     if (m.role !== "assistant" || typeof m.content === "string") return [m];
     const content = m.content.flatMap((b): Anthropic.ContentBlockParam[] => {
       if (b.type === "thinking") {
-        const signature = opened(name, b.signature);
+        const signature = open(b.signature);
         return signature === undefined ? [] : [{ ...b, signature }];
       }
       if (b.type === "redacted_thinking") {
-        const data = opened(name, b.data);
+        const data = open(b.data);
         return data === undefined ? [] : [{ ...b, data }];
       }
       return [b];
     });
     return content.length > 0 || m.content.length === 0 ? [{ ...m, content }] : [];
   });
+}
+
+/** The messages of a request `from` was sent, for `to` to answer. A bare seal in them is
+ *  `from`'s, which is all that tells Anthropic's from Google's: where the two differ, `to`
+ *  with a bare seal of its own is handed no reasoning at all. */
+export function handed(
+  from: ProviderName | undefined,
+  to: ProviderName,
+  messages: Anthropic.MessageParam[],
+): Anthropic.MessageParam[] {
+  return from === to || !BARE.includes(to) ? messages : reasoned(messages, () => undefined);
 }
 
 /** The seal as `name` wrote it, or nothing when another did. */

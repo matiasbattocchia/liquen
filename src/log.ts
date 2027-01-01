@@ -2,9 +2,9 @@
  * log.ts — `liquen log <view>`: what the org's agents did, read off its log.
  *
  * One command, one set of filters, a view per question: the turns, an export of them, the
- * errors, the calls, the egress proxy's requests, the spend, and the live tail. Every view
- * but the tail reads the store, so it answers for history and for an org that is not
- * running; the tail watches one that is, through its door (`tail.ts`).
+ * errors, the calls, the egress proxy's requests, what a model was sent, the spend, and the
+ * live tail. Every view but the tail reads the store, so it answers for history and for an
+ * org that is not running; the tail watches one that is, through its door (`tail.ts`).
  */
 
 import type { Event, SessionRef, ToolResultEvent, ToolUseEvent } from "./types.ts";
@@ -25,7 +25,14 @@ import {
   turnLine,
   turnsOf,
 } from "./turns.ts";
-import { exportSessions, exportTurn, readAll, seekTurn, sessionsIn } from "./export.ts";
+import {
+  exportSessions,
+  exportTurn,
+  readAll,
+  seekRequest,
+  seekTurn,
+  sessionsIn,
+} from "./export.ts";
 import { renderMarkdown } from "./md.ts";
 import { runTail, USAGE as TAIL_USAGE } from "./tail.ts";
 import { dollars } from "./prices.ts";
@@ -65,6 +72,8 @@ export const USAGE = `usage: liquen log <view> [filters] [--dir <org>]
               follows one command over time.
   requests    the HTTP requests the egress proxy made for the agents, and what each host
               answered. --writes keeps the ones that change something.
+  request     what the model was sent for one step, whole, and what it answered:
+              liquen log request <step>. \`liquen replay\` sends it again.
   spend       tokens and dollars, by day (--by day|turn|session|model|agent).
   tail        a session live, as it happens; -f keeps watching.
 
@@ -80,8 +89,8 @@ export const USAGE = `usage: liquen log <view> [filters] [--dir <org>]
 
   liquen log <view> --help says a view's own flags.`;
 
-/** Each view's own flags, beside the filters. */
-const VIEWS: Record<string, { flags: string[]; usage: string }> = {
+/** Each view's own flags, beside the filters, and whether it is about one thing, named. */
+const VIEWS: Record<string, { flags: string[]; named?: true; usage: string }> = {
   turns: {
     flags: ["--limit"],
     usage: `usage: liquen log turns [filters] [--limit <n>]
@@ -138,6 +147,22 @@ const VIEWS: Record<string, { flags: string[]; usage: string }> = {
 
   --writes  only requests that change something: not GET, HEAD, OPTIONS or CONNECT`,
   },
+  request: {
+    flags: [],
+    named: true,
+    usage: `usage: liquen log request <step> [--agent <name>] [--session <name>] [--json]
+
+  The request a model was sent, as it was sent, and what came back, as JSON: \`params\` is
+  the request in the shape of Anthropic's Messages API, whichever provider it went to;
+  \`answer\` is the model's message, or how the call failed. A picture kept in the org's
+  store stands as its uri. Thinks and checkpoints are kept, for as long as
+  system.retentionDays keeps the oldest line they carry.
+
+  <step>            a step's id or the handle a view prints; the id of a call it made (the
+                    LIQUEN_JOB its command ran with); a turn, for its first step; or last
+  --agent, --session  where a handle is looked for; default: the mind
+  --json            on one line`,
+  },
   spend: {
     flags: ["--by"],
     usage: `usage: liquen log spend [filters] [--by <key>]
@@ -154,6 +179,8 @@ const VIEWS: Record<string, { flags: string[]; usage: string }> = {
 
 export interface LogArgs {
   view: string;
+  /** What a `named` view is about. */
+  key?: string;
   agent?: string;
   session?: string;
   turn?: string;
@@ -226,8 +253,10 @@ export function parseLogArgs(
         throw new Error(`--by is one of ${SPEND_BY.join(", ")}\n${spec.usage}`);
       }
       out.by = by as SpendBy;
-    } else throw new Error(`unknown argument ${a}\n${spec.usage}`);
+    } else if (spec.named && out.key === undefined && !a.startsWith("-")) out.key = a;
+    else throw new Error(`unknown argument ${a}\n${spec.usage}`);
   }
+  if (spec.named && out.key === undefined) throw new Error(`which one?\n${spec.usage}`);
   if (out.since && out.until && out.since >= out.until) {
     throw new Error("--since comes before --until");
   }
@@ -488,6 +517,12 @@ async function requestsView(c: Ctx): Promise<void> {
   }
 }
 
+async function requestView(c: Ctx): Promise<void> {
+  const agentId = c.args.agent ?? defaultAgent(Object.keys(c.catalog.agents));
+  const kept = await seekRequest(c.log, { agentId, id: c.args.session ?? MIND }, c.args.key!);
+  c.say(JSON.stringify(kept, null, c.args.json ? undefined : 2));
+}
+
 async function spendView(c: Ctx): Promise<void> {
   const turn = c.args.turn ? await namedTurn(c) : undefined;
   const window = windowOf(c, turn);
@@ -567,6 +602,7 @@ const RUN: Record<string, (c: Ctx) => Promise<void>> = {
   errors: errorsView,
   "tool-calls": toolCallsView,
   requests: requestsView,
+  request: requestView,
   spend: spendView,
 };
 

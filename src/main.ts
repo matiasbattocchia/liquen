@@ -63,7 +63,8 @@ import { enroll, route } from "./route.ts";
 import type { ConnectionRow } from "./store/connections.ts";
 import type { AgentRow } from "./store/agents.ts";
 import { bringSystemDocs, type Brought, seedAgent, seedOrg } from "./store/seed.ts";
-import { VERSION } from "./package.ts";
+import { release, VERSION } from "./package.ts";
+import { kept } from "./transport/kept.ts";
 import {
   checkProvider,
   leaveOwed,
@@ -599,14 +600,24 @@ export async function start(
   // through unless an attachment asks for another (`tune`, below)
   // …and each row crosses the agent's observing tails (§9), under the step it paid for
   let castUsage: (agentId: string, row: UsageRow) => void = () => {};
-  const meter = (agentId: string, t: ModelTransport) =>
-    metered(
-      t,
-      (row) => {
-        void log.meter(row).catch((err) => console.error("metering failed:", err));
-        castUsage(agentId, row);
-      },
-      agentId,
+  // …and what it was sent is kept, block by block (`transport/kept.ts`)
+  const drawnBy = await release();
+  const meter = (
+    agentId: string,
+    t: ModelTransport,
+    provider: string | null | undefined = providerFor(agentId),
+  ) =>
+    kept(
+      metered(
+        t,
+        (row) => {
+          void log.meter(row).catch((err) => console.error("metering failed:", err));
+          castUsage(agentId, row);
+        },
+        agentId,
+      ),
+      log,
+      { agentId, provider: providerOf(provider).name, version: drawnBy },
     );
   const stock = new Map<string, ModelTransport>();
   // each mind's keeper (§5), every one of them stopped with the org. The ping a keeper
@@ -858,9 +869,11 @@ export async function start(
     r.ports.transport = thinkingThrough(
       r,
       provider,
-      provider === own
-        ? stock.get(agentId)!
-        : meter(agentId, overrides.transport ?? transportOf(providerOf(provider), agentId)),
+      provider === own ? stock.get(agentId)! : meter(
+        agentId,
+        overrides.transport ?? transportOf(providerOf(provider), agentId),
+        provider,
+      ),
     );
   };
 

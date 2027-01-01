@@ -9925,6 +9925,40 @@ v0.3.0 brings no history.
 
 **Not checked:** a live pairing under liquen, on either.
 
+### What a model was sent is kept, and sent again (2027-01-01)
+
+To compare two models on real work, or to teach one, a step's request is needed as it was. The
+log could not give it back: the instructions change, rows move, and the roster, the accounts'
+names and the anchor's lines are read live and written nowhere. So each request is kept as it
+is sent, and `liquen log request` and `liquen replay` read it.
+
+- **The request, and not a recipe for it.** Naming the version that drew it does not draw it
+  again: a linked checkout has none, and an old render needs the old xi and the rows as they
+  stood.
+- **A rebuild keeps the instructions and the tools the step had.** What a model did is judged
+  against what it was told. Only the drawing is today's.
+- **It is the X of an eval.** What was right is the integration's to say: a command stamps its
+  `LIQUEN_JOB` on what it changes, and that id leads to the request. liquen keeps no labels
+  and does not remember which call changed what.
+- **No knob, and no backfill.** Steps from before this are not kept and cannot be rebuilt.
+
+**Measured** on copies of two orgs' logs, each step drawn again and kept in an empty store. In
+one of long tool loops, 1,026 steps of 4.8 days came to 8.8 MB, where whole they are 172 MB and
+the log grew 15.4 MB. In a person's, 138 steps of 3.1 days came to 1.7 MB, 23.3 MB whole, the log
+7.7 MB. Keeping one takes 5 to 7 ms of main's thread.
+
+Every think of every scenario in `integration.test.ts` is drawn again at its end and held to
+what was sent, character for character. By hand, a scratch org over a local stand-in for
+Anthropic's API: what the API received is what is kept, for the step, its replay and its
+rebuild, and the `LIQUEN_JOB` a command printed found its request.
+
+**Not checked:** a replay against a live provider, so none across two. Gemini refuses a tool
+cycle without its own thought signature ("A second provider"), so a step of another
+provider's taken mid-turn is expected to get a 400 there; the other way has no such rule.
+
+**Seen while measuring:** `beforePool` reads each room below the checkpoint in about 130 ms on a
+183 MB log, seventeen of them for one think, 2.2 s of main's thread. It is the live path's own.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

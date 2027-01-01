@@ -56,6 +56,7 @@ import { exempt, offSelf, SELF_ONLY } from "../connections.ts";
 import type { Draft, Envelope, Event, EventId } from "../../types.ts";
 import { compile, connect, count, type Db, rows, type Sql } from "./sql.ts";
 import { prepare } from "./schema.ts";
+import { pgRequests } from "./requests.ts";
 import {
   pgConnections,
   pgGates,
@@ -461,6 +462,7 @@ export async function openPgLog(
     ...pgGates(sql, eventOf as (row: unknown) => Event),
     ...pgSweeper(serial),
     ...pgRetention(sql, serial),
+    ...pgRequests(sql),
     ...pgStanding(sql),
     ...pgConnections(sql),
     async principalsOf(agentId) {

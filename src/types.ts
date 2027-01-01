@@ -1119,11 +1119,12 @@ export interface Usage {
   cache_write_tokens?: number;
 }
 
-/** What a model call was for: the turn itself, the checkpoint that displaces one (§5), or
- *  the keep-alive that holds a quiet mind's cache (§5). Spend is one row per call, so
- *  the kind is what makes "what has maintenance cost" a query; a delta carries the same
- *  word so a surface knows which text it is watching. */
-export type CallKind = "think" | "checkpoint" | "keepalive" | "decision";
+/** What a model call was for: the turn itself, the checkpoint that displaces one (§5), the
+ *  keep-alive that holds a quiet mind's cache (§5), the decision model's look at a room, or a
+ *  kept request sent again by hand (`liquen replay`). Spend is one row per call, so the kind
+ *  is what makes "what has maintenance cost" a query; a delta carries the same word so a
+ *  surface knows which text it is watching. */
+export type CallKind = "think" | "checkpoint" | "keepalive" | "decision" | "replay";
 
 /** Ephemeral broadcast — stream the in-progress; never stored. Correctness never depends on
  *  it. Every kind reaches every tailer: what to show and what to fold away is the client's

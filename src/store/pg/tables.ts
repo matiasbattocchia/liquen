@@ -760,7 +760,7 @@ export function pgRetention(
       for (const { id } of await rows<{ id: string | null }>(db, IN_PLAY, [edge])) {
         if (id) keep.add(id);
       }
-      const done: Expired = { cleared: 0, kept: 0, egress: 0 };
+      const done: Expired = { cleared: 0, kept: 0, egress: 0, requests: 0 };
       let cursor = "";
       while (!signal?.aborted) {
         const ids = (await rows<{ id: string }>(
@@ -807,17 +807,32 @@ export function pgRetention(
         if (ids.length < RETENTION_BATCH) break;
         await pause();
       }
-      while (!signal?.aborted) {
-        const n = await count(
-          db,
-          `DELETE FROM egress WHERE ctid IN
-             (SELECT ctid FROM egress WHERE created_at < $1::text LIMIT $2::integer)`,
-          [edge, RETENTION_BATCH],
-        );
-        done.egress += n;
-        if (n < RETENTION_BATCH) break;
-        await pause();
-      }
+      /** `drop` a batch at a time, until one comes back short. */
+      const each = async (drop: string, add: (n: number) => void) => {
+        while (!signal?.aborted) {
+          const n = await count(db, drop, [edge, RETENTION_BATCH]);
+          add(n);
+          if (n < RETENTION_BATCH) break;
+          await pause();
+        }
+      };
+      await each(
+        `DELETE FROM egress WHERE ctid IN
+           (SELECT ctid FROM egress WHERE created_at < $1::text LIMIT $2::integer)`,
+        (n) => done.egress += n,
+      );
+      await each(
+        `DELETE FROM requests WHERE ctid IN
+           (SELECT ctid FROM requests WHERE since < $1::text LIMIT $2::integer)`,
+        (n) => done.requests += n,
+      );
+      // `since` again on the row itself: a request landing now may have raised it
+      await each(
+        `DELETE FROM blocks WHERE since < $1::text AND n IN
+           (SELECT n FROM blocks WHERE since < $1::text LIMIT $2::integer)
+           AND NOT EXISTS (SELECT 1 FROM requests WHERE since < $1::text)`,
+        () => {},
+      );
       return done;
     },
   };

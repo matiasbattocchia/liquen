@@ -372,6 +372,9 @@ export interface RenderInput {
   docs: DocEntry[];
   session: Session; // whose output is whose, and which conversation is the session's own
   env?: Env; // the prefix's closing section — who the agent is, and the company it keeps
+  /** The prefix a past step was read under (rebuilt.ts). Absent ⇒ the live one, `docs` and
+   *  `env` laid out. */
+  prefix?: PrefixSection[];
   now: string; // ISO — the `now:` anchor
   /** IANA timezone for every rendered stamp (`at=`, `now:`) — org config's `timezone`.
    *  Unset ⇒ the deployment's own zone. Stored `ts` is UTC either way (§3). */
@@ -443,7 +446,7 @@ export function systemOf(input: Pick<RenderInput, "events" | "docs" | "env">): T
 
 /** The window's `prefix` events since the checkpoint: one written before it stands for a
  *  prefix the checkpoint already replaced. */
-function prefixesOf(window: Event[]): PrefixEvent[] {
+export function prefixesOf(window: Event[]): PrefixEvent[] {
   const events = applySummary(window);
   const floor = events[0]?.type === "summary" ? events[0].id : "";
   return events.filter((e): e is PrefixEvent => e.type === "prefix" && e.id > floor);
@@ -1230,6 +1233,7 @@ function renderMessages(
     events: window,
     docs,
     env,
+    prefix,
     session,
     now,
     zone,
@@ -1655,7 +1659,7 @@ function renderMessages(
 
   // the request's own prefix and anchor, each when it moved since the last the window
   // holds — nu writes them with the step, where they render from then on
-  const live = systemSections(docs, env);
+  const live = prefix ?? systemSections(docs, env);
   if (prefixed && !sameSections(prefixed, live)) placeAnchor(prefixDelta(prefixed, live, said));
   const text = anchorText(now, zone, ambient);
   if (text !== anchored) placeAnchor(anchorDelta(anchored, text));

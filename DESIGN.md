@@ -97,7 +97,8 @@ suspension free (no verdict → no trigger), parallelism trivial.
 ```ts
 mu({system, messages, tools, model, maxTokens, effort?, turnId?}, transport, emit?) → StepResult
 // transport = the model edge (one per provider, main picks by the agent's `provider`)
-//   + CallMeta{turn_id}: what the call is FOR — the provider never sees it, the meter does
+//   + CallMeta{turn_id, source}: what the call is FOR, and what its request was drawn from —
+//     the provider never sees it; the meter and the keeper of requests do (§9)
   ok:    { emissions, usage, stop }     // usage → telemetry table, NOT the log
   fail:  { error }                      // nu owns retry policy; permanent → error event
 
@@ -3466,6 +3467,29 @@ matched to turns by time; and spend is priced at read time from rows that carry 
 a price took effect (`prices.ts` and `system.prices`), so a corrected price reprices
 history and a call nobody can price is counted as unpriced, never as $0.
 
+**What a model was sent is kept, and can be sent again.** The log says what happened, and a
+request is more than that: the instructions of the day, the tools, the anchor, who was who.
+So each think's and each checkpoint's is kept as it goes out (`transport/kept.ts`), in
+render's own shape whichever provider it goes to, and its answer after it, or how the call
+failed. A request repeats nearly all of the one before, so it is kept as its blocks, each
+once under its hash, deflated, and a row that lists them in order (`store/requests.ts`): a
+step costs what it added. A picture is kept by its uri, which names its bytes. What is read
+back is held to the hash of what was sent. Two tables beside `usage`, and never the log:
+keeping one wakes nobody, and one that cannot be kept costs its call nothing.
+
+`liquen log request <step>` prints one, and `liquen replay <step>` sends it again, to the
+same model or to another (`--model`, `--provider`), and prints both answers. A step is named
+by its id, its handle, or the id of a call it made, which the call's command has as
+`LIQUEN_JOB`: whatever a command stamps with it leads back to what the model read when it
+chose that command. A replay runs no tool, writes no row and is metered as `replay`. A seal
+is its provider's (§5), so a request that crosses between Anthropic and Google goes without
+its reasoning. `--rebuild` sends the step drawn anew by the render that runs now
+(`rebuilt.ts`): the system, the tools and the instructions are the ones it had, and its
+messages come from the rows its window held, read no further than the last event it read,
+with what the log does not hold (the anchor's lines, the roster, the accounts' names) as the
+request kept it. The same code over the same rows draws the request itself, so a difference
+is render's, or a row's that moved since. A checkpoint is only sent as it was.
+
 **Presence is a typed fact in the mind, and a message on the wire — the gate's own
 shape.** As a turn starts a kind of work, main writes a `delta` event into the mind's
 room (`connect/presence.ts`): one data part naming the kind, harness-authored, once per
@@ -3635,7 +3659,11 @@ and delivery*, `ts` orders *the world*.
   offers again, and its call; an open ask and its call; an allowed call still owed its
   outcome, and its ruling; a call answered async with no final word; a calendar event
   still to come. `usage`, the vault, the docs and the configuration are not the log's
-  words and are never touched; the egress proxy's requests as old are deleted. main runs
+  words and are never touched; the egress proxy's requests as old are deleted. A kept model
+  request goes whole once the oldest line it carries is past the retention, by the same two
+  stamps, and its blocks with it but for those a younger request carries, so no word
+  outlives its row there; a window that still holds such a line has its requests let go at
+  the next pass. main runs
   the pass at its clock's first beat and daily after, reading the knob at each pass (a
   reload applies from the next one), under a `retention` lease so two processes never
   pass at once, and says each pass in the run log in counts. It goes in batches of a few
@@ -4376,8 +4404,8 @@ from `agents` refuses while another row's `principals` names the agent, naming w
 cannot point into a JSON array, so the trigger is the `RESTRICT` (an agent naming itself,
 and `"*"`, name no one it waits on). The agent's `config` scope, its docs where they are
 rows, and its turn leases — named for its rooms, which no key can reference — are deleted
-in the same transaction. `events`, `usage` and `egress` are history and reference nothing:
-their `agent_id` stamps stay. Nothing the agent saw leaks by it: with its connection rows
+in the same transaction. `events`, `usage`, `egress` and `requests` are history and reference
+nothing: their `agent_id` stamps stay. Nothing the agent saw leaks by it: with its connection rows
 and memberships gone its traffic is visible through no branch of the law, other agents'
 memberships in shared rooms are their own, and a `mirrors.rooms` entry naming it stays in
 `aliases`, `steers` 0: the room it was steered in is on an account every agent reads, and

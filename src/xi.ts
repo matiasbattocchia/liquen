@@ -1756,6 +1756,7 @@ async function think(
         events,
         { id: config.sessionId, agentId: config.agentId, conversation: home },
       ),
+      ...(config.since ? { floor: config.since } : {}),
       // who is one of us (§4, §5): the roster's names, and who steers this agent — live
       roster: {
         names: Object.fromEntries(
@@ -1812,7 +1813,7 @@ function settingsOf(config: AgentConfig): Record<string, unknown> {
 /** The trailing attachments' bytes (§5): render says which uris it will inline
  *  (`wantedMedia`, the request budget), the port answers each, and render gets a table —
  *  so the I/O is xi's and render stays pure. A uri the port declines keeps its marker. */
-async function mediaFor(
+export async function mediaFor(
   events: Event[],
   session: Session,
   load: MediaLoader | undefined,

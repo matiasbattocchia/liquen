@@ -47,6 +47,7 @@ liquen log turns         # the last turns: what opened each, the errors, the tok
 liquen log errors        # what went wrong, grouped by message
 liquen log export --turn last   # one turn as a transcript
 liquen log tail -f       # watch an agent work, without a word to it
+liquen replay last --model <model>   # ask another model what it would have answered
 liquen update            # move to the newest release
 liquen stop              # end the run
 ```
@@ -62,8 +63,9 @@ Your org is a folder. `config.yaml` declares what you want pinned, `.env` holds 
 secrets, `data/` the living state: `liquen agent` and `liquen connect` write there, and
 `liquen config` prints every setting as it stands. Tell your agent who it is in `data/agents/<you>/instructions.md`. It
 reads the file fresh on every turn. The log keeps every message and transcript the org
-sees until `system.retentionDays` says for how many days, and the vault's secrets are
-sealed at rest once `deployment.vaultKey` names a Cloud KMS key or a key file.
+sees, and every request its models are sent, until `system.retentionDays` says for how many
+days, and the vault's secrets are sealed at rest once `deployment.vaultKey` names a Cloud
+KMS key or a key file.
 
 An agent reads its person's accounts and the ones the org shares, and it can talk with the
 other agents. Set `reach: own`, on one agent or in `shared.agents` for all of them, and the

@@ -85,6 +85,7 @@ import {
 import { createGates, type Gates, GATES_DDL } from "./gates.ts";
 import { createSweeper, type Sweeper } from "./sweep.ts";
 import { createRetention, type Retention } from "./retention.ts";
+import { createRequests, type Requests, REQUESTS_DDL } from "./requests.ts";
 import { bindRoster, ROSTER_VIEWS } from "./roster.ts";
 import { routedSession } from "../session.ts";
 import { foldName } from "./names.ts";
@@ -410,6 +411,7 @@ export type Log =
   & Gates
   & Sweeper
   & Retention
+  & Requests
   & {
     /** Record one model call's spend. Fire-and-forget telemetry — never read on the hot path. */
     meter(row: UsageRow): Promise<void>;
@@ -682,6 +684,7 @@ export async function openLog(
      );
      CREATE INDEX IF NOT EXISTS egress_created ON egress(created_at);
      CREATE INDEX IF NOT EXISTS usage_created ON usage(created_at);
+     ${REQUESTS_DDL}
      ${LOCKS_DDL}
      ${AGENTS_DDL}
      ${RULES_DDL}
@@ -1126,6 +1129,7 @@ export async function openLog(
     ...createGates(db, eventOf as (row: unknown) => Event), // open asks (§9): standing state, off the whole log
     ...createSweeper(db), // the harness-led retry (§5): a failed send re-offered as a state move
     ...createRetention(db), // what was said, forgotten past `system.retentionDays` (§9)
+    ...createRequests(db, writing), // what the models were sent (§2), each block once
     ...createStanding(db), // remembered policies (§9): standing verdicts land here
     ...connections, // connections + memberships (§4, §6): what policy reads, live
     // the mind's surfaces (§4): the store's own bindings (self-talk, recorded self-DMs)

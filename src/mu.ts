@@ -16,6 +16,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { CallKind, Effort, Emit, Json, Usage } from "./types.ts";
 import type { RenderedRequest } from "./render.ts";
+import type { MediaBlock } from "./store/media.ts";
 import { DEFAULT_MAX_TOKENS } from "./config.ts";
 
 export type { CallKind, Effort };
@@ -43,6 +44,7 @@ export interface StepInput extends RenderedRequest {
   effort?: Effort; // adaptive thinking depth; omit ⇒ the model's default
   turnId?: string; // the turn this call IS — rides past the params, to the meter (§2)
   kind?: CallKind; // what the call is for — rides beside `turnId`, to the same meter
+  source?: Source; // what the request was drawn from — rides past the params too
   /** The turn's interrupt (§2): the principal's cancel cuts the request itself. */
   signal?: AbortSignal;
 }
@@ -95,6 +97,18 @@ export interface CallMeta {
   kind?: CallKind;
   /** The request's `tool_choice: none` is `abstain` (`StepInput.toolChoice`). */
   abstain?: true;
+  /** What the request was drawn from: a call that says so is kept (transport/kept.ts). */
+  source?: Source;
+}
+
+/** What a request was drawn from, for whoever keeps it. */
+export interface Source {
+  /** When the oldest line it carries landed: what its retention counts from. */
+  since: string;
+  /** The files its pictures came from, by uri. */
+  media?: ReadonlyMap<string, MediaBlock>;
+  /** What render read that the log does not hold (nu.ts `Drawn`). */
+  drawn: object;
 }
 
 /** Build `mu` over a transport. Returns the step function nu calls each invocation. */
@@ -122,6 +136,7 @@ export async function mu(
       turn_id: input.turnId,
       kind: input.kind,
       ...(input.toolChoice === "abstain" ? { abstain: true } : {}),
+      ...(input.source ? { source: input.source } : {}),
     }, input.signal);
   } catch (err) {
     // the HTTP status rides along when the failure has one: nu's retry classifies on it

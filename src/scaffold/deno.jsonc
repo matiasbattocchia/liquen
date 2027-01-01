@@ -55,7 +55,11 @@
     },
     "log": {
       "command": "deno run -A --env-file=.env @liquen/liquen/log",
-      "description": "what the agents did: turns, export, errors, tool-calls, requests, spend, tail"
+      "description": "what the agents did: turns, export, errors, tool-calls, requests, request, spend, tail"
+    },
+    "replay": {
+      "command": "deno run -A --env-file=.env @liquen/liquen/replay",
+      "description": "send a step's request again, to the same model or to another"
     },
     "vault": {
       "command": "deno run -A --env-file=.env @liquen/liquen/vault",

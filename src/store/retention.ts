@@ -32,7 +32,9 @@
  *     async whose final word never came; a calendar event still to come, recurring or
  *     ending after the retention's edge, which the agenda folds the day from
  * `usage` (spend), the vault, the docs and the configuration hold no words of the log's and
- * are never touched. The egress proxy's requests older than the retention are deleted.
+ * are never touched. The egress proxy's requests older than the retention are deleted, and so
+ * is every kept model request (requests.ts) whose oldest line is: it goes whole, with the
+ * blocks no request still standing carries, whatever a window still holds of its lines.
  *
  * The pass goes in batches of `RETENTION_BATCH` rows, a transaction each, so a writer waits
  * on it one batch at most. On SQLite it runs with `secure_delete` on, so the bytes a batch
@@ -40,7 +42,7 @@
  * copy of them stays there; on Postgres the old tuples are dead and left to vacuum.
  */
 
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, StatementSync } from "node:sqlite";
 import type { EventId } from "../types.ts";
 import { OURS, RETRY_BACKOFF_MS, TRANSIENT } from "./sweep.ts";
 
@@ -60,12 +62,14 @@ export interface Expired {
   kept: number;
   /** The egress proxy's requests it deleted. */
   egress: number;
+  /** The kept model requests it deleted. */
+  requests: number;
 }
 
 export interface Retention {
   /** One pass at `at` (UTC ISO): every row older than `days` that nothing holds expires,
-   *  and the egress requests as old are deleted. `held` names rows the caller knows a
-   *  window reads; `signal` ends the pass between two batches. */
+   *  and the egress and model requests as old are deleted. `held` names rows the caller
+   *  knows a window reads; `signal` ends the pass between two batches. */
   expire(at: string, days: number, held: EventId[], signal?: AbortSignal): Promise<Expired>;
 }
 
@@ -163,6 +167,15 @@ export function createRetention(db: DatabaseSync): Retention {
   const forget = db.prepare(
     "DELETE FROM egress WHERE rowid IN (SELECT rowid FROM egress WHERE created_at < ?1 LIMIT ?2)",
   );
+  const unsent = db.prepare(
+    "DELETE FROM requests WHERE rowid IN (SELECT rowid FROM requests WHERE since < ?1 LIMIT ?2)",
+  );
+  // a block's moment is the latest of its requests', so past the edge with no request there
+  // nothing carries it
+  const unblock = db.prepare(
+    `DELETE FROM blocks WHERE n IN (SELECT n FROM blocks WHERE since < ?1 LIMIT ?2)
+       AND NOT EXISTS (SELECT 1 FROM requests WHERE since < ?1)`,
+  );
   const writing = <T>(body: () => T): T => {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -179,7 +192,16 @@ export function createRetention(db: DatabaseSync): Retention {
       const edge = edgeOf(at, days);
       const keep = new Set(held);
       for (const { id } of inPlay.all(edge) as { id: string | null }[]) if (id) keep.add(id);
-      const done: Expired = { cleared: 0, kept: 0, egress: 0 };
+      const done: Expired = { cleared: 0, kept: 0, egress: 0, requests: 0 };
+      /** `drop` a batch at a time, until one comes back short. */
+      const each = async (drop: StatementSync, count: (n: number) => void) => {
+        while (!signal?.aborted) {
+          const n = writing(() => Number(drop.run(edge, RETENTION_BATCH).changes));
+          count(n);
+          if (n < RETENTION_BATCH) break;
+          await pause();
+        }
+      };
       const { secure_delete: was } = db.prepare("PRAGMA secure_delete").get() as {
         secure_delete: number;
       };
@@ -202,12 +224,9 @@ export function createRetention(db: DatabaseSync): Retention {
           if (ids.length < RETENTION_BATCH) break;
           await pause();
         }
-        while (!signal?.aborted) {
-          const n = writing(() => Number(forget.run(edge, RETENTION_BATCH).changes));
-          done.egress += n;
-          if (n < RETENTION_BATCH) break;
-          await pause();
-        }
+        await each(forget, (n) => done.egress += n);
+        await each(unsent, (n) => done.requests += n);
+        await each(unblock, () => {});
         if (!signal?.aborted) db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
       } finally {
         db.exec(`PRAGMA secure_delete = ${was}`);

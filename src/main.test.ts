@@ -4,6 +4,8 @@
  */
 
 import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
+import type Anthropic from "@anthropic-ai/sdk";
+import { VERSION } from "./package.ts";
 import { TextLineStream } from "@std/streams";
 import { start } from "./raise.ts";
 import { type Log, openLog } from "./store/log.ts";
@@ -267,6 +269,34 @@ Deno.test("every model call is metered: spend lands in the usage table, per agen
   assertEquals(rows[0].kind, "think"); // what it paid for — maintenance is a WHERE away
   // and the spend JOINS the log: the row names the turn whose events it paid for
   assertEquals(rows[0].turn_id, turn);
+});
+
+Deno.test("every think is kept as it was sent, with what it answered, under the step it was (§2)", async () => {
+  const dir = await Deno.makeTempDir();
+  const answer = reply("¡Hola!");
+  const sent: Anthropic.MessageCreateParamsNonStreaming[] = [];
+  const main = await start({ dir, debounceMs: 0, principals: [agent("1")] }, {
+    transport: (params) => {
+      sent.push(params);
+      return Promise.resolve(answer);
+    },
+  });
+  try {
+    await main.log.publish(principalMsg("mind@a1", "hola"));
+    const own = async () =>
+      (await main.log.read({ types: ["message"] })).find((e) => e.agent?.id === "a1");
+    await waitFor(async () => await own() !== undefined);
+    const step = (await own())!.payload!.turn_id as string;
+    await waitFor(async () => (await main.log.keptRequest(step))?.answer !== undefined);
+    const kept = (await main.log.keptRequest(step))!;
+    assertEquals(JSON.stringify(kept.params), JSON.stringify(sent[0]));
+    assertEquals(kept.answer, { message: answer });
+    assertEquals([kept.agent_id, kept.kind, kept.provider], ["a1", "think", "anthropic"]);
+    assert(kept.version?.startsWith(VERSION));
+  } finally {
+    await main.stop();
+    await Deno.remove(dir, { recursive: true });
+  }
 });
 
 Deno.test("a turn's end is one line in the process's log: what opened it, its steps, its spend, its end", async () => {

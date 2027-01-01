@@ -16,8 +16,13 @@ export const EXPORTS: Record<string, string> = manifest.exports;
 /** What runs, in a word: the release's version, and for a checkout the commit it stands on
  *  (`liquen 0.1.4 at 0a86d4e`), since a linked org runs whatever the checkout holds. */
 export async function running(): Promise<string> {
+  return `liquen ${await release()}`;
+}
+
+/** The same without the name: `0.1.4 at 0a86d4e`. */
+export async function release(): Promise<string> {
   const commit = await checkoutCommit(import.meta.url);
-  return `liquen ${VERSION}${commit ? ` at ${commit}` : ""}`;
+  return `${VERSION}${commit ? ` at ${commit}` : ""}`;
 }
 
 /** The short commit of the git checkout a module at `url` lives in; nothing when it was

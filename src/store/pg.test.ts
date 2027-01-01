@@ -32,6 +32,7 @@ import { rosterSuite } from "./suite/roster.ts";
 import { rulesSuite } from "./suite/rules.ts";
 import { sweepSuite } from "./suite/sweep.ts";
 import { retentionSuite } from "./suite/retention.ts";
+import { requestsSuite } from "./suite/requests.ts";
 import { sealSuite } from "./suite/seal.ts";
 import { cast, postgres, postgresDocs } from "./suite/mod.ts";
 
@@ -53,6 +54,7 @@ if (url === undefined) {
   gatesSuite(pg);
   sweepSuite(pg);
   retentionSuite(pg);
+  requestsSuite(pg);
   sealSuite(pg);
   rosterSuite(pg);
   lawSuite(pg);
