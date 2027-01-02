@@ -464,26 +464,28 @@ None of these is part of the batch until it is settled.
 
 Decided 1 and 2 Jan 2027, apart from the wakes: either batch may land first. An org may
 give out one WhatsApp or Telegram account as its contact, and a member who writes there
-steers their own agent. The seven below are settled. What is still open closes the batch.
+steers their own agent. The eight below are settled. What is still open closes the batch.
 
 1. Group steering requires a group. An agent with one principal is steered by DM, and one
    with more only from a room.
-2. An entry with no `principals` is a person's agent, and that person steers it. `"*"` is a
+2. Only messaging steers. Mail and calendar never do, on Google or Microsoft, in any mode.
+3. An entry with no `principals` is a person's agent, and that person steers it. `"*"` is a
    shared agent, which the org steers.
-3. The channel says how anyone proves they may steer. In a workspace it is being in the
+4. The channel says how anyone proves they may steer. In a workspace it is being in the
    room. On WhatsApp and Telegram it is the roster.
-4. No group on WhatsApp or Telegram steers an agent: anybody can create one, name it after
+5. No group on WhatsApp or Telegram steers an agent: anybody can create one, name it after
    an agent and add the account.
-5. A shared WhatsApp or Telegram account is connected in one of the three modes, `others`
+6. A shared WhatsApp or Telegram account is connected in one of the three modes, `others`
    unless the sign-in says otherwise.
-6. On a shared account that mirrors, a member's DM steers the agent of the same name.
-7. A mirrored conversation is out of band. What was said there stays hidden for good.
+7. On a shared account that mirrors, a member's DM steers the agent of the same name.
+8. A mirrored conversation is out of band. What was said there stays hidden for good.
 
 | Channel | An agent with one principal | An agent with more, or `"*"` |
 |---|---|---|
 | Slack | the DM with oneself, the DM with the bot, its steering room | its steering room |
 | Teams | the chat with oneself, the DM with its own account | nowhere |
 | WhatsApp, Telegram | the chat with oneself, the DM with its own account, the DM with the org's | nowhere |
+| Mail, calendar | nowhere | nowhere |
 | Terminal | its socket | its socket |
 
 ## 1. Who steers
@@ -568,5 +570,5 @@ none. The catalog's words on `principals`, and the help of both doors.
 - **Teams in step with Slack.** The shared Microsoft account would read Teams again: a
   member's DM with it steers their own agent, and a channel named after an agent is its
   steering room. Channels alone, since an outsider may be able to start a group chat and add
-  the account. Still to settle is how a shared account is told to read Teams, mail and
-  calendar being all it reads today.
+  the account. Its mail and calendar are read as they are now and steer nobody. Still to
+  settle is whether this joins the batch, and what tells a shared account to read Teams.
