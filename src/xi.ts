@@ -2743,6 +2743,9 @@ interface Aim {
     open: { members: string[]; name?: string; kind: "direct" | "group" | "channel" };
     people: string[];
   };
+  /** `address` is a room on a wire that already has the name and the people the send would
+   *  open one with: the account it is on. The send goes there. */
+  standing?: Account;
   /** What the recipient a name reached goes by, and the account whose address book named
    *  them, when one did. */
   name?: string;
@@ -3192,8 +3195,72 @@ async function wireList(
     return { address: "", wire: { ...wire, open: { members: addresses, kind: "direct" } } };
   }
   const { name, kind } = roomOf(subject);
+  const there = await roomThere(name, addresses, account, self, ports);
+  if (there) return there;
   return { address: "", wire: { ...wire, open: { members: addresses, name, kind } } };
 }
+
+/** The room on a wire that has this name and these people already (§9): a wire may let two
+ *  rooms wear one name, so a send that names one is that room's, as a local one is. The name
+ *  is the room's newest, exact under the name rule's folding, and the people are the wire's
+ *  roster but for the account. Rooms of that name with other people in them refuse the send
+ *  and say who is there: which one is meant is the model's to ask. One the wire will not show
+ *  the account is none it can write in, and counts for nothing. */
+async function roomThere(
+  name: string,
+  members: string[],
+  on: Account,
+  self: { id: string },
+  ports: XiPorts,
+): Promise<Aim | undefined> {
+  const want = foldName(name);
+  const { service } = on;
+  const port = ports.rooms![service]!;
+  const query = { service, conversationName: name, broadcasts: false };
+  const worn = ports.log.names
+    ? (await ports.log.names(query)).map((n) => ({ at: n.conversation, name: n.conversationName }))
+    : (await ports.log.read({ ...query, limit: NAME_SCAN })).map((e) => ({
+      at: e.envelope.conversation.address,
+      name: e.envelope.conversation.name,
+    }));
+  const others: string[] = [];
+  const addresses = worn.filter((n) => foldName(n.name ?? "") === want).map((n) => n.at);
+  for (const address of new Set(addresses)) {
+    if (address === undefined) continue;
+    const rows =
+      (await ports.log.read({ conversation: address, broadcasts: false, limit: NAME_REACH }))
+        .filter((r) => isOn(r, { service, connection: on.address }));
+    const now = rows.findLast((r) => r.envelope.conversation.name)?.envelope;
+    if (!now || now.conversation.kind === "direct") continue;
+    if (foldName(now.conversation.name!) !== want) continue;
+    const actor: RoomsActor = { connection: on.address, agent: self.id };
+    const people = await rosterOf(port, actor, address, ports).catch((err) => {
+      if (shut(err)) return null;
+      throw err;
+    });
+    if (people === null) continue;
+    const there = (people ?? []).filter((p) => !sameHandle(p.address, handleOf(on)));
+    if (there.length === members.length && there.every((p) => members.includes(p.address))) {
+      return { address, standing: { service, address: now.connection_address } };
+    }
+    others.push(`${address} (${there.length > 0 ? candidatesOf(there) : "nobody else listed"})`);
+  }
+  if (others.length === 0) return undefined;
+  throw new Error(
+    `"${name}" is already a room here, with other people in it: ${others.join("; ")}. Ask ` +
+      "your principal which they mean: send to its address, or open one under another name",
+  );
+}
+
+/** Whether a wire's refusal says the account has no way into a room: it is not in it, or
+ *  there is none. Any other failure tells nothing of the room. */
+function shut(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  return code === 403 || code === 404 || code === 410;
+}
+
+/** How an account is named among a room's people: `T1:U9` is `U9` there. */
+const handleOf = (on: Account): string => on.address.slice(on.address.indexOf(":") + 1);
 
 /** Who a person's chat is with, by the address a room there takes them under. A bridge files
  *  the chat at the person's own; elsewhere the chat has an id, and the person is the one who
@@ -3201,7 +3268,7 @@ async function wireList(
 async function personIn(chat: string, on: Account, ports: XiPorts): Promise<string> {
   if (MESSENGERS.includes(on.service)) return chat;
   const rows = await ports.log.read({ conversation: chat, broadcasts: false, limit: NAME_REACH });
-  const own = on.address.slice(on.address.indexOf(":") + 1);
+  const own = handleOf(on);
   const people = new Set(
     rows.filter((r) => !r.agent).map((r) => r.envelope.sender?.address)
       .filter((a): a is string => a !== undefined && !sameHandle(a, own)),
@@ -3775,6 +3842,8 @@ interface Sending {
   prior?: Event;
   /** In a room of agents, the others there, as the card names them. */
   agents?: string[];
+  /** The send named a room to open with these people, and one was there. */
+  standing?: true;
 }
 
 /** An address book write: the book's account and port, the entry's address, and what is done
@@ -3858,7 +3927,17 @@ async function settleSend(
   if (home.includes(to)) throw new Error(OWN_MIND);
   const subject = subjectOf(args);
   const aim = await aimOf(to, subject, self, ports, account);
-  if (aim.wire) return settleOpen(aim, aim.wire);
+  // a room that is there takes the send as any conversation does: read first, and judged by
+  // the rules on it
+  const room = async (aim: Aim): Promise<Settled | undefined> => {
+    if (aim.wire) return settleOpen(aim, aim.wire);
+    if (!aim.standing) return undefined;
+    const at = { ...args, to: aim.address, subject: undefined };
+    const settled = await settleSend(at, aim.standing, self, ports);
+    return { ...settled, send: { ...settled.send!, standing: true } };
+  };
+  const named = await room(aim);
+  if (named) return named;
   const { address } = aim;
   if (aim.local) return await settleLocal(aim, aim.local, subject, account, self, ports);
   const via = await rideOf(aim, account, self, ports);
@@ -3898,7 +3977,8 @@ async function settleSend(
   if (args.re === undefined) {
     const on = { service, address: connection };
     const group = await groupWith(address, subject, on, prior, called ?? aim.name, self, ports);
-    if (group?.wire) return settleOpen(group, group.wire);
+    const named = group && await room(group);
+    if (named) return named;
   }
   if (prior && subject && foldName(subject) !== foldName(called ?? "")) {
     throw new Error(
@@ -4189,17 +4269,6 @@ async function execute(
         ports,
       )
       : undefined;
-    // a list on a wire is a room opened now, the call judged (§9): through the wire's
-    // port, on the account, as this agent — and the send lands in what the wire answered,
-    // under the kind and name it gave the room
-    const opened = aim.wire
-      ? await ports.rooms![aim.wire.service]!.open!({
-        connection: aim.wire.connection,
-        agent: self.id,
-        ...aim.wire.open,
-      })
-      : undefined;
-    if (opened) to = opened.address;
     // team chat (§6): a local room is its members' — they are enrolled as the SESSIONS they
     // are, and membership is what makes it visible to exactly them (upsert-only and live,
     // so the scoped publish below already passes WITH CHECK). A room of its own is
@@ -4246,6 +4315,12 @@ async function execute(
         );
       }
     }
+    if (aim.wire && args.re !== undefined) {
+      throw new Error("a room this send opens has no line to answer yet — drop `re`");
+    }
+    const target = args.re === undefined
+      ? undefined
+      : await referent(ports, to, String(args.re), prior?.envelope.connection_address);
     // The tool gave us an address; the envelope is ours to write (§2). The conversation's
     // events ARE its record: complete service · connection · kind from the latest visible
     // one, so a reply carries the envelope its conversation always had — and the SCOPED
@@ -4254,48 +4329,25 @@ async function execute(
     // takes a stranger's address. A local room rides the local channel, and its kind and
     // name are its own (the row's; a direct room's is its shape), stamped on every row so
     // the window names the room by its newest line
-    const kind = local
-      ? local.room?.kind ?? ("direct" as const)
-      : opened
-      ? opened.kind ?? aim.wire!.open.kind
-      : prior?.envelope.conversation.kind;
-    const target = args.re === undefined
-      ? undefined
-      : await referent(ports, to, String(args.re), prior?.envelope.connection_address);
-    const name = local?.room
-      ? local.room.name
-      : opened
-      ? opened.name ?? aim.wire!.open.name
-      : prior
-      ? prior.envelope.conversation.name
-      : subjectOf(args);
-    const conversation = {
-      address: to,
-      ...(kind !== undefined ? { kind } : {}),
-      ...(name ? { name } : {}),
-    };
-    const envelope = via
-      ? { service: via.service as Service, connection_address: via.address, conversation }
+    const ride = via
+      ? { service: via.service as Service, connection_address: via.address }
       : aim.wire
-      ? {
-        service: aim.wire.service as Service,
-        connection_address: aim.wire.connection,
-        conversation,
-      }
+      ? { service: aim.wire.service as Service, connection_address: aim.wire.connection }
       : prior
       ? {
         service: prior.envelope.service,
         connection_address: prior.envelope.connection_address,
-        conversation,
       }
-      : { service: "local" as const, connection_address: LOCAL_CONNECTION, conversation };
+      : { service: "local" as const, connection_address: LOCAL_CONNECTION };
+    const stands = local ? local.room?.kind ?? "direct" : prior?.envelope.conversation.kind;
+    const where = aim.wire ? "the room" : to;
     mentions ??= await mentionsOf(
       body,
       {
-        service: envelope.service,
-        connection: envelope.connection_address,
+        service: ride.service,
+        connection: ride.connection_address,
         conversation: to,
-        kind,
+        kind: stands,
       },
       self,
       ports,
@@ -4307,17 +4359,17 @@ async function execute(
       : { parts: [], paths: {} };
     const glyph = args.react === undefined ? "" : String(args.react);
     // a pin and a contact card each ride the wire as a message of its own kind (§5 parts)
-    const messenger = MESSENGERS.includes(envelope.service);
+    const messenger = MESSENGERS.includes(ride.service);
     const location = args.location === undefined ? undefined : locationPartOf(args.location);
     if (location && !messenger) {
       throw new Error(
-        `a location rides WhatsApp and Telegram only — ${to} is on ${envelope.service}`,
+        `a location rides WhatsApp and Telegram only — ${where} is on ${ride.service}`,
       );
     }
     const contacts = args.contacts === undefined ? undefined : contactsPartOf(args.contacts);
     if (contacts && !messenger) {
       throw new Error(
-        `a contact card rides WhatsApp and Telegram only — ${to} is on ${envelope.service}`,
+        `a contact card rides WhatsApp and Telegram only — ${where} is on ${ride.service}`,
       );
     }
     // the reference (§5): the model points with the `id` its window showed. Resolving it
@@ -4360,7 +4412,7 @@ async function execute(
     if (originals.length > 0) {
       if (!messenger) {
         throw new Error(
-          `a forward rides WhatsApp and Telegram only — ${to} is on ${envelope.service}`,
+          `a forward rides WhatsApp and Telegram only — ${where} is on ${ride.service}`,
         );
       }
       if (target || glyph || named !== undefined || files.length || location || contacts) {
@@ -4376,6 +4428,34 @@ async function execute(
     ) {
       throw new Error("nothing to send");
     }
+    // a list on a wire is a room opened now, the call judged (§9): through the wire's
+    // port, on the account, as this agent — and the send lands in what the wire answered,
+    // under the kind and name it gave the room. It is the last thing before the rows: a wire
+    // keeps a room whose send is refused
+    const opened = aim.wire
+      ? await ports.rooms![aim.wire.service]!.open!({
+        connection: aim.wire.connection,
+        agent: self.id,
+        ...aim.wire.open,
+      })
+      : undefined;
+    if (opened) to = opened.address;
+    const kind = opened ? opened.kind ?? aim.wire!.open.kind : stands;
+    const name = local?.room
+      ? local.room.name
+      : opened
+      ? opened.name ?? aim.wire!.open.name
+      : prior
+      ? prior.envelope.conversation.name
+      : subjectOf(args);
+    const envelope = {
+      ...ride,
+      conversation: {
+        address: to,
+        ...(kind !== undefined ? { kind } : {}),
+        ...(name ? { name } : {}),
+      },
+    };
     const msg: Draft<MessageEvent> = {
       ts: new Date().toISOString(),
       type: "message",
@@ -4453,7 +4533,8 @@ async function execute(
     // and what comes next. A wire row is born an offer (store/events.ts `offerOf`): its
     // dispatcher delivers it after this answer, and an update says so when it never will.
     // Whatever a send tells late is the world's tale like any reply: quiet
-    const said = `sent · ${ids.length === 1 ? "id" : "ids"} ${ids.join(", ")}`;
+    const said = `sent · ${ids.length === 1 ? "id" : "ids"} ${ids.join(", ")}` +
+      (settled.send!.standing ? `, to "${name}" (${to}), already there with these people` : "");
     return envelope.service === "local"
       ? { output: `${said} — delivered`, files: [], quiet: true }
       : {

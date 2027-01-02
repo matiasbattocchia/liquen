@@ -3177,7 +3177,7 @@ Deno.test("send `subject` at one person opens a group with them where the wire o
     ok([{ kind: "tool_use", name: "send", input: { text: "hola", ...input } }], "tool_use");
   const { transport } = scripted([
     send({ to: "Claudia", subject: "Consulta legal" }),
-    send({ to: "+54 9 261 555-0199", connection: "sole", subject: "Consulta legal" }),
+    send({ to: "+54 9 261 555-0199", connection: "sole", subject: "Otra consulta" }),
     send({ to: "D1", subject: "ops" }),
     send({ to: "D3", subject: "ops" }),
     send({ to: "120363-g", subject: "Consulta legal" }),
@@ -3205,7 +3205,7 @@ Deno.test("send `subject` at one person opens a group with them where the wire o
     const at = (connection: string) => ({ connection, agent: "a1", kind: "group" });
     assertEquals(opened, [
       { ...at("5491100000000"), members: ["5492615550105"], name: "Consulta legal" },
-      { ...at("5491100000000"), members: ["5492615550199"], name: "Consulta legal" },
+      { ...at("5491100000000"), members: ["5492615550199"], name: "Otra consulta" },
       // the chat has an id of its own there: the person is who writes in it
       { ...at("T1:U9"), members: ["U1"], name: "ops" },
     ]);
@@ -3219,10 +3219,124 @@ Deno.test("send `subject` at one person opens a group with them where the wire o
       .map((e) => [e.envelope.service, e.envelope.conversation]);
     assertEquals(sent, [
       ["whatsapp", { address: "G1", kind: "group", name: "Consulta legal" }],
-      ["whatsapp", { address: "G2", kind: "group", name: "Consulta legal" }],
+      ["whatsapp", { address: "G2", kind: "group", name: "Otra consulta" }],
       ["slack", { address: "G3", kind: "group", name: "ops" }],
       ["whatsapp", clau],
       ["microsoft", { address: "bob@y.com", name: "Lunch" }],
+    ]);
+  } finally {
+    await log.close();
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("send `subject`: a room that has the name and the people takes the send; the name with others in it refuses; one left, renamed or only alike is no room of it", async () => {
+  const dir = await Deno.makeTempDir();
+  const log = await orgLog(dir);
+  await log.putAgents([{ agentId: "a1", mind: "mind@a1" }]);
+  const own = "5491100000000";
+  await log.upsertConnections([
+    { service: "whatsapp", address: own, agentId: "a1", extra: { name: "Sole" } },
+  ]);
+  const clau = "5492615550105";
+  const vero = "5492615550106";
+  const rosters: Record<string, string[]> = {
+    "legal-g": [own, clau],
+    "legales-g": [own, clau], // alike, and the busier one
+    "asado-g": [own, vero],
+    "viejo-g": [own, clau], // went by `Libre` once
+    "dos-g": [own, vero, clau],
+  };
+  const opened: { members: string[]; name?: string }[] = [];
+  const coded = (message: string, code: number) => Object.assign(new Error(message), { code });
+  const rooms: XiPorts["rooms"] = {
+    whatsapp: {
+      open: (req) => {
+        opened.push({ members: req.members, name: req.name });
+        const address = `new${opened.length}-g`;
+        rosters[address] = [own, ...req.members];
+        return Promise.resolve({ address, name: req.name });
+      },
+      members: ({ conversation }) => {
+        if (conversation === "caido-g") return Promise.reject(coded("the bridge is away", 503));
+        const people = rosters[conversation];
+        return people
+          ? Promise.resolve(people.map((address) => ({ address })))
+          : Promise.reject(coded(`the account is in no group ${conversation}`, 404));
+      },
+    },
+  };
+  let n = 0;
+  const line = (address: string, name: string) =>
+    log.publish(wireRow(
+      "whatsapp",
+      own,
+      { address, kind: "group", name },
+      { address: clau, name: "Claudia" },
+      `whatsapp:${++n}`,
+    ));
+  const send = (input: Record<string, unknown>) => ({
+    kind: "tool_use" as const,
+    name: "send",
+    input: { text: "hola", ...input },
+  });
+  const { transport } = scripted([
+    ok([send({ to: clau, subject: "consulta LEGAL" })], "tool_use"),
+    ok([send({ to: `${clau},${vero}`, subject: "Los dos" })], "tool_use"),
+    ok([send({ to: clau, subject: "Asado" })], "tool_use"),
+    ok([send({ to: clau, subject: "Dejado" })], "tool_use"),
+    ok([send({ to: clau, subject: "Libre" })], "tool_use"),
+    ok([send({ to: clau, subject: "Caído" })], "tool_use"),
+    // what the send itself gets wrong is said before any group is made
+    ok([send({ to: clau, subject: "Fotos", files: ["no-such.jpg"] })], "tool_use"),
+    ok([send({ to: `${clau},${vero}`, subject: "Fotos", react: "👍" })], "tool_use"),
+    ok([send({ to: `${clau},${vero}`, subject: "Fotos", re: "abcdef" })], "tool_use"),
+    // two in one step: the second finds what the first opened
+    ok([
+      send({ to: clau, subject: "Truco", text: "uno" }),
+      send({ to: clau, subject: "Truco", text: "dos" }),
+    ], "tool_use"),
+    ok([{ kind: "assistant", text: "listo" }], "end_turn"),
+  ]);
+  const ports: XiPorts = { log, docs: await docsAt(`${dir}/docs`), transport, rooms };
+  try {
+    await line("legal-g", "Consulta legal");
+    for (let i = 0; i < 60; i++) await line("legales-g", "Consulta legal consorcio");
+    await line("dos-g", "Los dos");
+    await line("asado-g", "Asado");
+    await line("dejado-g", "Dejado");
+    await line("viejo-g", "Libre");
+    await line("viejo-g", "Ocupado");
+    await line("caido-g", "Caído");
+    await log.publish(principalMsg("escribiles"));
+    for (let i = 0; i < 40; i++) await xi(CONFIG, ports);
+    const results = (await log.read({ types: ["tool_result"] })).map((e) =>
+      String((e.parts[0] as { data: { output: string } }).data.output)
+    );
+    assertEquals(results.length, 11);
+    assertStringIncludes(results[0], 'to "Consulta legal" (legal-g), already there with these');
+    assertStringIncludes(results[1], 'to "Los dos" (dos-g), already there with these people');
+    assertStringIncludes(results[2], '"Asado" is already a room here, with other people in it');
+    assertStringIncludes(results[2], `asado-g (? (${vero}))`);
+    assertStringIncludes(results[5], "the bridge is away");
+    assertStringIncludes(results[6], "no-such.jpg");
+    assertStringIncludes(results[7], "a reaction needs `re`");
+    assertStringIncludes(results[8], "has no line to answer yet");
+    assertEquals(opened, [
+      { members: [clau], name: "Dejado" },
+      { members: [clau], name: "Libre" },
+      { members: [clau], name: "Truco" },
+    ]);
+    const sent = (await log.read({ types: ["message"] }))
+      .filter((e) => e.agent?.id === "a1" && e.envelope.service === "whatsapp")
+      .map((e) => e.envelope.conversation);
+    assertEquals(sent, [
+      { address: "legal-g", kind: "group", name: "Consulta legal" },
+      { address: "dos-g", kind: "group", name: "Los dos" },
+      { address: "new1-g", kind: "group", name: "Dejado" },
+      { address: "new2-g", kind: "group", name: "Libre" },
+      { address: "new3-g", kind: "group", name: "Truco" },
+      { address: "new3-g", kind: "group", name: "Truco" },
     ]);
   } finally {
     await log.close();

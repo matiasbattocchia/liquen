@@ -10096,6 +10096,24 @@ was worse off: the send went to their chat and the subject to its name.
 Not run live: a group of one on a bridge. Still open: a group's invite link, which the bridge
 answers on no route.
 
+### One name and its people are one room, on a wire too (2027-01-02) — FIXED
+
+WhatsApp and Telegram let two groups wear one name, and a send that named a group opened it
+with no look at the ones there: asked for twice, it was two groups. And the port opened ahead
+of the send's own checks, so a wrong file path left an empty group behind the error, and the
+try after it made another.
+
+- `roomThere` asks before a room is opened: the rooms the log knows by that name now, and the
+  wire's roster of each. One with these very people takes the send, which is judged, read first
+  and answered as any send into it, and the answer says the room was there. The name with other
+  people in it refuses the send and says who they are, since which is meant is the principal's
+  word. A room the account is no longer in counts for nothing; a wire that cannot be asked
+  fails the send.
+- The port opens last. The files, the pin, the cards, the action and the reference are settled
+  ahead of it.
+
+What it does not see: a group the log has no line of.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

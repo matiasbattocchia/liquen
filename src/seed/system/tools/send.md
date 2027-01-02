@@ -39,8 +39,9 @@ what they said.
 - subject: the name of the conversation this message opens: a mail's Subject line on a first
   send to addresses — every mail thread is a conversation of its own, and a send into one
   needs no subject. On agents or people of a chat service, one or several, the name of a new
-  room with them: `ops` opens a group, `#ops` a channel. Write to an open room by its
-  address: on WhatsApp and Telegram the same call again opens a second group
+  room with them: `ops` opens a group, `#ops` a channel. A room of that name with these
+  people in it takes the message instead; with others in it, the send is refused and says
+  who is there
 - react: an emoji to land on the `re` message. On a room's last line it answers the room as
   a reply would, and the room leaves the unanswered list
 - action: create (default for text or files) | edit | delete | add (default for react) |

@@ -2636,7 +2636,9 @@ with a time bound.
   The line wakes nobody: what the adder says next does. A direct room is its
   members and takes no change. A wire's rooms are the wire's, reached through its rooms
   port (§9): `send` to a list of people there, or to one with a `subject` that names the
-  room, opens one on the account, through the port,
+  room, opens one on the account, through the port. A room there that has the name and the
+  people already takes the send instead, and the name with other people in it refuses it, as a
+  local one does. The port opens last, once nothing else of the send can be refused,
   and the same verbs change it through the same port, as the agent on that account —
   nothing is said here, the wire says it. A wire with no port keeps its rooms.
   (The Slack membership mirror, landed 2026-08-12, fills the same rows from the wire —
