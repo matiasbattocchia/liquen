@@ -800,18 +800,20 @@ export function logSuite(s: Substrate): void {
   Deno.test("the publish gate: a self-only account takes a line in its chat with itself alone (§4)", async () => {
     await withLog(async (log) => {
       await cast(log);
-      await log.putAgents([{
-        agentId: "matias",
-        mind: "mind@matias",
-        principals: ["matias", "ana"],
-      }]);
+      await log.putAgents([{ agentId: "ventas", mind: "mind@ventas", principals: ["ana"] }]);
       await log.upsertConnections([
         {
           service: "telegram",
           address: "700",
           agentId: "matias",
-          // ana's DM is a surface of matias's mind, and still not the account's self chat
-          extra: { mirrors: { self: "700", dms: { ana: "901" } }, self_only: true },
+          extra: { mirrors: { self: "700" }, self_only: true },
+        },
+        {
+          service: "telegram",
+          address: "710",
+          agentId: "ventas",
+          // ana's DM is a surface of ventas's mind, and still not the account's self chat
+          extra: { mirrors: { self: "710", dms: { ana: "901" } }, self_only: true },
         },
         {
           service: "whatsapp",
@@ -833,12 +835,12 @@ export function logSuite(s: Substrate): void {
       await assertRejects(
         () => log.publish(on("telegram", "700", "04", "555")),
         Error,
-        "telegram:700 is connected for its chat with itself alone: 555 is not that chat",
+        "telegram:700 is connected to steer from alone: nobody steers from 555",
       );
       await assertRejects(
-        () => log.publish(on("telegram", "700", "08", "901")),
+        () => log.publish(on("telegram", "710", "08", "901")),
         Error,
-        "901 is not that chat",
+        "nobody steers from 901",
       );
       // a batch with one line off the self chat lands none of it
       await assertRejects(
@@ -848,7 +850,7 @@ export function logSuite(s: Substrate): void {
             on("whatsapp", "549115550001", "06", "120363@g.us"),
           ]),
         Error,
-        "is connected for its chat with itself alone",
+        "is connected to steer from alone",
       );
       assertEquals((await log.read()).map((e) => e.id), ["01", "02", "03"]);
 
@@ -874,6 +876,84 @@ export function logSuite(s: Substrate): void {
       }]);
       await log.publish(on("telegram", "700", "07", "555"));
       assertEquals((await log.read()).length, 4);
+    });
+  });
+
+  Deno.test("the publish gate: a shared account in `self` takes its members' mirrored DMs and the grant note (§4)", async () => {
+    await withLog(async (log) => {
+      await cast(log);
+      await log.upsertConnections([
+        {
+          service: "telegram",
+          address: "800",
+          credentialKey: "telegram:800",
+          extra: { mirrors: { dms: { ana: "901" } }, self_only: true, unmirrored: false },
+        },
+        // ana's own account, where the same chat goes by the number's address
+        { service: "telegram", address: "901", agentId: "ana", extra: { self_only: true } },
+      ]);
+      const on = (account: string, id: string, chat: string) => {
+        const d = msg(id, chat, "hola");
+        d.envelope.service = "telegram";
+        d.envelope.connection_address = account;
+        return d;
+      };
+      await log.publish([on("800", "01", "connect"), on("800", "02", "901")]);
+      for (const d of [on("800", "03", "555"), on("800", "04", "-1"), on("901", "05", "800")]) {
+        await assertRejects(() => log.publish(d), Error, "is connected to steer from alone");
+      }
+      assertEquals((await log.read()).map((e) => e.id), ["01", "02"]);
+    });
+  });
+
+  Deno.test("the gate marks what lands on a mirror, whoever says it, and an edit keeps the mark (§4)", async () => {
+    await withLog(async (log) => {
+      await cast(log);
+      await log.upsertConnections([
+        {
+          service: "slack",
+          address: "T1",
+          credentialKey: "slack:T1:org",
+          extra: { mirrors: { dms: { ana: "D1" }, rooms: { ventas: "C9" } } },
+        },
+        { service: "slack", address: "T1:UBOT" },
+        { service: "whatsapp", address: "549115550001", agentId: "matias" },
+      ]);
+      const on = (service: Service, account: string, id: string, chat: string) => {
+        const d = msg(id, chat, "hola");
+        d.envelope.service = service;
+        d.envelope.connection_address = account;
+        d.envelope.external_id = `x:${id}`;
+        return d;
+      };
+      const marked = async () =>
+        (await log.read()).filter((e) => e.extra?.surface !== undefined).map((e) => e.id);
+      await log.publish([
+        on("slack", "T1", "01", "D1"),
+        on("slack", "T1:UBOT", "02", "C9"), // a sibling of the account the room is kept on
+        on("slack", "T1", "03", "C1"),
+        on("whatsapp", "549115550001", "04", "549115550001"),
+        on("whatsapp", "549115550001", "05", "549115550002"),
+        on("whatsapp", "549115550001", "06", "connect"),
+      ]);
+      assertEquals(await marked(), ["01", "02", "04"]);
+      const copy = on("slack", "T1", "07", "D1"); // the mirror's own line, out through the queue
+      copy.envelope.status = "queued";
+      await log.publish(copy);
+      assertEquals(await marked(), ["01", "02", "04", "07"]);
+
+      // the mirror ends: what landed keeps its mark under an edit, and what lands takes none
+      await log.upsertConnections([{
+        service: "slack",
+        address: "T1",
+        extra: { mirrors: { dms: null } },
+      }]);
+      const edit = on("slack", "T1", "01b", "D1");
+      edit.envelope.external_id = "x:01";
+      edit.extra = { edited: true };
+      await log.publish([edit, on("slack", "T1", "08", "D1")]);
+      assertEquals((await log.read())[0].extra, { surface: true, edited: true });
+      assertEquals(await marked(), ["01", "02", "04", "07"]);
     });
   });
 

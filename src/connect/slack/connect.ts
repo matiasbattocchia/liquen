@@ -116,7 +116,8 @@ export async function landSlackUser(grant: SlackUserGrant, deps: SlackGrantDeps)
   // ownership edge already names the principal. Unresolvable ⇒ the grant still lands,
   // just without the alias (the note below says which).
   const selfIm = await (deps.openSelfIm ?? defaultOpenSelfIm)(token, user).catch(() => undefined);
-  const mode = await modeFor(deps.store, "slack", leg, deps.mode);
+  const how = { service: "slack", agent: deps.principal, address: leg };
+  const mode = await modeFor(deps.store, how, deps.mode);
   await deps.store.upsertConnections([{ service: "slack", address: team }]);
   await connectAs(deps.store, {
     service: "slack",
@@ -152,7 +153,7 @@ export async function landSlackUser(grant: SlackUserGrant, deps: SlackGrantDeps)
       kind: "text",
       text: `Slack connected on workspace ${team}: ${deps.principal} (slack user ${user})` +
         (mode === "others"
-          ? modeWords(mode)
+          ? modeWords(mode, deps.principal)
           : selfIm
           ? ` — mind-alias bound to self-DM ${selfIm}`
           : " — self-DM unresolved, no mind-alias") +
@@ -710,7 +711,7 @@ if (import.meta.main) {
     }
     await requireEdge(root);
     const scopes = flags.get("scopes")?.split(/[ ,]+/).filter(Boolean);
-    console.error(`Connecting Slack for "${agent}"${modeWords(mode)}.\n`);
+    console.error(`Connecting Slack for "${agent}"${modeWords(mode, agent)}.\n`);
     const code = await signInHere(root, {
       service: "slack",
       agent,

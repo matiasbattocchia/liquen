@@ -210,7 +210,7 @@ Deno.test("callback: exchanges the code and lands the leg as a paste would — b
             error: null,
             mirrors: { self: "D0SELF" },
             self_only: null,
-            unmirrored: null,
+            unmirrored: false,
           },
         },
       ]);

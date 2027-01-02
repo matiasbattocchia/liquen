@@ -1414,24 +1414,17 @@ Deno.test("mirror: a SILENCE note reaches no surface — nothing said is nothing
   });
 });
 
-Deno.test("mirror fan-in: a principal's DM with the agent's own number copies to its mind, signed by the roster (§4)", async () => {
+Deno.test("mirror fan-in: a principal's DM copies to the mind it faces, signed by the roster: with the agent's own number, and a member's with the org's (§4)", async () => {
   const dir = await Deno.makeTempDir();
   const log = await openLog(dir);
   await log.putAgents([
     { agentId: "matias", mind: "mind@matias", name: "Matías", phone: "549115550001" },
     {
-      agentId: "sol",
-      mind: "mind@sol",
-      name: "Sol",
-      phone: "549115550002",
-      settings: { mind: false },
-    },
-    {
       agentId: "ventas",
       mind: "mind@ventas",
       name: "Ventas",
       phone: "549117770000",
-      principals: ["matias", "sol", "ventas"],
+      principals: ["matias"],
     },
   ]);
   await log.upsertConnections([
@@ -1440,6 +1433,12 @@ Deno.test("mirror fan-in: a principal's DM with the agent's own number copies to
       address: "549117770000",
       agentId: "ventas",
       credentialKey: "whatsapp:549117770000",
+    },
+    {
+      service: "whatsapp",
+      address: "549118880000",
+      credentialKey: "whatsapp:549118880000",
+      extra: { mirrors: { dms: { matias: "549115550001" } }, unmirrored: false },
     },
   ]);
   const stop = createMirror({
@@ -1460,36 +1459,48 @@ Deno.test("mirror fan-in: a principal's DM with the agent's own number copies to
     }
     throw new Error("waitFor timeout");
   };
-  try {
-    await new Promise((r) => setTimeout(r, 50));
-    // matias, from his phone, to the org number — the classifier stamped him (§3)
-    await log.publish({
+  /** A line in matias's DM with a number, as the classifier stamped its writer (§3). */
+  const said = (number: string, id: string, text: string, by?: string) =>
+    log.publish({
       ts: new Date().toISOString(),
       type: "message",
-      agent: { id: "matias" },
+      ...(by ? { agent: { id: by } } : {}),
       envelope: {
         service: "whatsapp",
-        connection_address: "549117770000",
+        connection_address: number,
         conversation: { address: "549115550001", kind: "direct" },
-        sender: { address: "549115550001", name: "Matías (WA)" },
-        external_id: "whatsapp:wmw.1",
+        sender: by === "matias"
+          ? { address: "549115550001", name: "Matías (WA)" }
+          : { address: number },
+        external_id: `whatsapp:wmw.${id}`,
       },
-      parts: [{ type: "text", kind: "text", text: "mandá los recordatorios" }],
+      parts: [{ type: "text", kind: "text", text }],
     });
+  try {
+    await new Promise((r) => setTimeout(r, 50));
+    // typed on the number itself, by whoever holds its phone: nobody's word to a mind
+    await said("549117770000", "1", "soy ventas", "ventas");
+    await said("549118880000", "2", "soy la org");
+    // matias, from his phone, to ventas's number
+    await said("549117770000", "3", "mandá los recordatorios", "matias");
     await waitFor(async () => (await inConv("mind@ventas")).length === 1);
     const [copy] = await inConv("mind@ventas");
     assertEquals(copy.agent, { id: "ventas", session_id: "mind" }); // whose mind
     assertEquals(copy.envelope.sender, { address: "matias", name: "Matías" }); // who spoke
     assertEquals(textOf(copy), "mandá los recordatorios");
-    // and the other principal's DM gets the cross-broadcast, naming who typed it by username
-    await waitFor(async () => (await inConv("549115550002")).length === 1);
+    // the number's own self-chat is a surface too, and gets the cross-broadcast, naming who
+    // typed it by username: the account is the agent's (§4)
+    await waitFor(async () => (await inConv("549117770000")).length === 1);
     assertEquals(
-      textOf((await inConv("549115550002"))[0]),
+      textOf((await inConv("549117770000"))[0]),
       "`[matias via whatsapp]` mandá los recordatorios",
     );
-    assertEquals((await inConv("549115550001")).length, 1); // never back to the origin
-    // the number's own self-chat is a surface too: the account is the agent's (§4)
-    await waitFor(async () => (await inConv("549117770000")).length === 1);
+    // and to the org's: that one is his own agent's
+    await said("549118880000", "4", "resumime el día", "matias");
+    await waitFor(async () => (await inConv("mind@matias")).length === 1);
+    assertEquals((await inConv("mind@matias")).map(textOf), ["resumime el día"]);
+    assertEquals((await inConv("mind@ventas")).length, 1);
+    assertEquals((await inConv("549115550001")).length, 4); // never back to the origin
   } finally {
     await stop();
     await log.close();

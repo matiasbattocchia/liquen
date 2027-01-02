@@ -13,10 +13,12 @@ import {
   agentOf,
   agentScope,
   type ConfigRow,
+  type Handles,
   reachesOrg,
   type Registry,
   steeredBy,
   steeringRefusal,
+  unvouched,
 } from "../agents.ts";
 import type { Json, PermissionBehavior } from "../../types.ts";
 import type { RememberedRule, Standing } from "../rules.ts";
@@ -32,6 +34,7 @@ import {
   type EnrollmentColumns,
   enrollmentOf,
   type MembershipRow,
+  MODED_SHARED,
   nameTaken,
   SELF_ONLY,
 } from "../connections.ts";
@@ -108,11 +111,31 @@ export function pgRegistry(sql: Sql): Registry {
   };
   const read = async (db: Db) =>
     (await rows<Record<string, string | boolean | null>>(db, all)).map(agentOf);
+  /** Take a member's DMs off the shared accounts of `services`. */
+  const forget = async (tx: Db, agentId: string, services: readonly string[]) => {
+    for (const service of services) {
+      await count(
+        tx,
+        `UPDATE connections
+         SET extra = json_patch(extra, jsonb_build_object('mirrors',
+           jsonb_build_object('dms', jsonb_build_object($1::text, NULL))))
+         WHERE service = $2::text AND agent_id IS NULL
+           AND extra #> ARRAY['mirrors', 'dms', $1::text] IS NOT NULL`,
+        [agentId, service],
+      );
+    }
+  };
   return {
     async putAgents(list): Promise<void> {
       const now = new Date().toISOString();
       await sql.begin(async (tx) => {
         for (const r of list) {
+          const [had] = await rows<NonNullable<Handles>>(
+            tx,
+            "SELECT phone, email FROM agents WHERE agent_id = $1::text",
+            [r.agentId],
+          );
+          await forget(tx, r.agentId, unvouched(had, r));
           await count(
             tx,
             `INSERT INTO agents (agent_id, mind, name, email, phone, principals, since,
@@ -156,6 +179,7 @@ export function pgRegistry(sql: Sql): Registry {
       await sql.begin(async (tx) => {
         const steered = steeredBy(await read(tx), agentId);
         if (steered.length > 0) throw steeringRefusal(agentId, steered);
+        await forget(tx, agentId, MODED_SHARED);
         await count(tx, "DELETE FROM agents WHERE agent_id = $1::text", [agentId]);
         await count(tx, "DELETE FROM config WHERE scope = $1::text", [agentScope(agentId)]);
         // its sessions' rooms end in `@<agent>`, and a turn's lease is named for its room
@@ -360,7 +384,7 @@ export function pgConnections(db: Db): Connections {
     async aliases() {
       return (await rows<AliasColumns>(
         db,
-        `SELECT service, connection, conversation, agent_id, principal, live, raw, steers
+        `SELECT service, connection, conversation, agent_id, principal, live, raw, steers, dm
            FROM aliases
          ORDER BY service, connection, conversation, agent_id, principal`,
       )).map(aliasRowOf);

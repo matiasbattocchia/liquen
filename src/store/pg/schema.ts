@@ -22,8 +22,8 @@
 import { historyFor } from "../../policy.ts";
 import { MIND } from "../../session.ts";
 import { STORAGE_SCHEME } from "../storage.ts";
-import { UNMIRRORED, UNPREFIX } from "../connections.ts";
-import { ROOM_STEERS } from "../roster.ts";
+import { MODED_SHARED, OPEN_NETWORKS, UNMIRRORED, UNPREFIX } from "../connections.ts";
+import { FAR_SIDE, listed, ONE_STEERS, ROOM_STEERS } from "../roster.ts";
 import { DROP_THREAD, MAIL_GROUPS, MAIL_MAILBOXES, MAIL_THREADS } from "../events.ts";
 import { GITHUB_RAISE } from "../credentials.ts";
 import type { Db, Sql } from "./sql.ts";
@@ -342,67 +342,65 @@ CREATE OR REPLACE VIEW principals AS
                                       THEN a.principals ELSE '[]'::jsonb END)
          WITH ORDINALITY p(value, ord)
   UNION ALL
-  SELECT a.agent_id, b.agent_id, 0
-  FROM agents a CROSS JOIN agents b
-  WHERE a.principals IS NULL
-    AND NOT EXISTS (SELECT 1 FROM connections c WHERE c.agent_id = a.agent_id)
-    AND (NOT agent_runs(b.agent_id)
-         OR EXISTS (SELECT 1 FROM connections c WHERE c.agent_id = b.agent_id))
-  UNION ALL
-  SELECT a.agent_id, a.agent_id, 0
-  FROM agents a
-  WHERE a.principals IS NULL
-    AND EXISTS (SELECT 1 FROM connections c WHERE c.agent_id = a.agent_id);
+  SELECT agent_id, agent_id, 0 FROM agents WHERE principals IS NULL;
 CREATE OR REPLACE VIEW aliases AS
   WITH mirrored AS NOT MATERIALIZED (
     SELECT service, address, agent_id, extra, deleted_at FROM connections
-    WHERE NOT flag(extra, '${UNMIRRORED}')
-  )
+    WHERE NOT coalesce((extra ->> '${UNMIRRORED}')::boolean,
+                       agent_id IS NULL AND service IN (${listed(MODED_SHARED)}))
+  ), faces AS (
   SELECT service, address AS connection,
          coalesce(extra #>> '{mirrors,self}',
                   CASE service WHEN 'whatsapp' THEN address END) COLLATE "C" AS conversation,
          agent_id, agent_id AS principal,
          (deleted_at IS NULL AND extra ->> 'state' IS DISTINCT FROM 'signed_out')::integer AS live,
-         (extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer AS raw, 1 AS steers
+         (extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer AS raw, 1 AS steers, 0 AS dm
   FROM mirrored
-  WHERE agent_id IS NOT NULL
+  WHERE agent_id IS NOT NULL AND ${ONE_STEERS("mirrored.agent_id")}
     AND (extra #>> '{mirrors,self}' IS NOT NULL OR service = 'whatsapp')
   UNION ALL
   SELECT c.service, c.address, digits(w.phone), c.agent_id, p.principal,
          (c.extra ->> 'state' IS DISTINCT FROM 'signed_out')::integer,
-         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer, 1
+         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer, 1, 1
   FROM mirrored c
     JOIN principals p ON p.agent_id = c.agent_id
     JOIN agents w ON w.agent_id = p.principal
-  WHERE c.deleted_at IS NULL AND c.service = 'whatsapp'
+  WHERE c.deleted_at IS NULL AND c.service = 'whatsapp' AND ${ONE_STEERS("c.agent_id")}
     AND w.phone IS NOT NULL AND w.phone <> '' AND digits(c.address) <> digits(w.phone)
   UNION ALL
   SELECT c.service, c.address, d.value #>> '{}', c.agent_id, d.key,
          (c.extra ->> 'state' IS DISTINCT FROM 'signed_out')::integer,
-         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer, 1
+         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer, 1, 1
   FROM mirrored c
     CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(c.extra #> '{mirrors,dms}') = 'object'
                                        THEN c.extra #> '{mirrors,dms}' END) d
     JOIN principals p ON p.agent_id = c.agent_id AND p.principal = d.key
   WHERE c.deleted_at IS NULL AND jsonb_typeof(d.value) = 'string'
+    AND ${ONE_STEERS("c.agent_id")}
   UNION ALL
   SELECT c.service, c.address, d.value #>> '{}', d.key, d.key,
-         (c.extra ->> 'state' IS DISTINCT FROM 'signed_out')::integer,
-         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer, 1
+         (agent_runs(d.key) AND c.extra ->> 'state' IS DISTINCT FROM 'signed_out')::integer,
+         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer,
+         agent_runs(d.key)::integer, 1
   FROM mirrored c
     CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(c.extra #> '{mirrors,dms}') = 'object'
                                        THEN c.extra #> '{mirrors,dms}' END) d
     JOIN principals p ON p.agent_id = d.key AND p.principal = d.key
   WHERE c.deleted_at IS NULL AND c.agent_id IS NULL AND jsonb_typeof(d.value) = 'string'
-    AND agent_runs(d.key)
+    AND ${ONE_STEERS("d.key")}
   UNION ALL
   SELECT c.service, c.address, r.value #>> '{}', r.key, NULL,
          (${ROOM_STEERS} AND c.extra ->> 'state' IS DISTINCT FROM 'signed_out')::integer,
-         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer, ${ROOM_STEERS}::integer
+         (c.extra -> 'raw' IS NOT DISTINCT FROM 'true'::jsonb)::integer, ${ROOM_STEERS}::integer, 0
   FROM mirrored c
     CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(c.extra #> '{mirrors,rooms}') = 'object'
                                        THEN c.extra #> '{mirrors,rooms}' END) r
-  WHERE c.agent_id IS NULL AND jsonb_typeof(r.value) = 'string';
+  WHERE c.agent_id IS NULL AND jsonb_typeof(r.value) = 'string'
+    AND c.service NOT IN (${listed(OPEN_NETWORKS)})
+  )
+  SELECT service, connection, conversation, agent_id, principal, live, raw, steers, dm FROM faces
+  UNION ALL
+  ${FAR_SIDE};
 DROP VIEW IF EXISTS speaks;
 DROP FUNCTION IF EXISTS same_handle(text, text);
 `;

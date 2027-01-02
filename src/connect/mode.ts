@@ -1,5 +1,7 @@
 /**
- * connect/mode.ts — how an owned account is connected (§4).
+ * connect/mode.ts — how an account is connected (§4).
+ *
+ * An agent's own account:
  *
  *   full     every conversation is the agent's, to read and to send in, and the account's
  *            chat with itself is its owner's surface: the mind is mirrored there, and what
@@ -9,16 +11,25 @@
  *            account, and nothing written on it steers. The chat with itself is a
  *            conversation like any other
  *
+ * A shared one, where the platform says who writes (`MODED_SHARED`):
+ *
+ *   full     a member's DM steers their own agent, and the rest is the shared inbox
+ *   self     the members' DMs and nothing else
+ *   others   all of it is the shared inbox, a member's DM among the rest
+ *
  * A sign-in names one or none (`--self`, `--others`, `--full`; the `connect` tool's `mode`).
- * With none an account stays as it was connected, and a new one is `full`, one connected again
- * after its removal among them. Every landing asks `modeFor` and writes the row with
- * `connectAs`, which is what says it from then on.
+ * With none an account stays as it was connected, and a new one is `full` when it is an
+ * agent's and `others` when it is shared, one connected again after its removal among them.
+ * Every landing asks `modeFor` and writes the row with `connectAs`, which is what says it from
+ * then on. A shared account that mirrors shows each member's mind to whoever holds the
+ * account, so the doors say that the number should be liquen's alone.
  */
 
 import {
   type ConnectionRow,
   type Connections,
   type Mode,
+  MODED_SHARED,
   modeMarks,
   modeOf,
   MODES,
@@ -26,7 +37,7 @@ import {
 import type { Sweeper } from "../store/sweep.ts";
 
 /** The modes a service's accounts take. A service the mind is never mirrored on takes none,
- *  and an account is kept to its chat with itself where its bridge can hear that one alone. */
+ *  and an account is kept to its mind surfaces where its lines come one chat at a time. */
 const TAKES: Record<string, readonly Mode[]> = {
   telegram: MODES,
   whatsapp: MODES,
@@ -55,30 +66,31 @@ export function modeRefused(
     const takers = Object.keys(TAKES).filter((s) => TAKES[s].includes(mode));
     return new Error(`${service} takes no \`${mode}\`: ${takers.join(", ")} do`);
   }
-  if (!agent) {
+  if (!agent && !MODED_SHARED.includes(service)) {
     return new Error(
-      `\`${mode}\` is how an owner's account is connected, and a shared one has none`,
+      `a shared ${service} account takes no mode: one of ${MODED_SHARED.join(", ")} does`,
     );
   }
   return undefined;
 }
 
-/** How a sign-in leaves its account: as it asks, else as the account's row says. One that was
- *  removed says nothing: the account comes in as a new one. */
+/** How a sign-in leaves an account: as it asks, else as the account's row says. One that was
+ *  removed says nothing, and nor does a shared one that becomes an agent's: the account comes
+ *  in as a new one. */
 export async function modeFor(
   store: Pick<Connections, "connection">,
-  service: string,
-  address: string | undefined,
+  { service, agent, address }: { service: string; agent?: string; address?: string },
   asked?: Mode,
 ): Promise<Mode> {
   if (asked) return asked;
   const row = address ? await store.connection(service, address) : null;
-  return modeOf(row?.deletedAt ? null : row);
+  const stands = row && !row.deletedAt && (row.agentId || !agent);
+  return modeOf(stands ? row : { service, ...(agent ? { agentId: agent } : {}) });
 }
 
 /** Write an account's row as its sign-in leaves it, and give up what waits on the account that
  *  it no longer takes that way (`Sweeper.abandon`): the mirror's copies once the mind is not
- *  mirrored there, and what goes anywhere else once it is kept to its chat with itself. */
+ *  mirrored there, and what goes anywhere else once it is kept to its mind surfaces. */
 export async function connectAs(
   store: Pick<Connections, "upsertConnections"> & Pick<Sweeper, "abandon">,
   row: ConnectionRow,
@@ -88,10 +100,19 @@ export async function connectAs(
   await store.abandon(row.service, row.address, new Date().toISOString());
 }
 
-/** A mode as a grant's note and a door's line say it, after the account. */
-export const modeWords = (mode?: Mode): string =>
-  mode === "self"
-    ? ", its chat with itself alone"
-    : mode === "others"
-    ? ", the mind not mirrored on it"
+/** A mode as a grant's note and a door's line say it, after the account: an `agent`'s, or a
+ *  shared one. What an account is when nobody names a mode says nothing. */
+export function modeWords(mode: Mode | undefined, agent: string | undefined): string {
+  if (agent) {
+    return mode === "self"
+      ? ", its chat with itself alone"
+      : mode === "others"
+      ? ", the mind not mirrored on it"
+      : "";
+  }
+  return mode === "self"
+    ? ", its members' chats with it alone, each steering their own agent"
+    : mode === "full"
+    ? ", a member's chat with it steering their own agent"
     : "";
+}

@@ -39,7 +39,7 @@ export async function connectTelegramApp(
 
 const USAGE = `usage: liquen connect telegram app
        liquen connect telegram [agent] [--self | --others | --full] [--phone <number>]
-       liquen connect telegram --shared [--phone <number>]
+       liquen connect telegram --shared [--self | --others | --full] [--phone <number>]
 
   Sign a Telegram account in through the gotd bridge; knobs: connections.telegram.
 
@@ -57,7 +57,19 @@ const USAGE = `usage: liquen connect telegram app
   --shared          a shared account: owned by nobody, read by every agent
   --phone <number>  the code flow for that number (international, with or without +);
                     without it, a QR code to scan from the phone
-  --dir <org>       the org, when run from elsewhere`;
+  --dir <org>       the org, when run from elsewhere
+
+  A shared account takes the three as well. A member is known there by the phone on their
+  roster entry, where Telegram shows it, or by the account they connected:
+
+  --others          every chat is every agent's to read and to send in, a member's among
+                    them: how a new shared account is connected
+  --full            a member's chat with the account mirrors their own agent's mind and
+                    steers it, and the rest is every agent's
+  --self            the members' chats alone: nobody else's lands, and no history is imported
+
+  With --full and --self the account should be liquen's alone: whoever else signs in to it
+  reads every chat the members steer from. No group steers an agent.`;
 
 if (import.meta.main) {
   await entry(async () => {
@@ -124,7 +136,7 @@ if (import.meta.main) {
       const qrcode = (await import("qrcode-terminal")).default;
       console.error(
         `Connecting Telegram as ${agent ? `agent "${agent}"` : "the org"}` +
-          `${modeWords(mode)}: ` +
+          `${modeWords(mode, agent)}: ` +
           `${phone ? `a code sent to ${phone}` : "QR"}.\n`,
       );
       const asked = { ...how, ...(phone ? { phone } : {}) };

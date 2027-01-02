@@ -118,7 +118,8 @@ export function appGuide(callback: string, scopes: string[]): string {
 const USAGE = `usage: liquen connect microsoft app
        liquen connect microsoft account [agent] [--others | --full] [--app <client_id>]
                                         [--scopes "…"]
-       liquen connect microsoft account --shared [--app <client_id>] [--scopes "…"]
+       liquen connect microsoft account --shared [--others | --full] [--app <client_id>]
+                                        [--scopes "…"]
 
   Connect Microsoft 365 from this terminal — the app registration into the vault, an
   account through the browser here; knobs: connections.microsoft.
@@ -133,6 +134,15 @@ const USAGE = `usage: liquen connect microsoft app
   --others  as --full, with the mirror off: nothing of the agent's mind is written on the
             account, and nothing written there steers it. Nothing else differs. With
             neither, an account signed in again stays as it was
+
+  A shared account takes them too, for its Teams. Its mail and calendar are every agent's
+  either way:
+
+  --others  its Teams is not read: how a new shared account is connected
+  --full    its Teams is read: a member's chat with it steers their own agent, a channel
+            named after an agent steers that agent, and the other channels and the group
+            chats are every agent's. The account should be liquen's alone: whoever else
+            signs in to it reads every chat the members steer from
   --dir <org>   the org, when run from elsewhere`;
 
 if (import.meta.main) {
@@ -204,7 +214,7 @@ if (import.meta.main) {
         await requireEdge(root);
         console.error(
           `Connecting a Microsoft account${agent ? ` for "${agent}"` : " (org — ownerless)"}` +
-            `${modeWords(mode)}.\n`,
+            `${modeWords(mode, agent)}.\n`,
         );
         const code = await signInHere(root, {
           ...ask,

@@ -19,7 +19,8 @@ import { newId } from "../../store/id.ts";
 import { type Appender, openLog, type Reader } from "../../store/log.ts";
 import { DispatchError } from "../errors.ts";
 import { createMarks, marked } from "../marks.ts";
-import type { ConnectionRow } from "../../store/connections.ts";
+import { type ConnectionRow, type Mode, modeMarks } from "../../store/connections.ts";
+import type { AgentRow } from "../../store/agents.ts";
 
 const TOKEN = "wa-s3cret";
 const externalId = (id: string) => externalIdOf("whatsapp", id);
@@ -2176,11 +2177,91 @@ Deno.test("a member is known by the phone beside their address, and their chat w
     extra: { mirrors: { dms: { sol: NORA } } },
   }]);
   assertEquals(order, ["row", "line"]);
-  // on an account nobody owns, a direct chat is a direct chat
-  const shared = fakeStore({ service: "telegram", address: ACCOUNT });
-  await harness({ store: { ...shared.store, agents } }, "telegram")
-    .handler(post(onTelegram({ messages: [fromNora({ sender_phone: "5491155550101" })] })));
-  assertEquals(shared.upserts, []);
+});
+
+/** A shared account in a mode, over a roster where sol is known by a phone. */
+function sharedBy(mode: Mode | undefined, sol: Partial<AgentRow> = {}) {
+  const row: ConnectionRow = {
+    service: "telegram",
+    address: ACCOUNT,
+    ...(mode ? { extra: modeMarks(mode) } : {}),
+  };
+  const { store, upserts } = fakeStore(row);
+  const agents = () =>
+    Promise.resolve([
+      { agentId: "ana", mind: "mind@ana" },
+      { agentId: "sol", mind: "mind@sol", phone: "+54 9 11 5555-0101", ...sol },
+    ]);
+  return { ...harness({ store: { ...store, agents } }, "telegram"), upserts };
+}
+const fromSol = (over: Partial<BridgeMessage> = {}) =>
+  fromNora({ sender_phone: "5491155550101", ...over });
+
+Deno.test("a member's chat with a shared account is recorded as their own agent's when the account mirrors, the agent runs and it answers to them alone", async () => {
+  const recorded = [{
+    service: "telegram",
+    address: ACCOUNT,
+    extra: { mirrors: { dms: { sol: NORA } } },
+  }];
+  const cases: [Mode | undefined, Partial<AgentRow>, boolean][] = [
+    ["full", {}, true],
+    ["self", {}, true],
+    ["full", { principals: ["sol"] }, true],
+    ["others", {}, false],
+    [undefined, {}, false], // a row that says nothing is `others`
+    ["full", { runs: false }, false],
+    ["full", { principals: ["sol", "ana"] }, false],
+    ["full", { principals: ["ana"] }, false],
+    ["full", { principals: "*" }, false],
+  ];
+  for (const [mode, sol, opens] of cases) {
+    const { handler, upserts, published } = sharedBy(mode, sol);
+    await handler(post(onTelegram({ messages: [fromSol()] })));
+    assertEquals(upserts, opens ? recorded : [], JSON.stringify([mode, sol]));
+    assertEquals(published.map((e) => (e as MessageEvent).agent), [{ id: "sol" }]);
+  }
+});
+
+Deno.test("only a line the member writes opens their chat with a shared account: not the account's own, a stranger's, a group's or an import's", async () => {
+  const { handler, upserts } = sharedBy("full");
+  await handler(post(onTelegram({ messages: [fromNora()] }))); // no phone: a stranger
+  await handler(post(onTelegram({ history: true, messages: [fromSol({ external_id: "h" })] })));
+  assertEquals(upserts, []);
+  const known = sharedBy("full");
+  await known.handler(post(onTelegram({
+    messages: [
+      fromSol({ external_id: "g", conversation_address: "-1" }),
+      fromSol({
+        external_id: "o",
+        sender_address: ACCOUNT,
+        sender_phone: undefined,
+        sender_name: undefined,
+      }),
+    ],
+  })));
+  assertEquals(known.upserts, []);
+  await known.handler(post(onTelegram({ messages: [fromNora({ external_id: "2" })] })));
+  assertEquals(known.upserts.length, 1); // known by then by the phone of an earlier line
+});
+
+Deno.test("a shared account in `self` hears its members' chats alone, whoever writes there, and none of its history", async () => {
+  const { handler, published } = sharedBy("self");
+  await handler(post(onTelegram({ history: true, messages: [fromSol({ external_id: "h" })] })));
+  assertEquals(published, []);
+  await handler(post(onTelegram({
+    messages: [
+      fromSol({ external_id: "1" }),
+      fromSol({ external_id: "2", sender_address: ACCOUNT, sender_phone: undefined }),
+      fromNora({ external_id: "3", conversation_address: "999", sender_address: "999" }),
+      fromSol({ external_id: "4", conversation_address: "-1" }),
+      fromNora({ external_id: "5", conversation_address: ACCOUNT, sender_address: ACCOUNT }),
+    ],
+    rooms: [{ address: "-1", description: "", timestamp: "2026-08-11T12:00:00Z" }],
+  })));
+  assertEquals(
+    published.map((e) => (e as MessageEvent).envelope.external_id),
+    ["telegram:1", "telegram:2"],
+  );
 });
 
 Deno.test("the account's chat with itself lands as any direct chat does, named by who is in it, on either service", async () => {

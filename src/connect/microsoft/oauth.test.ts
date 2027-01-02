@@ -174,7 +174,7 @@ Deno.test("callback: the grant writes the map — vault, connection, membership,
         connected_at: LINKED_AT,
         error: null,
         self_only: null,
-        unmirrored: null,
+        unmirrored: false,
       },
     }]);
     assertEquals(t.memberships.length, 1);

@@ -91,6 +91,19 @@ Deno.test("openPairing: a sign-in that says how the account is connected has it 
           ? { revision: "self", mode: "none", watch: ["self"], ignore: [] }
           : { revision: "all", mode: "all", watch: [], ignore: [] },
       );
+      // a shared one is heard whole: a member may write from any chat
+      const shared = world(kind);
+      await openPairing(shared.door, { mode });
+      assertEquals(asks(shared.calls, "POST /sessions")[0]!.filter, {
+        revision: "all",
+        mode: "all",
+        watch: [],
+        ignore: [],
+      });
+      assertEquals(
+        asks(shared.calls, "POST /sessions")[0]!.no_history,
+        mode === "self" ? true : undefined,
+      );
     }
     // a bridge that keeps no rule is named none
     const { door, calls } = world(kind, { "GET /capabilities": { ...CAN, filter: undefined } });
@@ -280,7 +293,7 @@ Deno.test("land: a member's account is one row at its address, theirs, with its 
         delivery: "push",
         mirrors: { self: address },
         self_only: null,
-        unmirrored: null,
+        unmirrored: false,
       },
     }]);
     assertEquals(w.connections.slice(1), [
@@ -377,7 +390,7 @@ Deno.test("land: an account signed in again stays as it was, unless the sign-in 
       w.connections.length = 0;
       await land(w.door, account, { agent: "ana", mode: "full" }, NOW);
       assertEquals(w.connections[0].extra?.self_only, null);
-      assertEquals(w.connections[0].extra?.unmirrored, null);
+      assertEquals(w.connections[0].extra?.unmirrored, false);
     }
   }
 });
@@ -386,14 +399,21 @@ Deno.test("land: a shared account is nobody's: a credentialed row, no membership
   for (const kind of BRIDGES) {
     const { address } = ACCOUNT[kind.service];
     const session = `${address}@acme`;
-    const w = world(kind);
-    await land(w.door, { address, session }, {}, NOW);
-    assertEquals(w.connections[0].agentId, undefined);
-    assertEquals(w.connections[0].credentialKey, `${kind.service}:${address}`);
-    assertEquals(w.connections[0].extra?.mirrors, undefined);
-    assertEquals(w.memberships, []);
-    const note = w.published[0] as MessageEvent;
-    assertStringIncludes(note.parts[0].type === "text" ? note.parts[0].text : "", "→ the org");
+    for (const mode of [undefined, ...MODES]) {
+      const w = world(kind, { "GET /capabilities": CAN });
+      await land(w.door, { address, session }, { ...(mode ? { mode } : {}) }, NOW);
+      assertEquals(w.connections[0].agentId, undefined);
+      assertEquals(w.connections[0].credentialKey, `${kind.service}:${address}`);
+      assertEquals(w.connections[0].extra?.mirrors, undefined);
+      assertEquals(modeOf(w.connections[0]), mode ?? "others");
+      assertEquals(w.memberships, []);
+      // its members may write from any chat, so it is heard whole
+      assertEquals(asks(w.calls, `PUT /sessions/${session}/filter`)[0]?.revision, "all");
+      const [part] = (w.published[0] as MessageEvent).parts;
+      const said = part.type === "text" ? part.text : "";
+      assertStringIncludes(said, "→ the org");
+      assertEquals(said.includes("steering their own agent"), mode === "full" || mode === "self");
+    }
   }
 });
 

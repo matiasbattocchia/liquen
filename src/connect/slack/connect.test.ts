@@ -37,7 +37,7 @@ const LINKED_AT = "2026-10-20T00:00:00.000Z";
 /** What a door writes on the row it links: up, no reason left standing. */
 const UP = { state: "connected", connected_at: LINKED_AT, error: null };
 /** And on a member's: neither mark of a mode (connect/mode.ts). */
-const FULL = { self_only: null, unmirrored: null };
+const FULL = { self_only: null, unmirrored: false };
 
 function harness() {
   const connections: ConnectionRow[] = [];

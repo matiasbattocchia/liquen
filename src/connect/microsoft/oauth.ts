@@ -141,7 +141,8 @@ export function createMicrosoftOAuth(deps: MicrosoftOAuthDeps): OAuthHandler {
       const verdict = await deps.gate.judge(t.ticket, { address: upn, email: upn });
       if ("refused" in verdict) return page(403, verdict.refused);
       const { agent } = verdict;
-      const mode = await modeFor(deps.store, "microsoft", upn, verdict.mode);
+      const how = { service: "microsoft", agent, address: upn };
+      const mode = await modeFor(deps.store, how, verdict.mode);
       const missing = missingScopes(askedOf(t), tok.scope);
 
       const credentialKey = `microsoft:${upn}`;
@@ -195,7 +196,7 @@ export function createMicrosoftOAuth(deps: MicrosoftOAuthDeps): OAuthHandler {
           type: "text",
           kind: "text",
           text: `Microsoft connected: ${upn}` + (agent ? ` for ${agent}` : " (org)") +
-            modeWords(mode) +
+            modeWords(mode, agent) +
             (tok.scope ? ` — scopes: ${tok.scope}` : "") +
             (missing.length ? ` — NOT granted: ${missing.join(" ")}` : ""),
         }],

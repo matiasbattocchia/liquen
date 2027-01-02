@@ -63,6 +63,48 @@ export function lawSuite(s: Substrate): void {
     });
   });
 
+  Deno.test("law: what was said in a member's DM with a shared number is hidden for good, on both its sides, however the mirror ends", async () => {
+    const shared = { service: "whatsapp", address: "800", credentialKey: "whatsapp:800" } as const;
+    const ends: Record<string, (log: Log) => Promise<unknown>> = {
+      "a pause": (log) => log.setConfig([{ scope: "agents.ana", key: "mind", value: false }]),
+      "a mode": (log) => log.upsertConnections([{ ...shared, extra: { unmirrored: true } }]),
+      "a phone": (log) => log.putAgents([{ agentId: "ana", mind: "mind@ana", phone: "902" }]),
+      "a second principal": (log) =>
+        log.putAgents([{
+          agentId: "ana",
+          mind: "mind@ana",
+          phone: "901",
+          principals: ["ana", "bo"],
+        }]),
+      "the member leaves": (log) => log.dropAgent("ana"),
+      "the account leaves": (log) => log.deleteConnections([shared]),
+    };
+    for (const [how, end] of Object.entries(ends)) {
+      await withStore(s, async (log) => {
+        await log.putAgents([{ agentId: "ana", mind: "mind@ana", phone: "901" }]);
+        await cast(log);
+        await log.upsertConnections([
+          { ...shared, extra: { mirrors: { dms: { ana: "901" } }, unmirrored: false } },
+          { service: "whatsapp", address: "901", agentId: "ana" },
+        ]);
+        await log.publish([
+          line(["whatsapp", "800", "901"]), // ana to the number
+          line(["whatsapp", "901", "800"]), // the same chat, on the account ana connected
+          line(["whatsapp", "800", "555"]), // a customer
+          line(["whatsapp", "901", "555"]), // ana's own
+        ]);
+        const before = { ana: ["555"], bo: ["555"] };
+        const seen = async () => ({
+          ana: (await reads(log, "ana")).history,
+          bo: (await reads(log, "bo")).history,
+        });
+        assertEquals(await seen(), before, how);
+        await end(log);
+        assertEquals(await seen(), before, how);
+      });
+    }
+  });
+
   Deno.test("law: an agent at `reach: own` reads and writes what is its principal's alone; one at `org` what the org holds too", async () => {
     await withStore(s, async (log) => {
       await cast(log);
