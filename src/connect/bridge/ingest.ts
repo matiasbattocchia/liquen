@@ -70,10 +70,9 @@ import {
   type Connections,
   type ConnectionState,
   mirrorsOf,
-  modeOf,
   selfOnly,
 } from "../../store/connections.ts";
-import { type AgentRow, itsOwn, type Registry } from "../../store/agents.ts";
+import { type AgentRow, opensMirror, type Registry } from "../../store/agents.ts";
 import { kindOf as mediaKindOf } from "../../store/media.ts";
 import { phoneOf, sameHandle } from "../../store/roster.ts";
 import type {
@@ -288,9 +287,7 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
       const its = (await deps.store.agents?.())?.find((a) => a.agentId === member);
       if (row.agentId) {
         if (sameHandle(its?.phone, phoneOf(service, chat.address))) continue;
-      } else if (
-        modeOf(row) === "others" || d.extra?.backfill || !its || its.runs === false || !itsOwn(its)
-      ) continue;
+      } else if (d.extra?.backfill || !opensMirror(row, its)) continue;
       await deps.store.upsertConnections([{
         service,
         address: connection,

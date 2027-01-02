@@ -40,7 +40,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import type { Json } from "../types.ts";
-import { MODED_SHARED, OPEN_NETWORKS } from "./connections.ts";
+import { MODED_SHARED, modeOf, OPEN_NETWORKS } from "./connections.ts";
 
 export interface AgentRow {
   agentId: string;
@@ -210,10 +210,17 @@ export function steeredBy(rows: AgentRow[], agentId: string): string[] {
     .map((a) => a.agentId);
 }
 
-/** Whether an agent answers to itself alone (§4), which is to say to its person. */
-export const itsOwn = ({ agentId, principals }: AgentRow): boolean =>
-  principals === undefined ||
-  (Array.isArray(principals) && principals.length === 1 && principals[0] === agentId);
+/** Whether a member's first line to a shared account opens their own agent's mirror there
+ *  (§4): the account mirrors, and the agent runs and answers to its person alone. */
+export function opensMirror(
+  account: Parameters<typeof modeOf>[0],
+  its: AgentRow | undefined,
+): boolean {
+  if (!its || its.runs === false || modeOf(account) === "others") return false;
+  const { agentId, principals } = its;
+  return principals === undefined ||
+    (Array.isArray(principals) && principals.length === 1 && principals[0] === agentId);
+}
 
 /** A member's handles as the roster's columns hold them; undefined off the roster. */
 export type Handles = { phone: string | null; email: string | null } | undefined;

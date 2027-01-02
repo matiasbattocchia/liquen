@@ -113,7 +113,7 @@ export interface PollerDeps {
   resources: string[];
   /** A grant the poll applies to. Absent ⇒ every grant; a poll whose grant lacks the
    *  consent it needs is skipped without a verdict, since nothing about it is failing. */
-  watches?: (grant: CredentialRow) => boolean;
+  watches?: (grant: CredentialRow) => boolean | Promise<boolean>;
   /** One grant, one resource: read the delta, publish, advance. Returns how many changes. */
   poll: (grant: CredentialRow, resource: string) => Promise<number>;
   now?: () => string;
@@ -153,9 +153,9 @@ export function createPoller(deps: PollerDeps): { tick(): Promise<void> } {
   };
   const sweep = async (): Promise<void> => {
     const grants = (await deps.creds.list(deps.grantPrefix))
-      .filter((r) => deps.appPrefix === undefined || !r.key.startsWith(deps.appPrefix))
-      .filter((r) => deps.watches?.(r) ?? true);
+      .filter((r) => deps.appPrefix === undefined || !r.key.startsWith(deps.appPrefix));
     for (const grant of grants) {
+      if (deps.watches && !(await deps.watches(grant))) continue;
       let failure: string | undefined;
       let signedOut = false;
       for (const resource of deps.resources) {
