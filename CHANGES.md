@@ -459,3 +459,114 @@ None of these is part of the batch until it is settled.
 - **The riders that keep state or take time.** The transcriber runs a command for each
   note, and presence remembers who asked for a stretch. Whether each is a step of a pass,
   or a consumer with a queue of its own.
+
+# A batch of its own: who steers an agent, and the org's number
+
+Decided 1 and 2 Jan 2027, apart from the wakes: either batch may land first. An org may
+give out one WhatsApp or Telegram account as its contact, and a member who writes there
+steers their own agent. The seven below are settled. What is still open closes the batch.
+
+1. Group steering requires a group. An agent with one principal is steered by DM, and one
+   with more only from a room.
+2. An entry with no `principals` is a person's agent, and that person steers it. `"*"` is a
+   shared agent, which the org steers.
+3. The channel says how anyone proves they may steer. In a workspace it is being in the
+   room. On WhatsApp and Telegram it is the roster.
+4. No group on WhatsApp or Telegram steers an agent: anybody can create one, name it after
+   an agent and add the account.
+5. A shared WhatsApp or Telegram account is connected in one of the three modes, `others`
+   unless the sign-in says otherwise.
+6. On a shared account that mirrors, a member's DM steers the agent of the same name.
+7. A mirrored conversation is out of band. What was said there stays hidden for good.
+
+| Channel | An agent with one principal | An agent with more, or `"*"` |
+|---|---|---|
+| Slack | the DM with oneself, the DM with the bot, its steering room | its steering room |
+| Teams | the chat with oneself, the DM with its own account | nowhere |
+| WhatsApp, Telegram | the chat with oneself, the DM with its own account, the DM with the org's | nowhere |
+| Terminal | its socket | its socket |
+
+## 1. Who steers
+
+The `principals` view stops reading connections and `mind`. Connecting an account, removing
+one or pausing an agent changes nobody's principals.
+
+- No `principals`: the agent's one principal is itself, which is to say its person.
+- A list: the names on it, as today. `[]` is nobody.
+- `"*"`: no rows, as today.
+
+In the `aliases` view, the chat with oneself and every DM take an agent with exactly one
+principal. A list of several hosts neither, and nor does `"*"`, even on an account the agent
+owns: what is written there is a conversation like any other, a customer's. So a person who
+adds a second principal to their own agent steers it from a room from then on.
+
+A steering room takes any agent, as today. The terminal reads no principals, as today.
+
+`liquen agent` says who steers each time it makes or changes an entry. A shared agent that
+states nothing needs its `"*"`, or it answers to itself alone. In the files of the three orgs,
+`dubiku` and `sonar` state theirs, and `chiche` in `vibes` needs the line if it is shared.
+
+## 2. A shared account's mode
+
+| Mode | A member's DM | Everyone else |
+|---|---|---|
+| `others` | the shared inbox | the shared inbox |
+| `full` | steers the member's own agent | the shared inbox |
+| `self` | steers the member's own agent | nothing lands |
+
+- `modeRefused` lets a shared account of the two services take a mode.
+- A shared row of theirs that carries no mark reads as `others`, so a number connected
+  before the batch goes on as it was. `full` is written on the row.
+- On a shared account in `self`, the gate takes a member's mirrored DM and the grant note.
+- The `aliases` view reads no steering room on either service, whoever recorded it.
+- The help for `full` and `self` says the number should be liquen's alone. Whoever else
+  holds the phone reads every mirrored DM on it.
+
+The Slack bot and the accounts of an org's own connectors stay as they are. So does a number
+on an official API, whose 24-hour window would cut the mirror short.
+
+## 3. A member's DM with the org's number
+
+The classifier says who writes, as it does now: an account the member connected, or the
+phone the roster declares. `recordDms` writes `mirrors.dms` on the shared row before the
+first line lands, when the account mirrors, the member's agent runs and the member is its one
+principal. Anyone else's DM is the shared inbox's.
+
+- **The first line opens the mirror.** Nothing of an agent's mind goes to a member who never
+  wrote to the number.
+- **Only the member's lines steer.** In a DM the mirror copies what the classifier stamped as
+  theirs. A line typed on the org's phone lands hidden, steers nothing and settles no card.
+- **A pause keeps the mirror hidden.** The row stays in the `aliases` view with `steers` 0,
+  as a steering room's does.
+- **The phone is the key.** When the roster changes or drops a member's phone, their records
+  on shared accounts go with it, whichever path wrote the change. Their next line opens the
+  mirror again if the classifier still knows them.
+- **`reach: own` changes nothing here.** Such an agent is steered from the org's number and
+  reads none of its inbox.
+
+## 4. Hidden for good
+
+The log's gate marks a row that lands on a mirror, `extra.surface`, and the law hides a
+marked row from every agent, in the window and in search. The mind reads the copies.
+
+One gate takes every row, so the member's lines, the agent's copies and the echoes are all
+marked, on every service, steering rooms included. An edit merges into its row and keeps the
+mark. When a mirror ends, by a mode, a removal or the roster, nothing has to run: what lands
+later carries no mark.
+
+On an owned account turned to `others`, the lines mirrored until then stay hidden too. Rows
+from before the batch are left as they are.
+
+## 5. Docs
+
+DESIGN §4: the surface shapes and their table, workspaces and open networks, whose account,
+the modes, and who steers. CONNECTORS: the mode section, which says a shared account takes
+none. The catalog's words on `principals`, and the help of both doors.
+
+## Open
+
+- **Teams in step with Slack.** The shared Microsoft account would read Teams again: a
+  member's DM with it steers their own agent, and a channel named after an agent is its
+  steering room. Channels alone, since an outsider may be able to start a group chat and add
+  the account. Still to settle is how a shared account is told to read Teams, mail and
+  calendar being all it reads today.
