@@ -316,60 +316,6 @@ export function connectionsSuite(s: Substrate): void {
     }
   });
 
-  Deno.test("aliases: a principal's DM with the number the agent owns is a surface of its mind (§4)", async () => {
-    const store = await s.fresh();
-    const log = await store.open();
-    try {
-      await log.putAgents([
-        { agentId: "matias", mind: "mind@matias", name: "Matías", phone: "549115550001" },
-        {
-          agentId: "ventas",
-          mind: "mind@ventas",
-          name: "Ventas",
-          phone: "549117770000",
-          principals: ["matias", "ventas"],
-        },
-      ]);
-      await log.upsertConnections([
-        { service: "whatsapp", address: "549115550001", agentId: "matias" },
-        { service: "whatsapp", address: "549117770000", agentId: "ventas" },
-      ]);
-      assertEquals(await log.principalsOf("ventas"), ["matias", "ventas"]);
-      assertEquals(await log.principalsOf("matias"), ["matias"]);
-      assertEquals(await log.aliases(), [
-        // the store's own: each number's self-chat
-        {
-          service: "whatsapp",
-          connection: "549115550001",
-          conversation: "549115550001",
-          agentId: "matias",
-          principal: "matias",
-          live: true,
-        },
-        // derived: matias's DM with ventas's number, a surface of ventas's mind
-        {
-          service: "whatsapp",
-          connection: "549117770000",
-          conversation: "549115550001",
-          agentId: "ventas",
-          principal: "matias",
-          live: true,
-        },
-        {
-          service: "whatsapp",
-          connection: "549117770000",
-          conversation: "549117770000",
-          agentId: "ventas",
-          principal: "ventas",
-          live: true,
-        },
-      ]);
-    } finally {
-      await log.close();
-      await store.drop();
-    }
-  });
-
   Deno.test("memberships(): every enrollment, ended ones stamped, in key order", async () => {
     const store = await s.fresh();
     const log = await store.open();

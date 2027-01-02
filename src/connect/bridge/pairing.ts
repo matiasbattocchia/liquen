@@ -24,7 +24,7 @@
 
 import { basename } from "node:path";
 import type { TicketRow } from "../../store/credentials.ts";
-import { GRANT_NOTES, type Mode, selfOnly } from "../../store/connections.ts";
+import { GRANT_NOTES, type Mode, modeOf } from "../../store/connections.ts";
 import type { ConnectorSpec } from "../../config.ts";
 import type { Draft, MessageEvent } from "../../types.ts";
 import { DispatchError } from "../errors.ts";
@@ -84,6 +84,11 @@ export interface Asked {
   phone?: string;
 }
 
+/** Whether a session hears its chat with itself and no other. A shared account in `self` hears
+ *  every chat, since a member may write from any: the ingest keeps theirs (`ingest.ts`). */
+const itselfAlone = (mode: Mode, agent: string | undefined): boolean =>
+  mode === "self" && agent !== undefined;
+
 /** A pairing as the bridge answers it. */
 export interface Pairing {
   pairing: string;
@@ -134,8 +139,8 @@ async function historyFrom(
 }
 
 /** The history a pairing asks for: what the log is missing of the account it will most likely
- *  land as, the whole window when nothing says which that is, and none for an account kept to
- *  its chat with itself. A bridge whose pairings bring none is asked for nothing. */
+ *  land as, the whole window when nothing says which that is, and none for an account connected
+ *  to steer from alone. A bridge whose pairings bring none is asked for nothing. */
 async function historyAsked(
   door: Door,
   asked: Asked,
@@ -144,7 +149,8 @@ async function historyAsked(
   if (!can.history?.at_pairing) return {};
   const { kind, log } = door;
   const account = await guessed(door, asked);
-  const since = await modeFor(log, kind.service, account, asked.mode) === "self"
+  const how = { service: kind.service, agent: asked.agent, address: account };
+  const since = await modeFor(log, how, asked.mode) === "self"
     ? undefined
     : await historyFrom(door, account, new Date().toISOString());
   return since ? { history_since: since } : { no_history: true };
@@ -164,7 +170,9 @@ export async function openPairing(door: Door, asked: Asked): Promise<Pairing> {
     ...await historyAsked(door, asked, can),
     // a rule takes hold from the account's first line, before its row is there to say it. A
     // sign-in that names no mode names none: what the bridge keeps for the account stands
-    ...(asked.mode && serves(can, "filter") ? { filter: ruleOf(asked.mode === "self") } : {}),
+    ...(asked.mode && serves(can, "filter")
+      ? { filter: ruleOf(itselfAlone(asked.mode, asked.agent)) }
+      : {}),
   };
   const needs = `delivery.${cfg.delivery}`;
   return await answerOf<Pairing>(bridge, "POST", "/sessions", body, { needs });
@@ -263,11 +271,11 @@ async function written(
   const { kind, bridge, root, cfg, log } = door;
   const { service, label } = kind;
   const phone = said ?? given;
-  const mode = await modeFor(log, service, address, asked);
+  const mode = await modeFor(log, { service, agent, address }, asked);
   const since = mode === "self" || !(await speaking(bridge, kind)).history?.at_pairing
     ? undefined
     : await historyFrom(door, address, opened);
-  await hear(bridge, session, mode === "self");
+  await hear(bridge, session, itselfAlone(mode, agent));
   const removed = (await log.connection(service, address))?.deletedAt !== undefined;
   const now = new Date().toISOString();
   await connectAs(log, {
@@ -312,7 +320,7 @@ async function written(
     parts: [{
       type: "text",
       kind: "text",
-      text: `${label} connected: ${who} → ${agent ?? "the org"}${modeWords(mode)}`,
+      text: `${label} connected: ${who} → ${agent ?? "the org"}${modeWords(mode, agent)}`,
     }],
   };
   await log.publish(note);
@@ -374,7 +382,7 @@ export async function dropped(
     const held = (await log.connections()).find((r) =>
       r.service === kind.service && r.address === address
     );
-    if (held) await hear(bridge, session, selfOnly(held));
+    if (held) await hear(bridge, session, itselfAlone(modeOf(held), held.agentId));
     else await endSession(bridge, session);
   } catch (err) {
     console.error(`[sign-in] ${address} is not connected, and its session stands:`, err);

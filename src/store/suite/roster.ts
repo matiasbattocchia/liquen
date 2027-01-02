@@ -19,9 +19,9 @@ export const roster: AgentPut[] = [
     mind: "mind@ventas",
     name: "Ventas",
     phone: "549117770000",
-    principals: ["matias", "sol"],
+    principals: ["sol"],
   },
-  { agentId: "ops", mind: "mind@ops" },
+  { agentId: "ops", mind: "mind@ops", principals: "*" },
   { agentId: "bot", mind: "mind@bot", principals: [] },
 ];
 export const connections: ConnectionRow[] = [
@@ -45,59 +45,201 @@ export function rosterSuite(s: Substrate): void {
     });
   }
 
-  /** The derived DMs alone — the store's own bindings (self-chats) are `connections.test`'s. */
-  const dms = async (log: Log) => (await log.aliases()).filter((a) => a.principal !== a.agentId);
+  /** The surfaces, each as `<agent>: <connection> <conversation>`, with what is not so of it. */
+  const surfaces = async (log: Log) =>
+    (await log.aliases()).map((a) =>
+      `${a.agentId}: ${a.connection} ${a.conversation}` +
+      (a.principal === undefined && a.dm ? ", its far side" : "") +
+      (a.steers === false ? "" : ", steers") + (a.live ? ", live" : "")
+    ).sort();
 
-  Deno.test("principalsOf: the list when declared, oneself for an account's owner, the org's people for an agent that owns none", async () => {
+  /** `agents` with `who`'s principals as said. */
+  const steeredBy = (who: string, principals: AgentPut["principals"], agents = roster) =>
+    agents.map((a) => a.agentId === who ? { ...a, principals } : a);
+
+  Deno.test("principalsOf: the list when declared, else the agent itself; `*` names nobody, whatever accounts come and go", async () => {
     await withRoster(roster, connections, async (log) => {
-      assertEquals(await log.principalsOf("matias"), ["matias"]);
-      assertEquals(await log.principalsOf("ventas"), ["matias", "sol"]);
-      // the people: an account of their own (matias, ventas) or a person alone (sol) —
-      // never another agent that holds none
-      assertEquals(await log.principalsOf("ops"), ["matias", "sol", "ventas"]);
-      assertEquals(await log.principalsOf("bot"), []);
-      assertEquals(await log.principalsOf("nobody"), []);
-      // a revoked account is still a person's: its owner does not become the org's
+      const all = async () =>
+        Object.fromEntries(
+          await Promise.all(
+            [...roster.map((a) => a.agentId), "nobody"].map(async (id) =>
+              [id, await log.principalsOf(id)] as const
+            ),
+          ),
+        );
+      const said = {
+        matias: ["matias"],
+        sol: ["sol"],
+        ventas: ["sol"],
+        ops: [],
+        bot: [],
+        nobody: [],
+      };
+      assertEquals(await all(), said);
+      // an account removed or connected, an agent paused or not: nobody's principals change
       await log.deleteConnections([{ service: "whatsapp", address: "549115550001" }]);
-      assertEquals(await log.principalsOf("matias"), ["matias"]);
+      await log.upsertConnections([{ service: "telegram", address: "700", agentId: "ops" }]);
+      await log.setConfig([{ scope: "agents.matias", key: "mind", value: false }]);
+      assertEquals(await all(), said);
     });
-    const lent = roster.map((a) => a.agentId === "matias" ? { ...a, principals: ["sol"] } : a);
-    await withRoster(lent, connections, async (log) => {
-      assertEquals(await log.principalsOf("matias"), ["sol"]);
+    await withRoster(steeredBy("matias", ["sol", "matias"]), connections, async (log) => {
+      assertEquals(await log.principalsOf("matias"), ["sol", "matias"]); // in the order declared
     });
   });
 
-  Deno.test("aliases: each principal's DM with a number the agent owns — never with the org's", async () => {
+  Deno.test("aliases: the chats of two take an agent with one principal: with oneself, and the principal's with the agent's number", async () => {
     await withRoster(roster, connections, async (log) => {
-      assertEquals(await dms(log), [
-        // ventas's own number: one DM per principal with a phone — its own number excluded
+      assertEquals(await log.aliases(), [
         {
           service: "whatsapp",
-          connection: "549117770000",
+          connection: "549115550001",
           conversation: "549115550001",
-          agentId: "ventas",
+          agentId: "matias",
           principal: "matias",
           live: true,
         },
+        // ventas's own number, which sol steers it from
         {
           service: "whatsapp",
           connection: "549117770000",
           conversation: "549115550002",
           agentId: "ventas",
           principal: "sol",
+          dm: true,
+          live: true,
+        },
+        {
+          service: "whatsapp",
+          connection: "549117770000",
+          conversation: "549117770000",
+          agentId: "ventas",
+          principal: "ventas",
           live: true,
         },
       ]);
     });
-    // a member lending their own number to a co-driver: the co-driver's DM is a surface too
-    const lent = roster.map((a) =>
-      a.agentId === "matias" ? { ...a, principals: ["matias", "sol"] } : a
-    );
-    await withRoster(lent, connections, async (log) => {
+    // steering by several takes a group, and a shared agent is the org's: neither has a chat
+    // of two, on an account of its own or off it
+    for (const principals of [["sol", "ventas"], ["matias", "sol"], [], "*" as const]) {
+      await withRoster(steeredBy("ventas", principals), connections, async (log) => {
+        assertEquals(await surfaces(log), ["matias: 549115550001 549115550001, steers, live"]);
+      });
+    }
+    // and a member who takes a second principal steers their own from a room from then on
+    await withRoster(steeredBy("matias", ["matias", "sol"]), connections, async (log) => {
       assertEquals(
-        (await dms(log)).filter((r) => r.agentId === "matias").map((r) => r.conversation),
-        ["549115550002"],
+        (await log.aliases()).filter((a) => a.agentId === "matias"),
+        [],
       );
+    });
+  });
+
+  Deno.test("aliases: a DM is a surface on its far side too, which steers nothing: the same chat as the writer's own account sees it", async () => {
+    await withRoster(steeredBy("ventas", ["matias"]), connections, async (log) => {
+      assertEquals(await surfaces(log), [
+        "matias: 549115550001 549115550001, steers, live",
+        "ventas: 549115550001 549117770000, its far side",
+        "ventas: 549117770000 549115550001, steers, live",
+        "ventas: 549117770000 549117770000, steers, live",
+      ]);
+      const far = (await log.aliases()).find((a) => a.conversation === "549117770000" && a.dm);
+      assertEquals(far, {
+        service: "whatsapp",
+        connection: "549115550001",
+        conversation: "549117770000",
+        agentId: "ventas",
+        dm: true,
+        live: false,
+        steers: false,
+      });
+    });
+  });
+
+  Deno.test("aliases: on a shared account a member's recorded DM is their own agent's, in the modes that mirror", async () => {
+    for (const service of ["whatsapp", "telegram"]) {
+      const shared: ConnectionRow = {
+        service,
+        address: "800",
+        credentialKey: `${service}:800`,
+        extra: {
+          // a group named after an agent, recorded by anybody: no room steers here
+          mirrors: { dms: { matias: "901", ventas: "902", ops: "903" }, rooms: { ops: "-1" } },
+        },
+      };
+      await withRoster(roster, [shared], async (log) => {
+        assertEquals(await surfaces(log), []); // one that says nothing is `others`
+        for (const mode of [{ unmirrored: false }, { self_only: true, unmirrored: false }]) {
+          await log.upsertConnections([{ ...shared, extra: mode }]);
+          // ventas answers to sol, and ops to the org: neither has a DM of its own
+          assertEquals(await log.aliases(), [{
+            service,
+            connection: "800",
+            conversation: "901",
+            agentId: "matias",
+            principal: "matias",
+            dm: true,
+            live: true,
+          }]);
+        }
+        // a pause keeps it a surface, which nothing is heard from nor sent to
+        await log.setConfig([{ scope: "agents.matias", key: "mind", value: false }]);
+        assertEquals(await surfaces(log), ["matias: 800 901"]);
+        await log.setConfig([{ scope: "agents.matias", key: "mind", value: true }]);
+        await log.upsertConnections([{ ...shared, extra: { unmirrored: true } }]);
+        assertEquals(await surfaces(log), []);
+      });
+    }
+  });
+
+  Deno.test("putAgents and dropAgent: a member's DMs on shared accounts go with the handle that vouched for them", async () => {
+    const dms = { matias: "901", sol: "902" };
+    const rows: ConnectionRow[] = [
+      ...["whatsapp", "telegram", "microsoft", "slack"].map((service) => ({
+        service,
+        address: "800",
+        extra: { mirrors: { dms, rooms: { ops: "-1" } } },
+      })),
+      // an account somebody owns keeps its own record
+      { service: "telegram", address: "700", agentId: "ventas", extra: { mirrors: { dms } } },
+    ];
+    await withRoster(roster, rows, async (log) => {
+      const [matias] = roster;
+      const held = async () =>
+        (await log.connections()).map((c) => {
+          const { dms, rooms } = c.extra?.mirrors as {
+            dms: Record<string, string>;
+            rooms?: unknown;
+          };
+          return `${c.service} ${c.address}: ${Object.keys(dms).sort()}${rooms ? " +rooms" : ""}`;
+        });
+      const whole = [
+        "microsoft 800: matias,sol +rooms",
+        "slack 800: matias,sol +rooms",
+        "telegram 700: matias,sol",
+        "telegram 800: matias,sol +rooms",
+        "whatsapp 800: matias,sol +rooms",
+      ];
+      await log.putAgents(roster.map((a) => ({ ...a, name: `${a.agentId}!` })));
+      assertEquals(await held(), whole); // the same handles
+      await log.putAgents([{ ...matias, phone: "549115559999" }]);
+      assertEquals(await held(), [
+        "microsoft 800: matias,sol +rooms",
+        "slack 800: matias,sol +rooms",
+        "telegram 700: matias,sol",
+        "telegram 800: sol +rooms",
+        "whatsapp 800: sol +rooms",
+      ]);
+      await log.putAgents([{ ...matias, phone: "549115559999", email: "matias@acme.co" }]);
+      assertEquals((await held())[0], "microsoft 800: sol +rooms");
+      await log.putAgents(steeredBy("ventas", "*").filter((a) => a.agentId === "ventas"));
+      await log.dropAgent("sol");
+      assertEquals(await held(), [
+        "microsoft 800:  +rooms",
+        "slack 800: matias,sol +rooms",
+        "telegram 700: matias,sol",
+        "telegram 800:  +rooms",
+        "whatsapp 800:  +rooms",
+      ]);
     });
   });
 
@@ -123,45 +265,39 @@ export function rosterSuite(s: Substrate): void {
   });
 
   Deno.test("an unmirrored account is its agent's voice and no surface of its mind, whoever writes there", async () => {
-    const own = roster.map((a) =>
-      a.agentId === "ventas" ? { ...a, principals: ["ventas", "matias", "sol"] } : a
-    );
     const rows: ConnectionRow[] = [
       { service: "whatsapp", address: "549117770000", agentId: "ventas" },
       {
         service: "telegram",
         address: "700",
         agentId: "ventas",
-        extra: { mirrors: { self: "700", dms: { matias: "901" } } },
+        extra: { mirrors: { self: "700", dms: { sol: "901" } } },
       },
     ];
-    const surfaces = async (log: Log) =>
-      (await log.aliases()).map((a) => `${a.service} ${a.conversation}`).sort();
-    await withRoster(own, rows, async (log) => {
+    await withRoster(roster, rows, async (log) => {
       const whole = await surfaces(log);
       assertEquals(whole, [
-        "telegram 700",
-        "telegram 901",
-        "whatsapp 549115550001",
-        "whatsapp 549115550002",
-        "whatsapp 549117770000",
+        "ventas: 549117770000 549115550002, steers, live",
+        "ventas: 549117770000 549117770000, steers, live",
+        "ventas: 700 700, steers, live",
+        "ventas: 700 901, steers, live",
       ]);
       await log.upsertConnections(rows.map((r) => ({ ...r, extra: { unmirrored: true } })));
       const now = await log.connections();
-      const ventas = own.find((a) => a.agentId === "ventas")!;
+      const ventas = roster.find((a) => a.agentId === "ventas")!;
       assertEquals(speaksThrough(ventas, now).map((c) => c.address).sort(), [
         "549117770000",
         "700",
       ]);
       assertEquals(await surfaces(log), []);
-      assertEquals(await log.principalsOf("ventas"), ["ventas", "matias", "sol"]);
+      assertEquals(await log.principalsOf("ventas"), ["sol"]);
       // what was bound on it stands, for the way back
-      await log.upsertConnections(rows.map((r) => ({ ...r, extra: { unmirrored: null } })));
+      await log.upsertConnections(rows.map((r) => ({ ...r, extra: { unmirrored: false } })));
       assertEquals(await surfaces(log), whole);
     });
   });
 
-  Deno.test("slack: a member's DM with the shared bot, recorded on the workspace stub, is their own agent's surface, when it runs and counts them", async () => {
+  Deno.test("slack: a member's DM with the shared bot, recorded on the workspace stub, is their own agent's surface, heard while it runs", async () => {
     const agents: AgentPut[] = [
       { agentId: "matias", mind: "mind@matias", principals: ["matias"] },
       { agentId: "sol", mind: "mind@sol", email: "sol@acme.co", settings: { mind: false } },
@@ -179,22 +315,15 @@ export function rosterSuite(s: Substrate): void {
     assertEquals(speaksThrough(agents[0], connections).map((c) => c.address), ["T1:UBOT"]);
     assertEquals(speaksThrough({ ...agents[0], reach: "own" }, connections), []);
     await withRoster(agents, connections, async (log) => {
-      // sol's agent does not run, lucia's is not steered by her, a stranger has none
-      assertEquals((await log.aliases()).filter((a) => a.connection === "T1"), [{
-        service: "slack",
-        connection: "T1",
-        conversation: "D78",
-        agentId: "matias",
-        principal: "matias",
-        live: true,
-      }]);
+      // sol's agent is paused, lucia's is not steered by her, a stranger has none
+      assertEquals(await surfaces(log), ["matias: T1 D78, steers, live", "sol: T1 D77"]);
     });
   });
 
   Deno.test("a revoked account speaks for nobody: its DMs are surfaces no longer", async () => {
     await withRoster(roster, connections, async (log) => {
       await log.deleteConnections([{ service: "whatsapp", address: "549117770000" }]);
-      assertEquals(await dms(log), []);
+      assertEquals((await log.aliases()).filter((a) => a.dm), []);
     });
   });
 }

@@ -10034,6 +10034,43 @@ Open, the issue's third: an agent cannot give its principal a file. `send` refus
 they read the reply, and a reply is words alone. The mirror would carry a reply's files as they
 are; nothing writes one with any.
 
+### Who steers an agent, and the org's number (2027-01-02)
+
+An org may give out one WhatsApp or Telegram account as its contact, and a member who writes
+there steers their own agent. Settled beside it, who steers at all, which had been derived from
+whoever owned an account.
+
+- **Steering by several takes a group.** An agent with one principal is steered from a chat with
+  it or with oneself, and one with more from a room alone. A person who adds a second principal
+  to their own agent steers it from a room from then on.
+- **The entry says who steers.** One with no `principals` is a person's agent and answers to that
+  person; `"*"` is the org's. Connecting an account or pausing an agent changes nobody's.
+  `liquen agent` says who steers each time it makes or changes one. An agent an org shares and
+  whose entry says nothing needs its `"*"` before the org runs this.
+- **Only messaging steers**, and no group on WhatsApp or Telegram does: anybody there can open
+  one, name it after an agent and add the account.
+- **A shared WhatsApp, Telegram or Microsoft account takes a mode**, `others` until a sign-in says
+  otherwise, so every account connected before goes on as it was. At `full`, and at `self` on the
+  first two, a member's DM steers the agent of the same name when it answers to them alone. Their
+  first line opens the mirror, only their lines steer, and a phone or an email the roster changes
+  closes it until the classifier knows them again.
+- **Teams follows Slack.** At `full` a shared account's Teams is read: a member's DM and a channel
+  named after an agent steer, and any other DM with it lands nowhere.
+- **What was said on a mirror stays hidden for good.** The gate marks the row (`extra.surface`) and
+  the law hides it, so an account turned to `others`, removed, or a phone that changed hands shows
+  nobody what was said. Rows from before carry no mark.
+
+Found while building: a member whose own number is connected sees the DM with the org's number on
+their account too, addressed by its other end. Left alone, their agent would have read its own
+mirrored words there as a stranger's and answered them. The far side is hidden as well and steers
+nothing (`FAR_SIDE`).
+
+**Not run live:** any of it. No org of ours has a shared Teams account, and no number of an org's
+has been connected at `full`.
+
+Left as they are: the Slack bot, the accounts of an org's own connectors, and a number on an
+official API, whose 24-hour window would cut the mirror short.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

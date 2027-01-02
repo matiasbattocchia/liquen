@@ -63,15 +63,15 @@ export interface AgentChange {
   unset?: string[];
 }
 
-/** Make an agent, or change it. Answers whether it was made. `docs`, when given, is where
- *  a new agent's instructions and memories are laid. */
+/** Make an agent, or change it. Answers whether it was made, and its row as written. `docs`,
+ *  when given, is where a new agent's instructions and memories are laid. */
 export async function upsertAgent(
   root: string,
   log: Registry,
   name: string,
   change: AgentChange = {},
   opts: { docs?: Seedbed; now?: number } = {},
-): Promise<{ made: boolean }> {
+): Promise<{ made: boolean; row: AgentRow }> {
   if (!AGENT_NAME.test(name)) throw new Error(nameRule(name));
   const scope = agentScope(name);
   for (const key of [...Object.keys(change.set ?? {}), ...(change.unset ?? [])]) {
@@ -125,7 +125,7 @@ export async function upsertAgent(
     unset: change.unset ?? [],
   }]);
   if (settings.mind && opts.docs) await seedAgent(opts.docs, name);
-  return { made: had === undefined };
+  return { made: had === undefined, row };
 }
 
 /** Remove an agent, whole: main brings it down, its rows go in one transaction, then its

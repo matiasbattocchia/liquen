@@ -19,8 +19,10 @@
  *
  *   --name · --email · --phone <value>   the identity: the name it goes by, the handles
  *                                        of the account it acts as
- *   --principal <member>…                who steers it, repeatable; `'*'` for anyone
- *                                        writing in its steering room
+ *   --principal <member>…                who steers it, repeatable; `'*'` for a shared
+ *                                        agent, which anyone writing in its steering room
+ *                                        steers. Without it the agent is a person's, and
+ *                                        that person steers it
  *   --no-principals                      nobody steers it
  *   --no-mind · --mind                   pause it (a person alone: a row, no session), or
  *                                        run it again
@@ -28,8 +30,10 @@
  *                                        value read as YAML (`--tools '[send, bash]'`,
  *                                        `--sleepHours null`)
  *   --unset <key>                        the setting inherits from the org again; a
- *                                        handle is cleared; `principals` is derived from
- *                                        ownership again
+ *                                        handle is cleared; with `principals`, its person
+ *                                        alone steers it
+ *
+ * Every call that makes or changes an agent says who steers it from then on (`steers`).
  */
 
 import { parse } from "@std/yaml";
@@ -50,6 +54,7 @@ import {
   taken,
   upsertAgent,
 } from "./roster.ts";
+import type { AgentRow } from "./store/agents.ts";
 import { openStore } from "./store/mod.ts";
 import { entry } from "./entry.ts";
 import { helpFlag } from "./connect/help.ts";
@@ -62,7 +67,12 @@ export const USAGE = `usage: liquen agent [--dir <org>]
 
   With no name, lists every agent. With one, makes the agent or changes it: a setting is
   any shared.agents key (--model, --effort, --tools '[send, bash]'), its value read as
-  YAML; --unset <key> makes it inherit again. --remove takes the agent out, whole.`;
+  YAML; --unset <key> makes it inherit again. --remove takes the agent out, whole.
+
+  An agent is a person's, and that person alone steers it, unless it says otherwise:
+  --principal '*' makes it the org's, steered by whoever writes in its room, and
+  --principal <member> names who steers it. One is steered from a chat with it, several
+  from a room.`;
 
 /** What the command line asks for. */
 export type AgentAsk =
@@ -150,19 +160,22 @@ export function listed(all: Member[]): string[] {
   );
 }
 
+/** Who steers an agent (§4), and from where when it takes a room. */
+export function steers({ principals }: Pick<AgentRow, "principals">): string {
+  if (principals === undefined) {
+    return "Its person alone steers it (`--principal '*'` if the org shares it).";
+  }
+  if (principals === "*") return "The org shares it: whoever writes in its room steers it.";
+  if (principals.length === 0) return "Nobody steers it.";
+  if (principals.length === 1) return `${principals[0]} steers it.`;
+  return `${principals.join(", ")} steer it, from a room.`;
+}
+
 /** What changed, in a few words. */
 function said(change: AgentChange): string {
   const parts = [
     ...Object.keys(change.identity ?? {}),
-    ...(change.principals !== undefined
-      ? [
-        change.principals === null
-          ? "principals derived"
-          : change.principals === "*"
-          ? "principals: anyone in its room"
-          : `principals: ${change.principals.join(", ") || "nobody"}`,
-      ]
-      : []),
+    ...(change.principals !== undefined ? ["principals"] : []),
     ...Object.entries(change.set ?? {}).map(([k, v]) => `${k}: ${JSON.stringify(v)}`),
     ...(change.unset ?? []).map((k) => `${k} inherited`),
   ];
@@ -193,16 +206,17 @@ export async function run(): Promise<void> {
         return;
       }
       const { name, change } = ask;
-      const { made } = await upsertAgent(root, log, name, change, { docs: docs.bed });
+      const { made, row } = await upsertAgent(root, log, name, change, { docs: docs.bed });
       const took = taken(await poke(root, { agent: name }));
       const paused = (change.set as Partial<AgentDefaults> | undefined)?.mind === false;
       const next = !made
         ? ""
         : paused
-        ? " They steer, and no session of theirs will run."
+        ? " No session of theirs will run."
         : ` data/agents/${name}/ is the workspace; write instructions.md in it to say who ` +
           "they are (every turn reads it fresh, so it is never too late).";
-      console.log(`${name} ${made ? "made" : "changed"}${said(change)} — ${took}.${next}`);
+      const what = `${name} ${made ? "made" : "changed"}${said(change)}`;
+      console.log(`${what} — ${took}. ${steers(row)}${next}`);
     } finally {
       await docs.close();
       await log.close();

@@ -19,8 +19,8 @@
  * Outbound is the posting loop (`dispatch.ts`) and the probe (`probe.ts`). Every call goes to
  * the bridge as the org states it then, on the bearer of whoever owns the account it is about
  * (`child.ts`), and a posted page has to come on that same one. Each line is published
- * through the room marks (`connect/marks.ts`), and on an account kept to its chat with itself
- * only there (`connect/self.ts`).
+ * through the room marks (`connect/marks.ts`), and on an account connected to steer from
+ * alone only where somebody steers (`connect/self.ts`).
  *
  * The body runs under `entry` (§9): a boot that cannot go on is a REFUSAL — a port already
  * held, a config the file got wrong, a bridge too old — and the person reading the

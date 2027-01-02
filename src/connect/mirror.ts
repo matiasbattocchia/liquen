@@ -300,6 +300,10 @@ async function fanIn(
     return;
   }
 
+  // a DM is its principal's: what else is said there, a line typed on the account itself,
+  // steers nothing and settles no card
+  if (binding.dm && e.agent?.id !== binding.principal) return;
+
   // the quote, TRANSLATED (§9): a surface quote names a surface row, but the agent reads
   // the mind — and its scoped port never sees the alias conversation (policy hides it), so
   // only the mirror, reading unscoped, can make the join. A quoted CC resolves to the mind

@@ -40,6 +40,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import type { Json } from "../types.ts";
+import { MODED_SHARED, modeOf, OPEN_NETWORKS } from "./connections.ts";
 
 export interface AgentRow {
   agentId: string;
@@ -47,8 +48,9 @@ export interface AgentRow {
   name?: string; // the roster's word for them — `<principal name>`, the marks (§5)
   email?: string; // the account's declared handles — the classifier's column scan
   phone?: string;
-  /** Who steers: a list of roster usernames (`[]` ⇒ nobody), or `"*"` ⇒ anyone writing in
-   *  its steering room. Absent ⇒ derived from ownership (§4). */
+  /** Who steers (§4): a list of roster usernames (`[]` ⇒ nobody), or `"*"` ⇒ a shared
+   *  agent, which anyone writing in its steering room steers. Absent ⇒ a person's agent,
+   *  which that person steers. */
   principals?: string[] | "*";
   /** The backlog floor, an instant (§5): written once, when the row was made. */
   since?: string;
@@ -77,7 +79,8 @@ export type AgentPut = AgentRow & { settings?: Record<string, Json>; unset?: str
 export interface Registry {
   /** Upsert each row, never deleting another: a row given without `since` keeps the floor
    *  it has. Its `settings` and `unset` land in the agent's own scope, in the same
-   *  transaction. */
+   *  transaction. A handle that changes takes with it the member's DMs recorded on the
+   *  shared accounts that knew them by it (`unvouched`). */
   putAgents(rows: AgentPut[]): Promise<void>;
   /** Remove an agent, whole: its row, what references it, its scope, its docs and its
    *  leases. Refused, naming them, while another agent's `principals` names it. */
@@ -164,9 +167,11 @@ BEGIN
   SELECT RAISE(ABORT, 'the agent is a principal of another');
 END;`;
 
-/** `runs`, resolved by the engine: the agent's own `mind`, else the org's, else it runs. */
-export const RUNS_SQL = `coalesce(
-  (SELECT value FROM config WHERE scope = 'agents.' || a.agent_id AND key = 'mind'),
+/** Whether the agent an expression names runs, resolved by the engine: its own `mind`, else
+ *  the org's, else it does. */
+export const runsSql = (id: string): string =>
+  `coalesce(
+  (SELECT value FROM config WHERE scope = 'agents.' || ${id} AND key = 'mind'),
   (SELECT value FROM config WHERE scope = 'shared.agents' AND key = 'mind'),
   'true') <> 'false'`;
 
@@ -205,6 +210,35 @@ export function steeredBy(rows: AgentRow[], agentId: string): string[] {
     .map((a) => a.agentId);
 }
 
+/** Whether a member's first line to a shared account opens their own agent's mirror there
+ *  (§4): the account mirrors, and the agent runs and answers to its person alone. */
+export function opensMirror(
+  account: Parameters<typeof modeOf>[0],
+  its: AgentRow | undefined,
+): boolean {
+  if (!its || its.runs === false || modeOf(account) === "others") return false;
+  const { agentId, principals } = its;
+  return principals === undefined ||
+    (Array.isArray(principals) && principals.length === 1 && principals[0] === agentId);
+}
+
+/** A member's handles as the roster's columns hold them; undefined off the roster. */
+export type Handles = { phone: string | null; email: string | null } | undefined;
+
+/** The services whose shared accounts know a member by a handle that is not `now` what the
+ *  roster had (§4): a phone on the open networks, an email on Microsoft. The DMs recorded for
+ *  them there were written by whoever held the old one. */
+export function unvouched(
+  had: Handles,
+  now: Pick<AgentRow, "phone" | "email">,
+): string[] {
+  if (!had) return [];
+  return [
+    ...(had.phone !== (now.phone ?? null) ? OPEN_NETWORKS : []),
+    ...(had.email !== (now.email ?? null) ? ["microsoft"] : []),
+  ];
+}
+
 /** The refusal a removal meets while the agent steers another. */
 export function steeringRefusal(agentId: string, steered: string[]): Error {
   return new Error(
@@ -225,7 +259,7 @@ export function createRegistry(db: DatabaseSync): Registry {
   );
   const all = db.prepare(
     `SELECT a.agent_id, a.mind, a.name, a.email, a.phone, a.principals, a.since,
-       ${RUNS_SQL} AS runs, ${reachesOrg("a.agent_id")} AS reaches_org
+       ${runsSql("a.agent_id")} AS runs, ${reachesOrg("a.agent_id")} AS reaches_org
      FROM agents a ORDER BY a.agent_id`,
   );
   const set = db.prepare(
@@ -248,6 +282,18 @@ export function createRegistry(db: DatabaseSync): Registry {
       throw err;
     }
   };
+  const handles = db.prepare("SELECT phone, email FROM agents WHERE agent_id = ?");
+  /** Take a member's DMs off the shared accounts of `services`. */
+  const forget = (agentId: string, services: readonly string[]) => {
+    for (const service of services) {
+      db.prepare(
+        `UPDATE connections
+         SET extra = json_patch(extra, json_object('mirrors', json_object('dms', json_object(?1, NULL))))
+         WHERE service = ?2 AND agent_id IS NULL
+           AND json_extract(extra, '$.mirrors.dms."' || ?1 || '"') IS NOT NULL`,
+      ).run(agentId, service);
+    }
+  };
   const rows = () => (all.all() as Record<string, string | number | null>[]).map(agentOf);
   const write = (list: ConfigRow[], now: string) => {
     for (const r of list) set.run(r.scope, r.key, JSON.stringify(r.value), now);
@@ -258,6 +304,7 @@ export function createRegistry(db: DatabaseSync): Registry {
       const now = new Date().toISOString();
       tx(() => {
         for (const r of list) {
+          forget(r.agentId, unvouched(handles.get(r.agentId) as Handles, r));
           put.run(
             r.agentId,
             r.mind,
@@ -287,6 +334,7 @@ export function createRegistry(db: DatabaseSync): Registry {
       tx(() => {
         const steered = steeredBy(rows(), agentId);
         if (steered.length > 0) throw steeringRefusal(agentId, steered);
+        forget(agentId, MODED_SHARED);
         db.prepare("DELETE FROM agents WHERE agent_id = ?").run(agentId);
         unsetScope.run(agentScope(agentId));
         // its sessions' rooms end in `@<agent>`, and a turn's lease is named for its room

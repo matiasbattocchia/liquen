@@ -37,7 +37,12 @@ import {
   type ReadQuery,
   type Subscriber,
 } from "../../store/log.ts";
-import type { ConnectionRow, Connections, MembershipRow } from "../../store/connections.ts";
+import {
+  type ConnectionRow,
+  type Connections,
+  type MembershipRow,
+  modeMarks,
+} from "../../store/connections.ts";
 import type { Registry } from "../../store/agents.ts";
 import type {
   Draft,
@@ -1289,8 +1294,8 @@ async function grantFor(
   });
 }
 
-/** The org on a real log: ana's account (hers, declaring sol and bo her principals), bo's
- *  own, and the org's; sol a person alone, ventas an agent with no account. `writes` is
+/** The org on a real log: ana's account (hers, declaring sol her principal), bo's own, and
+ *  the org's; sol a person alone, ventas an agent with no account. `writes` is
  *  every mind-surface record written on an account row. */
 async function withOrg(
   fn: (o: {
@@ -1309,7 +1314,7 @@ async function withOrg(
         agentId: "ana",
         mind: "mind@ana",
         email: "ana@contoso.com",
-        principals: ["ana", "sol", "bo"],
+        principals: ["sol"],
       },
       { agentId: "bo", mind: "mind@bo", email: "bo@contoso.com" },
       { agentId: "sol", mind: "mind@sol", email: "sol@contoso.com", settings: { mind: false } },
@@ -1428,17 +1433,17 @@ Deno.test("teams surfaces: a principal's DM with an owned account is recorded on
         extra: { mirrors: { dms: { bo: DM_BO } } },
       });
 
-      // a group chat is a room, never a DM; a shared account's DMs are the world's
+      // a group chat is a room, never a DM; a shared account that mirrors nothing is not read
       await handler(told("sub-a", GROUP, "5"));
       await handler(told("sub-o", DM_ORG, "6"));
       assertEquals(writes.length, 3);
 
-      // the view reads sol's and bo's as surfaces of ana's mind; ana is no principal of
-      // bo's, so his record of her names nothing
+      // the view reads sol's as a surface of ana's mind; bo is no principal of ana's, nor
+      // ana of bo's, so what is recorded of them names nothing
       const aliases = (await log.aliases()).filter((a) => a.service === "microsoft");
       assertEquals(
-        aliases.map((a) => [a.conversation, a.agentId, a.principal]).sort(),
-        [[DM_BO, "ana", "bo"], [DM_SOL, "ana", "sol"]].sort(),
+        aliases.map((a) => [a.conversation, a.agentId, a.principal]),
+        [[DM_SOL, "ana", "sol"]],
       );
     });
   });
@@ -1546,7 +1551,144 @@ Deno.test("teams webhook: an account's chat with itself lands as any direct chat
   });
 });
 
-Deno.test("teams surfaces: a shared account's Teams is not read — a notice on a subscription it still holds is nobody's, and a chat named as an agent records nothing", async () => {
+/** The org's account connected as `full`. */
+const sharedFull = {
+  service: "microsoft",
+  address: "org@contoso.com",
+  extra: modeMarks("full"),
+};
+
+Deno.test("teams surfaces: a member's DM with a shared account at `full` is their own agent's, recorded before its first line lands, whichever grant delivers it", async () => {
+  await withVault(async (creds) => {
+    await withOrg(async ({ log, store, writes }) => {
+      await log.upsertConnections([sharedFull]);
+      await grantFor(creds, BO_KEY, BO_OID, "bo", { [TEAMS_SUB]: sub(CHAT_RES, "sub-b") });
+      await grantFor(creds, ORG_KEY, ORG_OID, undefined, { [TEAMS_SUB]: sub(CHAT_RES, "sub-o") });
+      const DM = "19:4f0c2b1e_b0b0b0b0@unq.gbl.spaces";
+      const handler = createTeamsWebhook({
+        publish: log.publish,
+        creds,
+        broker: createGrantBroker({ creds }),
+        store,
+        save,
+        fetchApi: graph({
+          [`/chats/${DM}`]: {
+            chatType: "oneOnOne",
+            members: [{ userId: ORG_OID }, { userId: BO_OID }],
+          },
+          [`/chats/${DM}/messages/1`]: line(DM, "1", ORG_OID, "typed on the account"),
+          [`/chats/${DM}/messages/2`]: line(DM, "2", BO_OID),
+          [`/chats/${DM}/messages/3`]: line(DM, "3", ORG_OID, "typed on the account"),
+        }),
+        now: () => NOW,
+      });
+      // nobody reads it before bo writes there
+      await handler(told("sub-o", DM, "1"));
+      assertEquals([writes, await log.read()], [[], []]);
+      // his own account's subscription tells it first, and the record is the shared one's
+      await handler(told("sub-b", DM, "2"));
+      assertEquals(writes, [{
+        service: "microsoft",
+        address: "org@contoso.com",
+        extra: { mirrors: { dms: { bo: DM } } },
+      }]);
+      await handler(told("sub-o", DM, "2"));
+      await handler(told("sub-o", DM, "3"));
+      const rows = await log.read();
+      assertEquals(rows.map((e) => [e.envelope.external_id, e.agent?.id, e.extra?.surface]), [
+        [`teams:${DM}:2`, "bo", true],
+        [`teams:${DM}:3`, undefined, true],
+      ]);
+      assertEquals(
+        (await log.aliases()).filter((a) => a.conversation === DM).map((a) => [
+          a.connection,
+          a.agentId,
+          a.principal,
+        ]),
+        [["org@contoso.com", "bo", "bo"]],
+      );
+    });
+  });
+});
+
+Deno.test("teams surfaces: on a shared account at `full` anyone else's DM is read by nobody, and a group chat is the org's, whatever its name", async () => {
+  await withVault(async (creds) => {
+    await withOrg(async ({ log, store, writes }) => {
+      await log.upsertConnections([sharedFull]);
+      const CHATS = chatsResource(ORG_OID);
+      await grantFor(creds, ORG_KEY, ORG_OID, undefined, {
+        [TEAMS_SUB]: { ...sub(CHAT_RES, "sub-o"), ...sub(CHATS, "sub-c") },
+      });
+      const org = { userId: ORG_OID };
+      const STRANGER = "19:4f0c2b1e_77777777@unq.gbl.spaces";
+      const LOST = "19:4f0c2b1e_88888888@unq.gbl.spaces";
+      const reacted = {
+        ...line(STRANGER, "3", ORG_OID),
+        reactions: [{ reactionType: "👍", user: { user: { id: "u-out" } } }],
+      };
+      const { publish, rows } = captor();
+      const handler = createTeamsWebhook({
+        publish,
+        creds,
+        broker: createGrantBroker({ creds }),
+        store,
+        save,
+        fetchApi: graph({
+          // sol's agent does not run, and the other is on nobody's roster
+          [`/chats/${DM_ORG}`]: {
+            chatType: "oneOnOne",
+            members: [org, { userId: "u-sol", email: "sol@contoso.com" }],
+          },
+          [`/chats/${DM_ORG}/messages/1`]: line(DM_ORG, "1", "u-sol"),
+          [`/chats/${STRANGER}`]: {
+            chatType: "oneOnOne",
+            createdDateTime: NOW,
+            viewpoint: { lastMessageReadDateTime: NOW, isHidden: true },
+            members: [org, { userId: "u-out", email: "out@else.example" }],
+          },
+          [`/chats/${STRANGER}/messages/2`]: line(STRANGER, "2", "u-out"),
+          [`/chats/${STRANGER}/messages/3`]: reacted,
+          // a chat Graph will not describe: its id says it is between two
+          [`/chats/${LOST}`]: () => new Response("busy", { status: 503 }),
+          [`/chats/${LOST}/messages/4`]: line(LOST, "4", "u-out"),
+          [`/chats/${GROUP}`]: {
+            chatType: "group",
+            topic: "ventas",
+            members: [org, { userId: "u-out" }],
+          },
+          [`/chats/${GROUP}/messages/5`]: line(GROUP, "5", "u-out"),
+        }),
+        now: () => NOW,
+      });
+      const on = (chat: string, changeType: string, id?: string) =>
+        notice({
+          subscriptionId: id ? "sub-o" : "sub-c",
+          clientState: id ? "s-sub-o" : "s-sub-c",
+          changeType,
+          resource: id ? `chats('${chat}')/messages('${id}')` : `chats('${chat}')`,
+        });
+      for (
+        const n of [
+          on(DM_ORG, "created", "1"),
+          on(STRANGER, "created"),
+          on(STRANGER, "created", "2"),
+          on(STRANGER, "updated", "3"),
+          on(STRANGER, "deleted", "2"),
+          on(STRANGER, "updated"),
+          on(STRANGER, "deleted"),
+          on(LOST, "created", "4"),
+        ]
+      ) assertEquals((await handler(n)).status, 202);
+      assertEquals([writes, rows], [[], []]);
+
+      await handler(on(GROUP, "created", "5"));
+      assertEquals(rows.map((r) => r.envelope.conversation.address), [GROUP]);
+      assertEquals(writes, []); // a chat anybody can open and name steers nobody
+    });
+  });
+});
+
+Deno.test("teams surfaces: a shared account's Teams is not read unless it is connected as `full` — a notice on a subscription it still holds is nobody's, and a chat named as an agent records nothing", async () => {
   await withVault(async (creds) => {
     await withOrg(async ({ store, writes }) => {
       await grantFor(creds, ORG_KEY, ORG_OID, undefined, { [TEAMS_SUB]: sub(CHAT_RES, "sub-o") });
@@ -1770,6 +1912,76 @@ Deno.test("teams keeper: a subscription inside its last day is renewed, an expir
     {},
     "User.Read Mail.Read",
   );
+});
+
+Deno.test("teams keeper: a channel named as an agent that runs is its steering room on a shared account at `full`, adopted from the account's own listing and let go when the listing no longer shows it", async () => {
+  await withVault(async (creds) => {
+    await withOrg(async ({ log, store, writes }) => {
+      await grantFor(creds, ORG_KEY, ORG_OID);
+      const VENTAS = "19:7e7e7e7e7e7e7e7e@thread.tacv2";
+      const general = { id: CHANNEL, displayName: "General" };
+      let channels = [
+        general,
+        { id: VENTAS, displayName: "ventas" },
+        { id: "19:twin@thread.tacv2", displayName: "ventas" }, // one room, the first met
+        { id: "19:sol@thread.tacv2", displayName: "sol" }, // an agent that does not run
+      ];
+      let clock = Date.parse(NOW);
+      let n = 0;
+      const keeper = createTeamsKeeper({
+        creds,
+        broker: createGrantBroker({ creds }),
+        store: { ...store, publish: log.publish },
+        notificationUrl: URL_,
+        fetchApi: graph({
+          "/me/joinedTeams": { value: [{ id: TEAM, displayName: "Sales" }] },
+          [`/teams/${TEAM}/channels`]: () => Response.json({ value: channels }),
+          // ana's grant is swept first, and holds every channel's one subscription
+          "POST /subscriptions": (c: Call) =>
+            n >= 6 && (c.body as { resource: string }).resource.includes("/channels/")
+              ? new Response("exists", { status: 409 })
+              : Response.json({ id: `sub-${++n}`, expirationDateTime: "2026-09-26T11:50:00Z" }),
+        }),
+        now: () => new Date(clock).toISOString(),
+        onError: (_k, err) => {
+          throw err;
+        },
+      });
+
+      // as `others` its Teams is not read, and ana's own account hosts no room
+      await keeper.tick();
+      assertEquals(writes, []);
+      assertEquals(Object.keys(subsOf(await creds.get(ORG_KEY))), []);
+
+      await log.upsertConnections([sharedFull]);
+      await keeper.tick();
+      assertEquals(
+        Object.keys(subsOf(await creds.get(ORG_KEY))).sort(),
+        [`/users/${ORG_OID}/chats/getAllMessages`, chatsResource(ORG_OID)].sort(),
+      );
+      assertEquals(writes, [{
+        service: "microsoft",
+        address: "org@contoso.com",
+        extra: { mirrors: { rooms: { ventas: `${TEAM}/${VENTAS}` } } },
+      }]);
+      const room = (await log.aliases()).find((a) => a.agentId === "ventas");
+      assertEquals([room?.conversation, room?.live], [`${TEAM}/${VENTAS}`, true]);
+      assertEquals(room?.principal, undefined);
+
+      // within the hour nothing is listed again; past it, the channel is gone
+      channels = [general];
+      await keeper.tick();
+      assertEquals(writes.length, 1);
+      clock += 3600_000;
+      await keeper.tick();
+      assertEquals(writes[1], {
+        service: "microsoft",
+        address: "org@contoso.com",
+        extra: { mirrors: { rooms: { ventas: null } } },
+      });
+      assertEquals((await log.aliases()).find((a) => a.agentId === "ventas"), undefined);
+    });
+  });
 });
 
 Deno.test("teams keeper: a shared account holds no subscription; an owned one beside it is kept", async () => {

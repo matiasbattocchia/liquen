@@ -4,9 +4,8 @@
  * The registry says who is in the org; the connections map says whose each account is and
  * where its mind surfaces are (`extra.mirrors`). Between them, nothing else is written
  * down: an agent speaks through the connections it owns and, unless its `reach` is `own`,
- * through every shared account, and its principals are itself when it owns an account — it
- * is a person's — or the org's people when it owns none, unless the entry declares the list
- * itself.
+ * through every shared account, and its one principal is itself, a person's agent being that
+ * person's, unless the entry declares who steers.
  *
  * The derivation is two VIEWS over `agents` and `connections` — `principals`, `aliases` —
  * so the visibility law (`policy.ts`) reads them as relations, the way the RLS `USING`
@@ -15,8 +14,14 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import { type AgentRow, reachesOrg } from "./agents.ts";
-import { type ConnectionRow, selfOnly, UNMIRRORED } from "./connections.ts";
+import { type AgentRow, reachesOrg, runsSql } from "./agents.ts";
+import {
+  type ConnectionRow,
+  MODED_SHARED,
+  OPEN_NETWORKS,
+  selfOnly,
+  UNMIRRORED,
+} from "./connections.ts";
 
 /** A phone as the wire spells it: digits only. A declared handle may carry `+`, spaces or
  *  dashes; a WhatsApp address never does. */
@@ -55,7 +60,7 @@ export function holds(
 
 /** The connections an agent speaks through (§4, §6), among those it holds: as their owner on
  *  the ones it owns and as the org on the shared ones, save a self-only account, which is its
- *  owner's chat with itself alone. */
+ *  mind surfaces alone. */
 export function speaksThrough(agent: AgentRow, connections: ConnectionRow[]): ConnectionRow[] {
   return holds(agent, connections).filter((c) => !selfOnly(c));
 }
@@ -74,33 +79,52 @@ export const ROOM_STEERS = `(c.deleted_at IS NULL
            AND EXISTS (SELECT 1 FROM agents a WHERE a.agent_id = r.key)
            AND (c.service <> 'slack' OR ${reachesOrg("r.key")}))`;
 
+/** Has the agent an expression names exactly one principal (§4)? Steering by several takes a
+ *  group, so only then is a chat of two, or with oneself, a face of its mind. */
+export const ONE_STEERS = (id: string): string =>
+  `(SELECT count(*) FROM principals o WHERE o.agent_id = ${id}) = 1`;
+
+/** A mirrored DM as the connected account of whoever writes there sees it (§4): where a chat is
+ *  addressed by its other end, one conversation is two, a line each on two accounts. It is the
+ *  same mirror, so it is hidden there too, and steers from its own side alone. One text for
+ *  every engine's `aliases`, over its `faces`. */
+export const FAR_SIDE = `SELECT f.service, o.address, f.connection, f.agent_id, NULL, 0, f.raw, 0, 1
+  FROM faces f JOIN connections o ON o.service = f.service AND o.address = f.conversation
+  WHERE f.dm = 1`;
+
+/** Service names as an SQL list. */
+export const listed = (services: readonly string[]): string =>
+  services.map((s) => `'${s}'`).join(", ");
+
 /** The derivation, as views of this connection (`TEMP`: defined by the code that opened
  *  the store, never a schema another process could be running an older version of).
  *
  *   principals  (agent_id, principal, rank)
- *               who steers each agent: the declared list in its order, else itself when
- *               it owns a connection (a person's account, revoked ones included), else
- *               the org's people — an agent that holds no account of its own is the
- *               org's, and the members who are persons (an account of their own, or a
- *               person alone, `mind` false by its own setting or the org's) steer it.
- *               `"*"` gives no rows: it names nobody, and who steers by it is whoever
- *               writes in the agent's steering room (the mirror's to read)
- *   aliases     (service, connection, conversation, agent_id, principal, live, raw, steers)
+ *               who steers each agent: the declared list in its order, or the agent itself
+ *               where its entry declares none, which is to say its person. `"*"` gives no
+ *               rows: it names nobody, and who steers by it is whoever writes in the agent's
+ *               steering room (the mirror's to read)
+ *   aliases     (service, connection, conversation, agent_id, principal, live, raw, steers, dm)
  *               the mind surfaces, each read off `extra.mirrors` or derived beside it, none
- *               of them on an account the mind is kept off (`extra.unmirrored`):
+ *               of them on an account the mind is kept off (`modeOf`, said over the row).
+ *               The chats of two and with oneself take an agent with one principal alone
+ *               (`ONE_STEERS`), a room takes any:
  *               self   on a connection the agent owns, its self-conversation
  *                      (`mirrors.self`, or the number itself on WhatsApp) — a revoked
  *                      one still listed, `live` 0
- *               dms    on a live connection the agent owns, each principal's DM with it:
+ *               dms    on a live connection the agent owns, its principal's DM with it:
  *                      on WhatsApp their own number, elsewhere the id the ingest recorded
  *                      (`mirrors.dms`, principal → conversation); on a live shared one, a
- *                      member's DM recorded there, their own agent's when it runs and
- *                      counts them among its principals
- *               rooms  on a shared account, each agent's steering room
+ *                      member's DM recorded there, their own agent's when they are its
+ *                      principal — still listed while it is paused, `steers` and `live` 0.
+ *                      `dm` is 1 on these, and on the same chat as the writer's own
+ *                      connected account sees it (`FAR_SIDE`)
+ *               rooms on a shared account of a workspace, each agent's steering room
  *                      (`mirrors.rooms`, agent → conversation), `principal` null because
  *                      whoever writes there steers — one that steers its agent no more
  *                      (`ROOM_STEERS`) still listed, `steers` and `live` 0: what was said
- *                      there was said to that agent alone
+ *                      there was said to that agent alone. None on an open network
+ *                      (`OPEN_NETWORKS`), whoever recorded it
  *               `live` decides what is sent there, `steers` what is heard from there. On a
  *               signed-out account `live` alone is 0: nothing sent reaches anyone until it
  *               signs in again, and a line that came in before is heard
@@ -112,64 +136,54 @@ CREATE TEMP VIEW IF NOT EXISTS principals AS
   FROM agents a,
        json_each(CASE WHEN json_type(a.principals) = 'array' THEN a.principals ELSE '[]' END) p
   UNION ALL
-  SELECT a.agent_id, b.agent_id, 0
-  FROM agents a JOIN agents b
-  WHERE a.principals IS NULL
-    AND NOT EXISTS (SELECT 1 FROM connections c WHERE c.agent_id = a.agent_id)
-    AND (coalesce(
-           (SELECT value FROM config WHERE scope = 'agents.' || b.agent_id AND key = 'mind'),
-           (SELECT value FROM config WHERE scope = 'shared.agents' AND key = 'mind'),
-           'true') = 'false'
-         OR EXISTS (SELECT 1 FROM connections c WHERE c.agent_id = b.agent_id))
-  UNION ALL
-  SELECT a.agent_id, a.agent_id, 0
-  FROM agents a
-  WHERE a.principals IS NULL
-    AND EXISTS (SELECT 1 FROM connections c WHERE c.agent_id = a.agent_id);
+  SELECT agent_id, agent_id, 0 FROM agents WHERE principals IS NULL;
 CREATE TEMP VIEW IF NOT EXISTS aliases AS
   WITH mirrored AS NOT MATERIALIZED (
     SELECT service, address, agent_id, extra, deleted_at FROM connections
-    WHERE json_extract(extra, '$.${UNMIRRORED}') IS NOT 1
-  )
+    WHERE coalesce(json_extract(extra, '$.${UNMIRRORED}'),
+                   agent_id IS NULL AND service IN (${listed(MODED_SHARED)})) = 0
+  ), faces AS (
   SELECT service, address AS connection,
          coalesce(json_extract(extra, '$.mirrors.self'),
                   CASE service WHEN 'whatsapp' THEN address END) AS conversation,
          agent_id, agent_id AS principal,
          deleted_at IS NULL AND json_extract(extra, '$.state') IS NOT 'signed_out' AS live,
-         json_extract(extra, '$.raw') IS 1 AS raw, 1 AS steers
+         json_extract(extra, '$.raw') IS 1 AS raw, 1 AS steers, 0 AS dm
   FROM mirrored
-  WHERE agent_id IS NOT NULL
+  WHERE agent_id IS NOT NULL AND ${ONE_STEERS("mirrored.agent_id")}
     AND (json_extract(extra, '$.mirrors.self') IS NOT NULL OR service = 'whatsapp')
   UNION ALL
   SELECT c.service, c.address, digits(w.phone), c.agent_id, p.principal,
          json_extract(c.extra, '$.state') IS NOT 'signed_out',
-         json_extract(c.extra, '$.raw') IS 1, 1
+         json_extract(c.extra, '$.raw') IS 1, 1, 1
   FROM mirrored c
     JOIN principals p ON p.agent_id = c.agent_id
     JOIN agents w ON w.agent_id = p.principal
-  WHERE c.deleted_at IS NULL AND c.service = 'whatsapp'
+  WHERE c.deleted_at IS NULL AND c.service = 'whatsapp' AND ${ONE_STEERS("c.agent_id")}
     AND w.phone IS NOT NULL AND w.phone <> '' AND digits(c.address) <> digits(w.phone)
   UNION ALL
   SELECT c.service, c.address, d.value, c.agent_id, d.key,
          json_extract(c.extra, '$.state') IS NOT 'signed_out',
-         json_extract(c.extra, '$.raw') IS 1, 1
+         json_extract(c.extra, '$.raw') IS 1, 1, 1
   FROM mirrored c, json_each(json_extract(c.extra, '$.mirrors.dms')) d
     JOIN principals p ON p.agent_id = c.agent_id AND p.principal = d.key
-  WHERE c.deleted_at IS NULL AND d.type = 'text'
+  WHERE c.deleted_at IS NULL AND d.type = 'text' AND ${ONE_STEERS("c.agent_id")}
   UNION ALL
   SELECT c.service, c.address, d.value, d.key, d.key,
-         json_extract(c.extra, '$.state') IS NOT 'signed_out',
-         json_extract(c.extra, '$.raw') IS 1, 1
+         ${runsSql("d.key")} AND json_extract(c.extra, '$.state') IS NOT 'signed_out',
+         json_extract(c.extra, '$.raw') IS 1, ${runsSql("d.key")}, 1
   FROM mirrored c, json_each(json_extract(c.extra, '$.mirrors.dms')) d
     JOIN principals p ON p.agent_id = d.key AND p.principal = d.key
   WHERE c.deleted_at IS NULL AND c.agent_id IS NULL AND d.type = 'text'
-    AND coalesce(
-          (SELECT value FROM config WHERE scope = 'agents.' || d.key AND key = 'mind'),
-          (SELECT value FROM config WHERE scope = 'shared.agents' AND key = 'mind'),
-          'true') <> 'false'
+    AND ${ONE_STEERS("d.key")}
   UNION ALL
   SELECT c.service, c.address, r.value, r.key, NULL,
          ${ROOM_STEERS} AND json_extract(c.extra, '$.state') IS NOT 'signed_out',
-         json_extract(c.extra, '$.raw') IS 1, ${ROOM_STEERS}
+         json_extract(c.extra, '$.raw') IS 1, ${ROOM_STEERS}, 0
   FROM mirrored c, json_each(json_extract(c.extra, '$.mirrors.rooms')) r
-  WHERE c.agent_id IS NULL AND r.type = 'text';`;
+  WHERE c.agent_id IS NULL AND r.type = 'text'
+    AND c.service NOT IN (${listed(OPEN_NETWORKS)})
+  )
+  SELECT service, connection, conversation, agent_id, principal, live, raw, steers, dm FROM faces
+  UNION ALL
+  ${FAR_SIDE};`;

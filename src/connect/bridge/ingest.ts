@@ -66,12 +66,13 @@
 import { SENDER_ABOUT, SENDER_SAVED } from "../../sender.ts";
 import type { Appender, Reader } from "../../store/log.ts";
 import {
+  type ConnectionRow,
   type Connections,
   type ConnectionState,
   mirrorsOf,
   selfOnly,
 } from "../../store/connections.ts";
-import type { Registry } from "../../store/agents.ts";
+import { type AgentRow, opensMirror, type Registry } from "../../store/agents.ts";
 import { kindOf as mediaKindOf } from "../../store/media.ts";
 import { phoneOf, sameHandle } from "../../store/roster.ts";
 import type {
@@ -241,42 +242,52 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
     await deps.store.upsertConnections([{ service, address: connection, extra: { name: own } }]);
   };
 
-  /** The classifier (§3): a sender whose GRANT row names a mind, or whose phone is a
-   *  member's declared handle (§4), is that member — stamp `agent.id` (whose complex
-   *  authored it; no session_id — a phone is not the harness). Presence-not-equality:
-   *  turn_id, never this stamp, marks the model's voice. */
+  /** The member an address of the service is (§3): whose connected account it names, or whose
+   *  declared phone it goes by (§4). */
+  const memberAt = async (address: string, members: AgentRow[]): Promise<string | undefined> => {
+    const phone = known.phones.get(address) ?? phoneOf(service, address);
+    return (await deps.store?.connection(service, address))?.agentId ??
+      members.find((a) => sameHandle(a.phone, phone))?.agentId;
+  };
+
+  /** The classifier (§3): a sender who is a member (`memberAt`) has their line stamped
+   *  `agent.id` (whose complex authored it; no session_id — a phone is not the harness).
+   *  Presence-not-equality: turn_id, never this stamp, marks the model's voice. */
   const classify = async (drafts: Draft<MessageEvent>[]) => {
     if (!deps.store) return;
     const members = (await deps.store.agents?.()) ?? [];
     for (const d of drafts) {
       const s = d.envelope.sender?.address;
       if (!s || d.agent) continue;
-      const phone = known.phones.get(s) ?? phoneOf(service, s);
-      const owner = (await deps.store.connection(service, s))?.agentId ??
-        members.find((a) => sameHandle(a.phone, phone))?.agentId;
+      const owner = await memberAt(s, members);
       if (owner) d.agent = { id: owner };
     }
   };
 
-  /** A member's direct chat with an owned account is a face of its agent's mind (§4). The
-   *  roster gives it away where the chat is addressed by the number the member declares;
-   *  any other is recorded as `mirrors.dms`, member → chat, before the line that meets it
-   *  lands, so that line is already the mind's. Every member is written; the aliases view
-   *  keeps the agent's principals among them. */
+  /** A member's direct chat with an account is a face of a mind (§4), recorded as
+   *  `mirrors.dms`, member → chat, before the line that meets it lands, so that line is
+   *  already the mind's. On an owned account the mind is its agent's: every member is written,
+   *  the aliases view keeping the agent's principal among them, save the one whose chat is
+   *  addressed by the number they declare, which the roster gives away. On a shared account
+   *  that mirrors it is the member's own agent's, when that agent runs and answers to them
+   *  alone, and the first line they write opens it: history does not. */
   const recordDms = async (drafts: Draft<MessageEvent>[], connection: string) => {
     if (!deps.store) return;
     for (const d of drafts) {
       const member = d.agent?.id;
       const chat = d.envelope.conversation;
-      if (!member || chat.kind !== "direct" || d.envelope.sender?.address !== chat.address) {
-        continue;
-      }
+      if (
+        !member || chat.kind !== "direct" || chat.address === connection ||
+        d.envelope.sender?.address !== chat.address
+      ) continue;
       const row = await deps.store.connection(service, connection);
       // the account's own agent is no principal of its own DMs
-      if (!row?.agentId || row.deletedAt || member === row.agentId) continue;
+      if (!row || row.deletedAt || member === row.agentId) continue;
       if (mirrorsOf(row).dms?.[member] === chat.address) continue;
-      const declared = (await deps.store.agents?.())?.find((a) => a.agentId === member)?.phone;
-      if (sameHandle(declared, phoneOf(service, chat.address))) continue;
+      const its = (await deps.store.agents?.())?.find((a) => a.agentId === member);
+      if (row.agentId) {
+        if (sameHandle(its?.phone, phoneOf(service, chat.address))) continue;
+      } else if (d.extra?.backfill || !opensMirror(row, its)) continue;
       await deps.store.upsertConnections([{
         service,
         address: connection,
@@ -338,17 +349,27 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
     });
   };
 
+  /** Whether a self-only account is heard in a chat: an owned one's with itself, or a shared
+   *  one's with a member. Which of those steer is the gate's to say (`connect/self.ts`). */
+  const facing = ({ address, agentId }: ConnectionRow) => async (chat: string) =>
+    agentId ? chat === address : chat !== address && kindOf(chat) === "direct" &&
+      await memberAt(chat, (await deps.store?.agents?.()) ?? []) !== undefined;
+
   const mapped = async (
     session: string,
     said: BridgeBatch,
     connection: string,
   ): Promise<Draft<MessageEvent>[]> => {
-    const self = selfOnly(await deps.store?.connection(service, connection));
-    // an account kept to its chat with itself imports no history, whatever the bridge
-    // sends, and hears that chat alone: every other chat's lines are left before they are
+    for (const m of said.messages ?? []) {
+      if (m.sender_address && m.sender_phone) known.phones.set(m.sender_address, m.sender_phone);
+    }
+    const row = await deps.store?.connection(service, connection);
+    const self = selfOnly(row);
+    // an account connected to steer from alone imports no history, whatever the bridge
+    // sends, and hears those chats alone: every other chat's lines are left before they are
     // read, and their files unasked for
     if (self && said.history) return [];
-    const heard = self ? heardOnly(said, connection) : said;
+    const heard = self ? await heardOnly(said, facing(row!)) : said;
     const batch = await deps.files?.(session, heard) ?? heard;
 
     // caches BEFORE messages: a first-sight title or name arrives in the same batch as the
@@ -362,7 +383,6 @@ export function createBridgeIngest(service: Service, deps: BridgeIngestDeps): Br
       if (m.conversation_address && m.conversation_name) {
         known.rooms.set(m.conversation_address, m.conversation_name);
       }
-      if (m.sender_address && m.sender_phone) known.phones.set(m.sender_address, m.sender_phone);
     }
     await nameAccount(batch, connection);
 
@@ -518,19 +538,30 @@ function readable<D>(entry: unknown, map: () => D | D[] | null): D[] {
   }
 }
 
-/** A batch of an account kept to its chat with itself: that chat's lines alone, and the
+/** A batch of a self-only account: the lines of the chats it is heard in alone, and the
  *  deletes the platform names no chat of, which the row they are of places. The names the
  *  batch carries stay, the caches' to keep. */
-function heardOnly(batch: BridgeBatch, chat: string): BridgeBatch {
-  const own = (c: { conversation_address?: string | null }) => c.conversation_address === chat;
+async function heardOnly(
+  batch: BridgeBatch,
+  heard: (chat: string) => Promise<boolean>,
+): Promise<BridgeBatch> {
+  const { messages, statuses, edits, revokes, typing, rooms } = batch;
+  const chats = new Set([
+    ...[messages, statuses, edits, revokes, typing].flatMap((lines) =>
+      (lines ?? []).map((l) => l.conversation_address)
+    ),
+    ...(rooms ?? []).map((r) => r.address),
+  ]);
+  for (const chat of chats) if (!chat || !(await heard(chat))) chats.delete(chat);
+  const own = (c: { conversation_address?: string | null }) => chats.has(c.conversation_address);
   return {
     ...batch,
-    messages: batch.messages?.filter(own),
-    statuses: batch.statuses?.filter(own),
-    edits: batch.edits?.filter(own),
-    revokes: batch.revokes?.filter((r) => !r.conversation_address || own(r)),
-    typing: batch.typing?.filter(own),
-    rooms: batch.rooms?.filter((r) => r.address === chat),
+    messages: messages?.filter(own),
+    statuses: statuses?.filter(own),
+    edits: edits?.filter(own),
+    revokes: revokes?.filter((r) => !r.conversation_address || own(r)),
+    typing: typing?.filter(own),
+    rooms: rooms?.filter((r) => chats.has(r.address)),
   };
 }
 

@@ -1454,12 +1454,9 @@ Deno.test("a person alone (mind: false, §4): a registry row, a door, no session
       () => Deno.stat(`${dir}/agents/sol/instructions.md`),
       Deno.errors.NotFound,
     );
-    // the org number, paired to nobody: ventas owns no account, so the org's people steer
-    // it — sol, a person alone
-    await main.log.upsertConnections([
-      { service: "whatsapp", address: "549117770000", credentialKey: "whatsapp:549117770000" },
-    ]);
-    assertEquals(await main.log.principalsOf("ventas"), ["sol"]);
+    // each entry is a person's: the one that runs and the one that does not
+    assertEquals(await main.log.principalsOf("ventas"), ["ventas"]);
+    assertEquals(await main.log.principalsOf("sol"), ["sol"]);
   } finally {
     await main.stop();
     await Deno.remove(root, { recursive: true });

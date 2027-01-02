@@ -8,7 +8,7 @@
  * that minted it, acks within the wire's three seconds and reads the message back behind
  * the ack — a notice carries the resource's path and nothing else. The subscriptions that
  * feed it live for three days and are KEPT by the shared sweep (`connect/poll.ts`): every
- * minute, every owned grant (`readsTeams`), one subscription over all the member's chat messages
+ * minute, every grant Teams is read on (`readsTeams`), one subscription over all its chat messages
  * (`/users/<oid>/chats/getAllMessages`), one over the chats themselves (`chatsResource`)
  * and one per channel of every team the member is in — created when absent, renewed
  * inside its last day, recorded on the grant (`extra.teams_sub`, keyed by the resource
@@ -83,8 +83,13 @@ import type {
   Subscriber,
 } from "../../store/log.ts";
 import type { CredentialRow, Credentials } from "../../store/credentials.ts";
-import { type ConnectionRow, type Connections, mirrorsOf } from "../../store/connections.ts";
-import type { Registry } from "../../store/agents.ts";
+import {
+  type ConnectionRow,
+  type Connections,
+  mirrorsOf,
+  modeOf,
+} from "../../store/connections.ts";
+import { opensMirror, type Registry } from "../../store/agents.ts";
 import { sameHandle } from "../../store/roster.ts";
 import { type GrantBroker, tokenOf } from "../../proxy/grants.ts";
 import type {
@@ -119,11 +124,21 @@ const both = (scopes: string[]) => scopes.flatMap((s) => [s, `https://graph.micr
 export const CHAT_SCOPES = both(["Chat.Read", "Chat.ReadWrite"]);
 export const CHANNEL_SCOPES = both(["ChannelMessage.Read.All"]);
 
-/** A grant whose Teams is read (§4): an owned account's, holding the chat or the channel
- *  read. A shared account is its mail and calendar. */
-export function readsTeams(grant: CredentialRow): boolean {
-  return grant.agentId !== undefined && granted(grant, [...CHAT_SCOPES, ...CHANNEL_SCOPES]);
+/** A grant whose Teams is read (§4): one holding the chat or the channel read, of an owned
+ *  account or of a shared one connected as `full`. Any other shared account is its mail and
+ *  calendar. */
+export async function readsTeams(
+  grant: CredentialRow,
+  store: Partial<Pick<Connections, "connection">> | undefined,
+): Promise<boolean> {
+  if (!granted(grant, [...CHAT_SCOPES, ...CHANNEL_SCOPES])) return false;
+  if (grant.agentId !== undefined) return true;
+  const row = await store?.connection?.(SERVICE, upnOf(grant));
+  return !!row && !row.deletedAt && modeOf(row) === "full";
 }
+
+/** The account a grant is for, as its connection is addressed. */
+const upnOf = (grant: CredentialRow): string => grant.key.slice(GRANT_PREFIX.length);
 
 /** What the sweep keeps on every grant. */
 export const RESOURCES = ["chats", "channels"];
@@ -584,21 +599,21 @@ export function createTeamsWebhook(deps: TeamsWebhookDeps): WebhookHandler {
 
   /** The grant holding a notice's subscription — its record must carry the secret the
    *  notice echoes, and its Teams must be read, or the notice is nobody's. */
-  function holderOf(
+  async function holderOf(
     n: Notice,
     grants: CredentialRow[],
-  ): { grant: CredentialRow; resource: string } | undefined {
+  ): Promise<{ grant: CredentialRow; resource: string } | undefined> {
     for (const grant of grants) {
-      if (grant.agentId === undefined) continue;
       for (const [resource, sub] of Object.entries(subsOf(grant))) {
-        if (sub.id === n.subscriptionId && sub.secret === n.clientState) return { grant, resource };
+        if (sub.id !== n.subscriptionId || sub.secret !== n.clientState) continue;
+        return await readsTeams(grant, deps.store) ? { grant, resource } : undefined;
       }
     }
     return undefined;
   }
 
   async function handle(n: Notice, grants: CredentialRow[]): Promise<void> {
-    const held = holderOf(n, grants);
+    const held = await holderOf(n, grants);
     if (!held) {
       console.error(`[ingest] teams notice for unknown subscription ${n.subscriptionId} dropped`);
       return;
@@ -648,7 +663,7 @@ export function createTeamsWebhook(deps: TeamsWebhookDeps): WebhookHandler {
     graph: Graph,
     changeType: string | undefined,
   ): Promise<Draft<MessageEvent>[]> {
-    const upn = grant.key.slice(GRANT_PREFIX.length);
+    const upn = upnOf(grant);
     const oid = grant.extra?.oid as string | undefined;
     const place: Place = { kind: "chat", chat };
     const line = (
@@ -673,6 +688,7 @@ export function createTeamsWebhook(deps: TeamsWebhookDeps): WebhookHandler {
       parts: [roomPart(data)],
     });
     if (changeType === "deleted") {
+      if (await unread(deps.store, grant, chat)) return [];
       return [line(`teams:${chat}:deleted`, now(), { state: "deleted" })];
     }
     const res = await graph(`${GRAPH}/chats/${enc(chat)}`);
@@ -690,6 +706,7 @@ export function createTeamsWebhook(deps: TeamsWebhookDeps): WebhookHandler {
       const info = await names.of(graph, place, oid);
       const surfaces = surfaceStore(deps.store);
       if (surfaces) await chatSurfaces(surfaces, chat, info, undefined, grants);
+      if (await unread(deps.store, grant, chat, info)) return [];
       const joined = (info.members ?? []).map((m) => ({
         address: m.id,
         ...(m.name ? { name: m.name } : {}),
@@ -699,6 +716,7 @@ export function createTeamsWebhook(deps: TeamsWebhookDeps): WebhookHandler {
     }
     const view = got.viewpoint ?? {};
     const info = await names.of(graph, place, oid);
+    if (await unread(deps.store, grant, chat, info)) return [];
     const rows: Draft<MessageEvent>[] = [];
     const read = view.lastMessageReadDateTime;
     if (read) {
@@ -774,7 +792,7 @@ export function teamsMapper(deps: MapperDeps): (
     if (!msg.id) return [];
     const type = msg.messageType ?? "message";
     if (type !== "message" && type !== "systemEventMessage") return [];
-    const upn = grant.key.slice(GRANT_PREFIX.length);
+    const upn = upnOf(grant);
     const oid = grant.extra?.oid as string | undefined;
     const address = addressOf(at.place);
     const ref = teamsRef(address, msg.id);
@@ -804,6 +822,7 @@ export function teamsMapper(deps: MapperDeps): (
     if (changeType === "deleted" || msg.deletedDateTime) {
       const when = msg.deletedDateTime ?? ts;
       const info = await names.of(graph, at.place, oid);
+      if (await unread(deps.store, grant, address, info)) return [];
       return [{
         ts,
         type: "message",
@@ -833,6 +852,7 @@ export function teamsMapper(deps: MapperDeps): (
       if (surfaces && at.place.kind === "chat") {
         await chatSurfaces(surfaces, address, info, undefined, grants);
       }
+      if (await unread(deps.store, grant, address, info)) return [];
       const id = msg.id;
       const line = (
         where: string,
@@ -868,10 +888,17 @@ export function teamsMapper(deps: MapperDeps): (
       ? { address: from.id, ...(from.displayName ? { name: from.displayName } : {}) }
       : undefined;
     const stamp = who ? { agent: { id: who } } : {};
+    const reacted = changeType === "updated" && !msg.lastEditedDateTime;
+    // the mind surfaces this line meets, written down before it lands, so it is already
+    // a line of the surface
+    if (surfaces && at.place.kind === "chat" && !reacted) {
+      await chatSurfaces(surfaces, address, info, from?.id, grants);
+    }
+    if (await unread(deps.store, grant, address, info)) return [];
 
     // an update that edited nothing is a reaction: one `add` per reaction, keyed by who
     // and what, so the same state told twice lands once
-    if (changeType === "updated" && !msg.lastEditedDateTime) {
+    if (reacted) {
       const rows: Draft<MessageEvent>[] = [];
       for (const r of msg.reactions ?? []) {
         const u = r.user?.user;
@@ -938,11 +965,6 @@ export function teamsMapper(deps: MapperDeps): (
       await deps.store.upsertMemberships([
         { service: SERVICE, connection: upn, conversation: address, agentId: grant.agentId },
       ]);
-    }
-    // the mind surfaces this line meets, written down before it lands, so it is already
-    // a line of the surface
-    if (surfaces && at.place.kind === "chat") {
-      await chatSurfaces(surfaces, address, info, from?.id, grants);
     }
 
     const edit = changeType === "updated" && msg.lastEditedDateTime;
@@ -1139,7 +1161,7 @@ async function accountsIn(
   const out: { id: string; row: ConnectionRow }[] = [];
   for (const m of info.members ?? []) {
     const grant = grantOf(m.id, grants);
-    const row = grant && await s.connection(SERVICE, grant.key.slice(GRANT_PREFIX.length));
+    const row = grant && await s.connection(SERVICE, upnOf(grant));
     if (row) out.push({ id: m.id, row });
   }
   return out;
@@ -1149,10 +1171,12 @@ async function accountsIn(
  *  in the chat (`extra.mirrors`) by the address the notices carry, so a send there and its
  *  echo are one row. They are read off the chat's members, not off the grant whose notice
  *  this is: a chat two connected accounts share is delivered to each, and either delivery
- *  writes the same. Each is written the first time it is met, on an owned account alone.
- *    self   the chat whose only member is the account
- *    dms    a oneOnOne chat in which the other member writes, keyed by who that member is;
- *           the derivation keeps the principals among them
+ *  writes the same. Each is written the first time it is met.
+ *    self   on an owned account, the chat whose only member is the account
+ *    dms    a oneOnOne chat in which the other member writes, keyed by who that member is.
+ *           On an owned account every member is written, and the derivation keeps the
+ *           principal among them; on a shared one, the member whose own agent it opens the
+ *           mirror of (`opensMirror`)
  *  `from` is the line's sender; a room's own line has none. */
 async function chatSurfaces(
   s: SurfaceStore,
@@ -1163,21 +1187,55 @@ async function chatSurfaces(
 ): Promise<void> {
   const members = info.members ?? [];
   for (const { id, row } of await accountsIn(s, info, grants)) {
-    if (!row.agentId) continue;
     const mirrors = mirrorsOf(row);
     const write = (patch: Record<string, unknown>) =>
       s.upsertConnections([{ service: SERVICE, address: row.address, extra: { mirrors: patch } }]);
     if (members.every((m) => m.id === id)) {
-      if (mirrors.self === undefined) await write({ self: address });
+      if (row.agentId && mirrors.self === undefined) await write({ self: address });
       continue;
     }
     if (info.kind !== "direct" || from === undefined || from === id) continue;
     const member = await memberOf(from, grants, info, s);
     // the account's own agent is no principal of its own DMs
-    if (member && member !== row.agentId && mirrors.dms?.[member] !== address) {
-      await write({ dms: { [member]: address } });
+    if (!member || member === row.agentId || mirrors.dms?.[member] === address) continue;
+    if (!row.agentId && !opensMirror(row, (await s.agents()).find((a) => a.agentId === member))) {
+      continue;
     }
+    await write({ dms: { [member]: address } });
   }
+}
+
+/** A oneOnOne chat's id says it is one: `19:<user>_<user>@unq.gbl.spaces`. */
+const ONE_ON_ONE = /@unq\.gbl\.spaces$/i;
+
+/** Whether a chat on a shared account is read by nobody (§4): a oneOnOne with it that is no
+ *  member's mirror, since what somebody writes the account alone is not the org's to read.
+ *  Nothing of it lands through that account's grant. */
+async function unread(
+  store: Partial<Pick<Connections, "connection">> | undefined,
+  grant: CredentialRow,
+  address: string,
+  info?: PlaceInfo,
+): Promise<boolean> {
+  if (grant.agentId !== undefined) return false;
+  if (info?.kind !== "direct" && !ONE_ON_ONE.test(address)) return false;
+  const row = await store?.connection?.(SERVICE, upnOf(grant));
+  return !row || !Object.values(mirrorsOf(row).dms ?? {}).includes(address);
+}
+
+/** Drop a shared account's steering rooms that `gone` says it is out of. */
+async function letGo(
+  s: Pick<Connections, "upsertConnections">,
+  row: ConnectionRow,
+  gone: (conversation: string) => boolean,
+): Promise<void> {
+  const held = Object.entries(mirrorsOf(row).rooms ?? {}).filter(([, c]) => gone(c));
+  if (held.length === 0) return;
+  await s.upsertConnections([{
+    service: SERVICE,
+    address: row.address,
+    extra: { mirrors: { rooms: Object.fromEntries(held.map(([agent]) => [agent, null])) } },
+  }]);
 }
 
 /** Read bytes at `url` with the grant's token into the store; null when the wire refuses. */
@@ -1273,7 +1331,7 @@ export function createTeamsCatchUp(
   }
 
   const sweepGrant = async (grant: CredentialRow, grants: CredentialRow[]): Promise<number> => {
-    const upn = grant.key.slice(GRANT_PREFIX.length);
+    const upn = upnOf(grant);
     // the grant's Teams rows: its mail is under the same address
     const rows: ReadQuery = {
       service: SERVICE,
@@ -1379,7 +1437,7 @@ export function createTeamsCatchUp(
     );
     for (const grant of grants) {
       if (typeof grant.extra?.oid !== "string" || !grant.extra.oid) continue;
-      if (!readsTeams(grant)) continue;
+      if (!(await readsTeams(grant, deps.store))) continue;
       try {
         const published = await sweepGrant(grant, grants);
         deps.onCaughtUp?.(grant.key, published);
@@ -1403,13 +1461,14 @@ async function collect<T>(items: AsyncGenerator<T>): Promise<T[]> {
   return out;
 }
 
-/* ── the keeper: subscriptions alive on every owned grant, over the shared sweep ───── */
+/* ── the keeper: subscriptions alive on every grant Teams is read on, over the sweep ── */
 
 export interface TeamsKeeperDeps {
   creds: Pick<Credentials, "list" | "get" | "put">;
   broker: Pick<GrantBroker, "issue" | "accessTokenFor" | "refusal">;
-  /** The account rows the sweep marks, and the log a sign-out is told on. */
-  store?: StateStore;
+  /** The account rows the sweep marks, and the log a sign-out is told on; with the roster,
+   *  where a shared account's steering rooms are recorded. */
+  store?: StateStore & Partial<SurfaceStore>;
   /** Where Graph dials the ingest — `<edge.publicUrl>/microsoft/ingest`, sent as the
    *  `notificationUrl` and `lifecycleNotificationUrl` of every subscription made. */
   notificationUrl: string;
@@ -1417,6 +1476,12 @@ export interface TeamsKeeperDeps {
   now?: () => string;
   onError?: (key: string, err: unknown) => void;
   onPolled?: (key: string, resource: string, published: number) => void;
+}
+
+/** A channel as a grant's listing shows it. */
+interface Channel {
+  address: string;
+  name?: string;
 }
 
 /** The sweep over `microsoft:` grants: `chats` keeps the subscription over the messages of
@@ -1498,6 +1563,7 @@ export function createTeamsKeeper(deps: TeamsKeeperDeps): { tick(): Promise<void
     type Named = { id?: string; displayName?: string };
     const teams = await page<Named>(graph, `${GRAPH}/me/joinedTeams?$select=id,displayName`);
     const paths: string[] = [];
+    const channels: Channel[] = [];
     for (const team of teams) {
       if (!team.id) continue;
       const listing = await page<Named>(
@@ -1505,11 +1571,43 @@ export function createTeamsKeeper(deps: TeamsKeeperDeps): { tick(): Promise<void
         `${GRAPH}/teams/${enc(team.id)}/channels?$select=id,displayName`,
       );
       for (const c of listing) {
-        if (c.id) paths.push(`/teams/${team.id}/channels/${c.id}/messages`);
+        if (!c.id) continue;
+        paths.push(`/teams/${team.id}/channels/${c.id}/messages`);
+        const address = addressOf({ kind: "channel", team: team.id, channel: c.id });
+        channels.push({ address, name: c.displayName });
       }
     }
+    await steer(grant, channels);
     listed.set(grant.key, { at: t, paths, foreign: new Set() });
     return paths;
+  };
+
+  /** A shared account's steering rooms (§4), from its own listing: a channel named exactly
+   *  as an agent that runs is that agent's, once and by id, and a held one the listing no
+   *  longer shows (the channel gone, or the account out of its team) is let go. A channel's
+   *  notices reach whichever grant holds its one subscription, so the account's own view of
+   *  its channels decides, at the hour the listing is asked. */
+  const steer = async (grant: CredentialRow, channels: Channel[]): Promise<void> => {
+    const s = surfaceStore(deps.store);
+    if (!s || grant.agentId) return;
+    const row = await s.connection(SERVICE, upnOf(grant));
+    if (!row) return;
+    const shown = new Set(channels.map((c) => c.address));
+    await letGo(s, row, (c) => !shown.has(c));
+    const held = new Set(
+      Object.entries(mirrorsOf(row).rooms ?? {}).filter(([, c]) => shown.has(c)).map(([a]) => a),
+    );
+    const agents = await s.agents();
+    for (const c of channels) {
+      const agent = agents.find((a) => a.agentId === c.name && a.runs !== false)?.agentId;
+      if (!agent || held.has(agent)) continue;
+      held.add(agent);
+      await s.upsertConnections([{
+        service: SERVICE,
+        address: row.address,
+        extra: { mirrors: { rooms: { [agent]: c.address } } },
+      }]);
+    }
   };
 
   return createPoller({
@@ -1520,7 +1618,7 @@ export function createTeamsKeeper(deps: TeamsKeeperDeps): { tick(): Promise<void
     creds: deps.creds,
     store: deps.store,
     resources: RESOURCES,
-    watches: readsTeams,
+    watches: (grant) => readsTeams(grant, deps.store),
     poll: keep,
     now,
     onError: deps.onError,

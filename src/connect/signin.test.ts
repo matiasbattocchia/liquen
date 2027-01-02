@@ -491,7 +491,7 @@ Deno.test("open: a grant for a name off the roster is refused in a sentence", as
 });
 
 Deno.test("open: a mode the account cannot take is refused before any ticket; whoever joins an open one says the mode last", async () => {
-  const h = await harness({ svc: linkFlow(), whatsapp: linkFlow() });
+  const h = await harness({ svc: linkFlow(), slack: linkFlow(), whatsapp: linkFlow() });
   try {
     await assertRejects(
       () => h.signIns.open({ service: "svc", agent: "ana", mode: "others" }),
@@ -499,9 +499,9 @@ Deno.test("open: a mode the account cannot take is refused before any ticket; wh
       "svc takes no `others`",
     );
     await assertRejects(
-      () => h.signIns.open({ service: "whatsapp", mode: "self" }),
+      () => h.signIns.open({ service: "slack", mode: "full" }),
       Error,
-      "a shared one has none",
+      "a shared slack account takes no mode",
     );
     assertEquals(await h.creds.tickets(), []);
     const mode = async () => (await h.creds.tickets()).map((t) => t.extra.mode);

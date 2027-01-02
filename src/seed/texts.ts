@@ -594,7 +594,8 @@ kind: tool
 ---
 
 Make an agent: a row on the roster, a folder of its own, and a mind that starts at once. It
-takes the org's settings, and whoever owns its accounts steers it. To give a member an agent of
+takes the org's settings, and its person alone steers it: an agent the org shares is made at the
+terminal, or answers to nobody else until somebody there says so. To give a member an agent of
 their own, make it with their email or phone, then \`connect\` for it: the sign-in lands only as
 the account that handle names. An agent that exists is changed at the terminal, never here.
 
@@ -720,6 +721,10 @@ through, are set up at the terminal.
     is imported, and you send nothing through it
   - \`others\`: WhatsApp, Telegram, Slack and Microsoft, as \`full\` with the mirror off: nothing
     of your mind is written on the account, and nothing written there steers you
+  - on a shared WhatsApp, Telegram or Microsoft account, \`full\` has each member steer their own
+    agent from their chat with it, \`self\` (WhatsApp and Telegram) takes those chats alone, and
+    \`others\` steers nobody. Whoever else holds the account reads every such chat, so ask your
+    principal before you move one off \`others\`
 - token: with service \`token\`, an API's token for the person to paste: what it is for, and the
   only places it is sent. The page shows them all before the paste. Asking again under the same
   name replaces it

@@ -44,6 +44,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { routedSession } from "../session.ts";
+import type { Draft } from "../types.ts";
 import { scrub } from "./events.ts";
 
 export interface ConnectionRow {
@@ -69,39 +70,50 @@ export function mirrorsOf(row: ConnectionRow): Mirrors {
   return typeof m === "object" && m !== null ? m as Mirrors : {};
 }
 
-/** The key of `extra` that keeps an account to its chat with itself (§4): true, and the
- *  account is its owner's self chat and nothing more. A line lands on it only there (the
- *  `aliases` view's self row) or in the conversation its door writes the grant note in,
- *  whichever side wrote it: its ingest, the mirror, an agent. */
+/** The key of `extra` that keeps an account to its mind surfaces (§4): true, and an owned
+ *  account is its owner's chat with itself and nothing more, a shared one its members' DMs.
+ *  A line lands on it only there (the `aliases` view's rows whose principal is the agent
+ *  itself) or in the conversation its door writes the grant note in, whichever side wrote
+ *  it: its ingest, the mirror, an agent. */
 export const SELF_ONLY = "self_only";
 
-/** The key of `extra` that keeps the mind off an account (§4): true, and the account has no
- *  mind surface (the `aliases` view leaves it out), so nothing of the mind is written on it
- *  and nothing written there steers. Its conversations are the agent's as on any other, the
- *  chat with itself among them. */
+/** The key of `extra` that says whether the mind is kept off an account (§4): true, and the
+ *  account has no mind surface (the `aliases` view leaves it out), so nothing of the mind is
+ *  written on it and nothing written there steers. Its conversations are the agent's as on
+ *  any other, the chat with itself among them. False, and the account mirrors. */
 export const UNMIRRORED = "unmirrored";
 
-/** How an owned account may be connected (§4, connect/mode.ts). */
+/** The services whose shared accounts take a mode (§4): one whose row says none is `others`. */
+export const MODED_SHARED = ["whatsapp", "telegram", "microsoft"];
+
+/** The services where anyone can open a group, name it and add an account: no group there
+ *  steers an agent (§4). */
+export const OPEN_NETWORKS = ["whatsapp", "telegram"];
+
+/** How an account may be connected (§4, connect/mode.ts). */
 export const MODES = ["full", "self", "others"] as const;
 export type Mode = typeof MODES[number];
 
-/** The mode a connection's row says; a row that says none is `full`. */
-export function modeOf(row: Pick<ConnectionRow, "extra"> | null | undefined): Mode {
-  return selfOnly(row) ? "self" : row?.extra?.[UNMIRRORED] === true ? "others" : "full";
+/** The mode a connection's row says. One that says none is `full`, save a shared account of
+ *  `MODED_SHARED`, which is `others`. */
+export function modeOf(row: Pick<ConnectionRow, "service" | "agentId" | "extra">): Mode {
+  if (selfOnly(row)) return "self";
+  const silent = !row.agentId && MODED_SHARED.includes(row.service);
+  return (row.extra?.[UNMIRRORED] ?? silent) === true ? "others" : "full";
 }
 
-/** What a row's `extra` says of a mode: each mark set, or taken off. */
-export function modeMarks(mode: Mode): Record<string, true | null> {
+/** What a row's `extra` says of a mode. */
+export function modeMarks(mode: Mode): Record<string, boolean | null> {
   return {
     [SELF_ONLY]: mode === "self" ? true : null,
-    [UNMIRRORED]: mode === "others" ? true : null,
+    [UNMIRRORED]: mode === "others",
   };
 }
 
 /** The conversation a door writes the grant note in. */
 export const GRANT_NOTES = "connect";
 
-/** Whether a connection's row keeps the account to its chat with itself. */
+/** Whether a connection's row keeps the account to its mind surfaces. */
 export function selfOnly(row: Pick<ConnectionRow, "extra"> | null | undefined): boolean {
   return row?.extra?.[SELF_ONLY] === true;
 }
@@ -116,12 +128,25 @@ export function exempt(
     (d.parts === undefined && !!d.envelope.external_id);
 }
 
-/** The refusal of a line on a self-only account outside its chat with itself. */
+/** The refusal of a line on a self-only account outside its mind surfaces. */
 export function offSelf(service: string, address: string, conversation: string): Error {
   return new Error(
-    `${service}:${address} is connected for its chat with itself alone: ` +
-      `${conversation || "that conversation"} is not that chat`,
+    `${service}:${address} is connected to steer from alone: ` +
+      `nobody steers from ${conversation || "that conversation"}`,
   );
+}
+
+/** The key of `extra` that marks a row the log took on a mind surface (§4): the law hides it
+ *  from every agent for good, whatever becomes of the surface. */
+export const SURFACE = "surface";
+
+/** A draft as the log takes it: marked where it anchors to one of `bound`, the `aliases` rows
+ *  of its conversation. A patch marks nothing: it stamps a row already in. */
+export function surfaced(d: Draft, bound: { connection: string }[]): Draft {
+  const { service, connection_address } = d.envelope;
+  return !exempt(d) && bound.some((a) => sameAnchor(service, a.connection, connection_address))
+    ? { ...d, extra: { ...d.extra, [SURFACE]: true } } as Draft
+    : d;
 }
 
 /** What a connection's row says of it (`extra.state`, stamped `<state>_at`), one word for
@@ -177,8 +202,8 @@ export interface ConversationRow {
 }
 
 /** A mind-alias binding (§4): a conversation on the wire that is a face of the agent's
- *  mind — self-talk on a connection it OWNS, a principal's DM with an account it owns, a
- *  member's DM with the shared bot, or its steering room on a shared account. RECORDED on
+ *  mind — self-talk on a connection it OWNS, its one principal's DM with an account it owns,
+ *  a member's DM with a shared account, or its steering room on one. RECORDED on
  *  the connection (`extra.mirrors`: `self`, `dms` member → conversation, `rooms` agent →
  *  conversation) where the
  *  platform's id is opaque, DERIVED where platform structure gives it away (a WA self-chat
@@ -189,16 +214,22 @@ export interface AliasRow {
   connection: string; // the binding row's own address (grant / paired number)
   conversation: string; // the self-conversation on the wire
   agentId: string; // whose mind the surface faces
-  /** Who is on the other side of it — a roster username. Absent on a steering room,
-   *  where whoever writes steers and each line is signed by its own sender. */
+  /** Who is on the other side of it — a roster username. Absent on a steering room, where
+   *  whoever writes steers and each line is signed by its own sender, and on a DM's far side
+   *  (`dm`). */
   principal?: string;
+  /** A chat of two: what the principal writes there steers, and nothing else said there does.
+   *  With no principal it is the same chat as the writer's own connected account sees it
+   *  (`FAR_SIDE`), which steers from the other account. */
+  dm?: true;
   /** The grant still stands (no `deleted_at`) and is signed in (`state` not `signed_out`),
    *  and a steering room steers: the surface is one somebody holds, so a mind copy sent
    *  there reaches them. Any other binding is listed too — it keeps recognizing the history
    *  it ingested — but nothing is sent to it. */
   live: boolean;
-  /** `false` on a steering room that steers its agent no more: the account is revoked, the
-   *  agent is off the roster, or it is a Slack channel of an agent at `reach: own`. What is
+  /** `false` on a surface that steers its agent no more: a steering room whose account is
+   *  revoked, whose agent is off the roster, or that is a Slack channel of an agent at
+   *  `reach: own`; a member's DM with a shared account while their agent is paused. What is
    *  written there stays there; the binding names whose history it is. */
   steers?: false;
   /** The connection's `extra.raw`: its dispatcher renders a crossing itself, so the mind
@@ -253,10 +284,10 @@ export interface Connections {
   /** The map as it stands — live rows only: a soft-deleted grant is not a surface anyone
    *  has. What the anchor reads to say which surfaces exist and which are down (§5). */
   connections(): Promise<ConnectionRow[]>;
-  /** The mind-alias bindings (§4), in (service, connection, conversation) order: every
-   *  owned connection's self-conversation, each principal's DM with an account the agent
-   *  owns, each member's DM with the shared bot, and each shared account's steering rooms
-   *  (the `aliases` view, `store/roster.ts`).
+  /** The mind-alias bindings (§4), in (service, connection, conversation) order: for an
+   *  agent with one principal, an owned connection's self-conversation, the principal's DM
+   *  with an account the agent owns and the member's DM with a shared one; for any agent, a
+   *  shared account's steering rooms (the `aliases` view, `store/roster.ts`).
    *  A soft-deleted binding KEEPS answering, with
    *  `live: false` — a revocation closes the gate, never the hiding: the mind copies
    *  already there are that surface's record, and the binding still names whose they are. */
@@ -429,6 +460,7 @@ export interface AliasColumns {
   live: number;
   raw: number;
   steers: number;
+  dm: number;
 }
 
 /** A row of the `aliases` view as the port answers it. */
@@ -439,6 +471,7 @@ export function aliasRowOf(r: AliasColumns): AliasRow {
     conversation: r.conversation,
     agentId: r.agent_id,
     ...(r.principal !== null ? { principal: r.principal } : {}),
+    ...(r.dm === 1 ? { dm: true } : {}),
     live: r.live === 1,
     ...(r.steers === 0 ? { steers: false } : {}),
     ...(r.raw === 1 ? { raw: true } : {}),
@@ -472,7 +505,8 @@ export function createConnections(db: DatabaseSync): Connections {
   const rowOf = connectionOf;
   // the `aliases` view (`store/roster.ts`): the store's own bindings and the derived DMs
   const getAliases = db.prepare(
-    `SELECT service, connection, conversation, agent_id, principal, live, raw, steers FROM aliases
+    `SELECT service, connection, conversation, agent_id, principal, live, raw, steers, dm
+       FROM aliases
      ORDER BY service, connection, conversation, agent_id, principal`,
   );
   const putM = db.prepare(

@@ -23,6 +23,7 @@
 
 import type { AgentId, Draft, SessionRef } from "./types.ts";
 import { reachesOrg } from "./store/agents.ts";
+import { SURFACE } from "./store/connections.ts";
 import { type Appender, both, type Law, type Log } from "./store/log.ts";
 import type { Lease } from "./store/lock.ts";
 
@@ -51,8 +52,11 @@ const workspace = (address: string): string =>
  *  wake that member's alter-ego on an instruction meant for someone else. Events may
  *  anchor to a sibling of the binding row (Slack: the workspace or bot anchor vs the grant
  *  `<team>:<user>`), so the connection matches on its workspace part — the address up to
- *  the first `:`; an address without one, like a WA number, compares whole. */
-const NOT_AN_ALIAS = `NOT EXISTS (
+ *  the first `:`; an address without one, like a WA number, compares whole.
+ *
+ *  A row the log took on a surface carries `SURFACE`, and stays hidden once the surface is
+ *  one no more: the copies in the mind are what its agent reads, and nobody else ever does. */
+const NOT_AN_ALIAS = `(events.extra ->> '${SURFACE}') IS NULL AND NOT EXISTS (
   SELECT 1 FROM aliases al
   WHERE al.service = events.service AND al.conversation = events.conversation_address
     AND ${workspace("al.connection")} = ${workspace("events.connection_address")})`;

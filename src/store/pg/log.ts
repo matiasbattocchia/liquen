@@ -52,7 +52,7 @@ import {
 } from "../events.ts";
 import { newId } from "../id.ts";
 import { keptIn } from "../storage.ts";
-import { exempt, offSelf, SELF_ONLY } from "../connections.ts";
+import { exempt, offSelf, SELF_ONLY, surfaced } from "../connections.ts";
 import type { Draft, Envelope, Event, EventId } from "../../types.ts";
 import { compile, connect, count, type Db, rows, type Sql } from "./sql.ts";
 import { prepare } from "./schema.ts";
@@ -231,7 +231,7 @@ export async function openPgLog(
     const c = compile(
       `SELECT (${law.sql}) AS ok FROM (SELECT $e_service::text AS service,
          $e_connection::text AS connection_address, $e_conversation::text AS conversation_address,
-         $e_ts::text AS timestamp) AS events`,
+         $e_ts::text AS timestamp, NULL::jsonb AS extra) AS events`,
       [],
       {
         ...law.params,
@@ -319,13 +319,27 @@ export async function openPgLog(
       (await rows(db, UNREFERENCED, [uri])).length === 0;
   };
 
+  // what lands on a surface is marked there (`surfaced`), whoever wrote it
+  const marked = async (db: Db, d: Draft): Promise<Draft> => {
+    const { service, conversation } = d.envelope;
+    if (service === "local") return d;
+    return surfaced(
+      d,
+      await rows<{ connection: string }>(
+        db,
+        "SELECT connection FROM aliases WHERE service = $1::text AND conversation = $2::text",
+        [service, conversation.address],
+      ),
+    );
+  };
+
   const commit = async (
     one: Draft | Draft[],
     lease?: Lease,
     opts: PublishOptions = {},
   ): Promise<Event | Event[] | null> => {
     const drafts = (Array.isArray(one) ? one : [one]).map(scrub);
-    // the frontier gate (§4): a live row, and on a self-only account its chat with itself
+    // the frontier gate (§4): a live row, and on a self-only account its mind surfaces
     for (const d of drafts) {
       const { service, connection_address: address, conversation } = d.envelope;
       if (service === "local") continue;
@@ -380,7 +394,7 @@ export async function openPgLog(
       }
       const out: Event[] = [];
       for (const d of drafts) {
-        const e = await write(tx, d, now, cuts);
+        const e = await write(tx, await marked(tx, d), now, cuts);
         if (e !== null) out.push(e);
       }
       if (lease !== undefined) await count(tx, RELEASE, [lease.name, lease.born]);

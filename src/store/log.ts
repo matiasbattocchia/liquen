@@ -80,6 +80,7 @@ import {
   exempt,
   offSelf,
   SELF_ONLY,
+  surfaced,
   UNPREFIX,
 } from "./connections.ts";
 import { createGates, type Gates, GATES_DDL } from "./gates.ts";
@@ -435,8 +436,8 @@ export type Log =
       conversation: string,
       kind: NonNullable<Conversation["kind"]>,
     ): Promise<void>;
-    /** Who steers an agent (§4): the entry's list, else the roster when its account is
-     *  the org's, else itself. Live — read off the registry and the connections map. */
+    /** Who steers an agent (§4): the entry's list, else itself, which is its person. `"*"`
+     *  names nobody. Live, off the registry. */
     principalsOf(agentId: string): Promise<string[]>;
     close(): Promise<void>;
   };
@@ -801,7 +802,8 @@ export async function openLog(
   // the frontier gate (§4): only a REGISTERED (and live) connection may log — an event on
   // an unknown or soft-deleted account is refused before anything lands. `local` is the
   // substrate's own service (minds, DMs), not a connected account: exempt. A self-only
-  // account takes a line in its chat with itself alone: the alias its owner faces itself in
+  // account takes a line on its mind surfaces alone: an owned one's chat with itself, a
+  // shared one's members' DMs, each the alias an agent's own person writes in
   const registered = db.prepare(
     `SELECT json_extract(extra, '$.${SELF_ONLY}') IS 1 AS self_only FROM connections
       WHERE service = ? AND address = ? AND deleted_at IS NULL`,
@@ -810,6 +812,15 @@ export async function openLog(
     `SELECT 1 AS x FROM aliases
       WHERE service = ? AND connection = ? AND conversation = ? AND principal = agent_id`,
   );
+  // what lands on a surface is marked there (`surfaced`), whoever wrote it
+  const bound = db.prepare(
+    "SELECT connection FROM aliases WHERE service = ? AND conversation = ?",
+  );
+  const marked = (d: Draft): Draft => {
+    const { service, conversation } = d.envelope;
+    if (service === "local") return d;
+    return surfaced(d, bound.all(service, conversation.address) as { connection: string }[]);
+  };
   const mark = db.prepare(
     `UPDATE events SET
        external_id = coalesce(?, external_id),
@@ -855,7 +866,7 @@ export async function openLog(
       stmt = db.prepare(
         `SELECT (${law.sql}) AS ok FROM (SELECT $e_service AS service,
            $e_connection AS connection_address, $e_conversation AS conversation_address,
-           $e_ts AS timestamp) AS events`,
+           $e_ts AS timestamp, NULL AS extra) AS events`,
       );
       trials.set(law.sql, stmt);
     }
@@ -1019,7 +1030,8 @@ export async function openLog(
           if (denied) throw new Error(`policy: ${denied} is not yours to read`);
         }
       }
-      const rows = drafts.map((e) => write(e, now, cuts)).filter((e): e is Event => e !== null);
+      const rows = drafts.map((e) => write(marked(e), now, cuts))
+        .filter((e): e is Event => e !== null);
       if (lease !== undefined) unlock.run(lease.name, lease.born);
       return rows;
     });

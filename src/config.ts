@@ -224,13 +224,14 @@ export interface DecisionConfig {
 /** One roster entry: overrides of `shared.agents`, key by key, plus the agent's own identity —
  *  the name it goes by and the handles of the account it acts as (§4). Whose that account
  *  is — a member's, or the org's — is the connection row's fact, never declared here.
- *  `principals` says who steers, as roster usernames, when the derivation of §4 (the owner;
- *  every member when the account is the org's) is not wanted — `[]` for nobody, `"*"` for
- *  anyone writing in its steering room. `mind`
- *  false runs no session for the entry: a person alone (identity and handles, never a workspace, just a
- *  door), or an agent PAUSED — its folder stays, its rows keep landing, and the backlog
- *  hands them over when it comes back. Everything else about the agent is discovered
- *  (connect flows) or derived (the home folder). A null handle is one the agent has not. */
+ *  `principals` says who steers: an entry with none is a person's agent, which that person
+ *  steers; a list names roster usernames, `[]` nobody; `"*"` is a shared agent, which anyone
+ *  writing in its steering room steers. One is heard in a chat with it, several only in a
+ *  room (§4). `mind` false runs no session for the entry: a person alone (identity and
+ *  handles, never a workspace, just a door), or an agent PAUSED — its folder stays, its rows
+ *  keep landing, and the backlog hands them over when it comes back. Everything else about
+ *  the agent is discovered (connect flows) or derived (the home folder). A null handle is
+ *  one the agent has not. */
 export interface AgentEntry extends Partial<AgentDefaults> {
   identity?: Identity;
   principals?: string[] | "*";
@@ -243,8 +244,9 @@ export interface Identity {
 export const IDENTITY_KEYS = ["name", "email", "phone"] as const;
 const IDENTITY_DOC = "<name>: any shared.agents key set for this agent, plus identity — the " +
   "name the agent goes by and the handles of the account it acts as (null ⇒ it has none); " +
-  'principals — who steers it, roster names ([] ⇒ nobody; "*" ⇒ anyone writing in its ' +
-  "steering room; absent ⇒ its owner, or every member when the account is the org's); " +
+  "principals — who steers it: absent ⇒ a person's agent, which that person steers; roster " +
+  'names, [] ⇒ nobody; "*" ⇒ a shared agent, which anyone writing in its steering room ' +
+  "steers (several steer from a room, never from a chat with it); " +
   "mind: false — no session runs: a member with no agent of their own, or an agent paused. " +
   "An agent made by `liquen agent` or a connector and not named here runs on what the " +
   "store holds";

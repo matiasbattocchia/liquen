@@ -1889,8 +1889,8 @@ const NO_FILES: Files = {
  *  `search` both take, so its slot carries the one flag that changes whether to open it. */
 
 /** The accounts this agent holds (§4, §6), by `holds`'s rule: none once it is off the roster.
- *  What is down among them is the anchor's to say, a self-only account included: its owner's
- *  lines there stop reaching the mind. */
+ *  What is down among them is the anchor's to say, a self-only account included: what is
+ *  written to steer from there stops reaching the mind. */
 async function heldOf({ agentId }: AgentConfig, ports: XiPorts): Promise<ConnectionRow[]> {
   const me = (await ports.log.agents()).find((a) => a.agentId === agentId);
   return me ? holds(me, await ports.log.connections()) : [];
@@ -1898,7 +1898,7 @@ async function heldOf({ agentId }: AgentConfig, ports: XiPorts): Promise<Connect
 
 /** The surfaces this agent speaks through (§4, §6), by `speaksThrough`'s rule, among what
  *  it holds: it speaks as its principal on the accounts it owns, and as the org on the
- *  org's, save a self-only account, which is its owner's chat with itself alone. */
+ *  org's, save a self-only account, which is its mind surfaces alone. */
 function surfacesIn(held: ConnectionRow[]): ConnectionRow[] {
   return held.filter((c) => !selfOnly(c));
 }
@@ -1918,10 +1918,9 @@ function surfaceOf(c: ConnectionRow): Surface {
 
 /** The org around this agent, as the env lists it (§4, §5): who steers it, and everyone
  *  else on the roster. Each member appears once — a principal is not repeated below — and
- *  self is in neither list, being the `self:` line itself. The derived case names the whole
- *  roster as an org agent's principals, including the agent, which is why self comes out. An
- *  agent at `reach: own` (§6) is told of its principals alone: it talks with nobody else on
- *  the roster. */
+ *  self is in neither list, being the `self:` line itself: a person's agent is its own one
+ *  principal. An agent at `reach: own` (§6) is told of its principals alone: it talks with
+ *  nobody else on the roster. */
 async function company(
   config: AgentConfig,
   ports: XiPorts,

@@ -23,7 +23,7 @@ import { SPEC } from "./config.ts";
 
 const USAGE = `usage: liquen connect whatsapp [agent] [--self | --others | --full]
                                [--phone <digits>]
-       liquen connect whatsapp --shared [--phone <digits>]
+       liquen connect whatsapp --shared [--self | --others | --full] [--phone <digits>]
 
   Pair a WhatsApp number through the whatsmeow bridge; knobs: connections.whatsapp.
 
@@ -38,7 +38,19 @@ const USAGE = `usage: liquen connect whatsapp [agent] [--self | --others | --ful
   --shared          a shared number: owned by nobody, read by every agent
   --phone <digits>  the pairing-code flow for that number (international digits, no +);
                     without it, a QR code to scan from the phone
-  --dir <org>       the org, when run from elsewhere`;
+  --dir <org>       the org, when run from elsewhere
+
+  A shared number takes the three as well. A member is known there by the phone on their
+  roster entry, or by the number they connected:
+
+  --others          every chat is every agent's to read and to send in, a member's among
+                    them: how a new shared number is connected
+  --full            a member's chat with the number mirrors their own agent's mind and steers
+                    it, and the rest is every agent's
+  --self            the members' chats alone: nobody else's lands, and no history is asked for
+
+  With --full and --self the number should be liquen's alone: whoever else holds the phone
+  reads every chat the members steer from. No group steers an agent.`;
 
 if (import.meta.main) {
   await entry(async () => {
@@ -81,7 +93,7 @@ if (import.meta.main) {
 
     console.error(
       `Connecting WhatsApp as ${principal ? `agent "${principal}"` : "the org"}` +
-        `${modeWords(mode)} — ` +
+        `${modeWords(mode, principal)} — ` +
         `${phone ? `pairing code for ${phone}` : "QR"}.\n`,
     );
     Deno.exit(

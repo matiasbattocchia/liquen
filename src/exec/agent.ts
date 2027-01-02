@@ -3,8 +3,8 @@
  *
  * The call makes the agent as `liquen agent <id>` does (`upsertAgent`): its row, with the
  * name and handles given, and its folder with `instructions.md` and `memories.md`; then
- * main brings it up. Its settings are the org's, and its principals are derived from
- * ownership, as a new row's are. It only makes: an id that exists is refused, since
+ * main brings it up. Its settings are the org's, and it is a person's agent, which that
+ * person alone steers (§4). It only makes: an id that exists is refused, since
  * moving a handle onto another agent would move whose lines steer it, and changing or
  * removing an agent stays the CLI's.
  *
