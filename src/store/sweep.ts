@@ -73,9 +73,9 @@ export interface Sweeper {
   /** Fail for good the sends that wait on a connection, queued or failed, and that it no
    *  longer takes as it stands: all of them once it is removed; a mirror's copy (`extra.via`)
    *  whose chat is no surface of the mind any more (`aliases`); and on an account kept to its
-   *  chat with itself, what goes anywhere else. `404`, so the ladder never offers them again,
-   *  and a later sign-in finds nothing waiting to go. The agent's own are told undelivered as
-   *  any other. Returns how many. */
+   *  mind surfaces, what goes anywhere else. `404`, so the ladder never offers them again, and
+   *  a later sign-in finds nothing waiting to go. The agent's own are told undelivered as any
+   *  other. Returns how many. */
   abandon(service: string, connection: string, now: string): Promise<number>;
 }
 

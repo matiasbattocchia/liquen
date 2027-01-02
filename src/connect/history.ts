@@ -6,8 +6,8 @@
  * listening stopped, never further back than the connection's `historyDays`. Where it
  * stopped is the log's own record, the newest line the wire brought (`brought`) before the
  * sign-in, a door's note aside. The account's own mind surfaces say nothing of it either: an
- * account kept to its chat with itself goes on hearing that chat while the rest of it goes
- * unheard, so the chat tells nothing of where the rest stopped.
+ * account connected to steer from alone goes on hearing those chats while the rest of it
+ * goes unheard, so they tell nothing of where the rest stopped.
  *
  * Slack and Teams keep no queue, so a start reads back what was said while nobody listened,
  * from the same record (`gapStart`).

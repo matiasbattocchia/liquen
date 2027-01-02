@@ -1,5 +1,20 @@
 import { assertEquals, assertThrows } from "@std/assert";
-import { listed, parseAgentArgs, USAGE } from "./agent.ts";
+import { listed, parseAgentArgs, steers, USAGE } from "./agent.ts";
+
+Deno.test("liquen agent: whoever steers an agent is said, its person when it states nobody", () => {
+  assertEquals(
+    [undefined, "*" as const, [], ["sol"], ["matias", "sol"]].map((principals) =>
+      steers({ principals })
+    ),
+    [
+      "Its person alone steers it (`--principal '*'` if the org shares it).",
+      "The org shares it: whoever writes in its room steers it.",
+      "Nobody steers it.",
+      "sol steers it.",
+      "matias, sol steer it, from a room.",
+    ],
+  );
+});
 
 Deno.test("liquen agent: no name lists; one name, the identity flags in either spelling", () => {
   assertEquals(parseAgentArgs([]), { list: true });

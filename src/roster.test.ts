@@ -42,13 +42,11 @@ Deno.test("upsertAgent: makes the agent — its row, its floor, its docs — the
   await withOrg(async (root, log) => {
     const docs = onFiles(`${root}/data`);
     const now = Date.parse("2026-11-13T12:00:00.000Z");
-    assertEquals(
-      await upsertAgent(root, log, "ana", {
-        identity: { name: "Ana", phone: "+34600" },
-        set: { model: "claude-x", effort: "low" },
-      }, { docs, now }),
-      { made: true },
-    );
+    const first = await upsertAgent(root, log, "ana", {
+      identity: { name: "Ana", phone: "+34600" },
+      set: { model: "claude-x", effort: "low" },
+    }, { docs, now });
+    assertEquals([first.made, first.row.principals], [true, undefined]);
     assertEquals(await log.agents(), [{
       agentId: "ana",
       mind: "mind@ana",
@@ -57,15 +55,13 @@ Deno.test("upsertAgent: makes the agent — its row, its floor, its docs — the
       since: "2026-11-12T12:00:00.000Z",
     }]);
     await Deno.stat(`${root}/data/agents/ana/instructions.md`); // the persona, there to write
-    assertEquals(
-      await upsertAgent(root, log, "ana", {
-        identity: { phone: null, email: "ana@org.example" },
-        principals: [],
-        set: { sleepHours: null },
-        unset: ["effort"],
-      }, { now: now + 86_400_000 }),
-      { made: false },
-    );
+    const then = await upsertAgent(root, log, "ana", {
+      identity: { phone: null, email: "ana@org.example" },
+      principals: [],
+      set: { sleepHours: null },
+      unset: ["effort"],
+    }, { now: now + 86_400_000 });
+    assertEquals([then.made, then.row.principals], [false, []]);
     assertEquals(await log.agents(), [{
       agentId: "ana",
       mind: "mind@ana",

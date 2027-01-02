@@ -271,19 +271,26 @@ records it on the connection row under `extra.mirrors`, and the alias view reads
 - `self` — the account's self-conversation, on a row an agent owns: the Slack self-DM, a
   WhatsApp number's chat with itself, Telegram's Saved Messages. The last two are the
   account's own address, written by the sign-in.
-- `dms` — member → conversation: a principal's DM with an account an agent owns, or in a
-  workspace a member's DM with the shared bot, theirs when their own agent runs and counts
-  them. Written by the ingest the first time that member writes there, when the DM's id is
-  opaque.
+- `dms` — member → conversation: a member's DM with an account. On one an agent owns it is
+  that agent's surface when the member is its one principal; on a shared one, the Slack bot or
+  an account whose mode mirrors, it is the surface of the member's own agent, when that agent
+  runs and answers to them alone (`opensMirror`). Written by the ingest before the member's
+  first line there lands, never off an imported history. The store lets a record on a shared
+  account go when the roster changes or drops the handle it was made by.
 - `rooms` — agent → conversation: an agent's **steering room** on a shared account (no
   owner). Whoever writes there steers, so the mind copy is signed with the sender the
   ingest stamps: stamp a stable id as `address` and the person's name as `name`, and stamp
   none on a row of your own making. A service the org runs writes its own at connect; a
   workspace whose rooms anyone can open adopts one for any agent of the room's name, by
   id (Slack's ingest, §4).
+  None steers on WhatsApp or Telegram (`OPEN_NETWORKS`), whoever wrote it.
   A roster member writing there who is not among the agent's principals is another agent
   among us; an agent whose `principals` is `"*"` is steered by everyone in its room, a
   member included.
+
+The chats take an agent with exactly one principal and the rooms take any (DESIGN §4). The
+log's gate marks every row it takes on a surface, `extra.surface`, and a marked row is hidden
+from every agent for good. A connector writes the record and nothing else.
 
 **A room routed to an agent, made on its first line.** A connector that gives each person
 or each room an agent of its own calls `ensureRoute` (the seam, `src/connector.ts`) before
@@ -313,23 +320,28 @@ writes `self` at the first line in an owned account's chat with itself, by the i
 notices carry, so a send there and its echo are one row. Someone writing to an owned
 account in a oneOnOne chat is written as `dms.<member>`: the owner of the grant that is
 their account, else the roster entry declaring the email the chat lists for them. Teams is
-read on owned accounts alone (`readsTeams`): a shared Microsoft account is its mail and
-calendar, holds no Teams subscription, and hosts no room.
+read on a shared account at `full` too (`readsTeams`), and there the ingest writes the DM of
+a member whose own agent takes it, lets every other oneOnOne with the account land nowhere,
+and records a channel named after an agent as its room, off the account's listing of its
+channels. At `others` a shared Microsoft account is its mail and calendar, and holds no Teams
+subscription.
 
 The store merges `extra` as an RFC 7396 patch, so a connector writes only the key it
 learns — `{ mirrors: { dms: { sol: "D77" } } }` — and removes one by patching it to `null`.
 
-### How an owned account is connected: its mode
+### How an account is connected: its mode
 
-A sign-in connects an owned account one of three ways (DESIGN §4), named by a flag at the
+A sign-in connects an account one of three ways (DESIGN §4), named by a flag at the
 door or by the `connect` tool's `mode`: `full`, `self` or `others`. The row says it in
-`extra`, and `full` is a row that says neither: `self_only: true` is `self`, `unmirrored:
-true` is `others`. The door that lands the account asks `modeFor` (`connect/mode.ts`) which
-one it is — what the sign-in asked for, else what the row says, else `full` — and writes
-`modeMarks` beside `linked`, so a sign-in that names none leaves the account as it was. A
-service whose accounts can mirror the mind takes `others`, and one whose sign-in can hear
-the chat with itself alone takes `self` too: the table in that file says which. A shared
-account takes none, and `modeRefused` says so before a sign-in opens.
+`extra`: `self_only: true` is `self`, `unmirrored: true` is `others`, and `unmirrored: false`
+is `full`. A row that says none of it is `full`, save a shared account on WhatsApp, Telegram
+or Microsoft (`MODED_SHARED`), which is `others`. The door that lands the account asks
+`modeFor` (`connect/mode.ts`) which one it is — what the sign-in asked for, else what the row
+says — and writes `modeMarks` beside `linked`, so a sign-in that names none leaves the account
+as it was. A service whose accounts can mirror the mind takes `others`, and one whose sign-in
+can hear the chats it is steered from alone takes `self` too: the table in that file says
+which. Any other shared account takes no mode, and `modeRefused` says so before a sign-in
+opens.
 
 **`others`: `extra.unmirrored`.** The `aliases` view leaves the account out, and everything
 that knows a mind surface reads that view: nothing is mirrored there, nobody steers from
@@ -337,9 +349,9 @@ there, and the chat with itself is a conversation the ingest lands, the agent se
 agent may answer in, like the rest. A connector does nothing for it. What its ingest records
 in `mirrors` stands unread, for the day the mirror is back on.
 
-**`self`: `extra.self_only`.** The account is its owner's chat with itself and nothing more.
-The log's gate takes a new row on it only there (the `aliases` view's self row) or in
-`connect`, the grant note's conversation, whoever writes it; a patch, which stamps a row
+**`self`: `extra.self_only`.** The account is its mind surfaces and nothing more: an owned
+one's chat with itself, a shared one's members' DMs. The log's gate takes a new row on it only
+there (the `aliases` view's rows whose principal is the agent itself) or in `connect`, the grant note's conversation, whoever writes it; a patch, which stamps a row
 already in, passes. So an ingest on such an account publishes through `keptToSelf` beside
 `marked`:
 
@@ -349,8 +361,9 @@ const publish = keptToSelf(marked(log.publish, createMarks({ read, knobs })), lo
 
 which leaves out what the gate would refuse, by the same rows, so a publish tried again
 never meets a refusal. Skip the rest of the account before mapping it where the wire
-costs something. On WhatsApp and Telegram the sign-in has the bridge hear that chat alone
-(`self` in the session's rule, §3), so nothing else reaches the ingest, and the ingest
+costs something. On WhatsApp and Telegram the sign-in of an owned account has the bridge hear
+that chat alone (`self` in the session's rule, §3), so nothing else reaches the ingest. A
+shared one hears its DMs, since any member may write in one. The ingest
 leaves out any other chat's lines before it reads them: no file of theirs is fetched, no
 about text read, no typing placed. Such an account imports no history: its pairing asks
 for none, and the ingest drops a history batch on the row whatever the bridge sends. The
@@ -735,8 +748,13 @@ that line lands: a principal's DM with the agent's own account steers it (DESIGN
 member is known by their own connected account, or by the phone the platform shows against
 the one the roster declares: the address itself on WhatsApp, the phone beside it on Telegram,
 whose addresses are its own ids and no phones. A member hiding their number with no account
-connected is nobody the classifier knows, and their DM stays the account's like any other. A
-shared account reaches anyone, so its DMs and groups steer nobody: they are the shared inbox.
+connected is nobody the classifier knows, and their DM stays the account's like any other. On
+a shared account at `full` or `self` a member's DM is recorded the same way, for the member's
+own agent; at `others`, which is how a new one is connected, its DMs are the shared inbox. No
+group steers on either service. The mirror writes what the mind says on the shared account, so
+whoever else holds its phone reads it: the number should be liquen's alone. A member whose own
+number is connected has the same chat on their account too, where it is hidden and steers
+nothing.
 
 **A stranger's about text.** For a sender the book does not hold, in a direct chat or a
 private group, the ingest reads what they wrote about themselves and stamps it on the first
@@ -891,7 +909,7 @@ unless the room's own leave line for the bot came within the minute before.
 itself, so no DM with the bot is the shared inbox. A member's is recorded there as
 `mirrors.dms.<member>` the first line they write, when the bot is among the delivery's
 installations (a member's DM with a colleague, seen by their own grant alone, never is):
-their own agent's surface when it runs and counts them, nobody's otherwise.
+their own agent's surface when it runs and answers to them alone, nobody's otherwise.
 
 **Every installation a delivery reached.** Slack sends one event per app and names one
 installation. When that one is a member's grant and the event carries an `event_context`,
@@ -1101,6 +1119,13 @@ Each record carries the address it was made for, and the sweep deletes and remak
 made for another. No `publicUrl` ⇒ nothing is subscribed, the dispatch still sends, and
 the boot says so once. Event Grid is not this carrier: its delivery has no `created`
 change type, and it needs an Azure subscription and a second token audience.
+
+**A shared account.** At `full` it is subscribed as a member's is. A oneOnOne with it lands
+only as a member's DM their own agent takes: any other, and one whose chat Graph could not
+tell of, lands nowhere. A channel it is in, named exactly as an agent, is that agent's steering
+room, recorded off the hourly listing by id and let go when the account is out of it. Its one
+subscription may be another grant's, and then its lines anchor to that account: the room is
+met there all the same, since a Microsoft account is matched on its domain.
 
 **The rows.** A notice carries the resource path and nothing else (the rich form needs a
 certificate and shortens the lifetime), so each is one `GET` of the message. A chat is a

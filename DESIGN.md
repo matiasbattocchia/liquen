@@ -6,9 +6,8 @@ human-in-the-loop steering. Own harness — not Claude Code / Pi / OpenClaw — 
 all of them.*
 
 **Terminology (pinned):** **agent** = the AI. **principal** = a human who steers it, through
-its mind: an **alter-ego** has one, the member whose account it acts as; an **org agent**
-— one that holds no account of its own and speaks through the org's — has the org's
-people, every member with an account of their own and every person alone. **peer** = the other
+its mind: an **alter-ego** has one, the member whose agent it is; a **shared agent** is the
+org's, and whoever writes in its room steers it. **peer** = the other
 party in a conversation (an external contact — a customer — or another agent). The
 agent↔principal conversation is the **principal-DM**.
 
@@ -17,9 +16,8 @@ agent↔principal conversation is the **principal-DM**.
 ## 1. Vision & v0 scope
 
 - **Agents**: each org member gets an alter-ego, an AI agent that acts under their
-  identity and answers to them alone. An agent that holds no account of its own is an org
-  agent: it acts as the org through the org's accounts, and the org's people steer it.
-  Either way the agent reads one
+  identity and answers to them alone. A shared agent acts as the org through the org's
+  accounts, and is steered from a room. Either way the agent reads one
   mind, and a principal's line wears their name (§5).
 - Org-level (not personal-agent like OpenClaw/NanoClaw): shared inboxes, handoff between
   AI and humans, audit throughout.
@@ -1089,34 +1087,43 @@ ownership) only if double-answers show up.
 
 **A mind surface is a conversation whose every counterpart is a principal of the agent.**
 Nobody else can read it or write into it, so whatever lands there is steering and
-whatever the agent says there reaches its principals and no one else. Four shapes satisfy
-it, and conversation identity (§3) says which platforms can host them:
+whatever the agent says there reaches its principals and no one else. Only messaging hosts
+one: mail and calendar steer nobody, on Google or Microsoft, however the account is
+connected.
+
+**Steering by several takes a group.** An agent with exactly one principal is steered from a
+chat of two, or from a chat with oneself. One with more, or a shared one, is steered from a
+room alone, where everybody it answers to reads what each of them asked. A chat of two with
+an agent that several steer is a conversation like any other, on an account the agent owns
+too. Three shapes take an agent with one principal, and the fourth takes any:
 
 - **Self-talk on an account the agent owns** — the alter-ego's, whose one principal is
   the account's owner: the WA self-chat, the Slack self-DM. The counterpart set is the
   principal alone.
-- **A DM between a principal and an account the agent owns** — its own number, its own
-  Teams or Telegram account: one DM per principal, N surfaces of one mind. A DM has no
-  third party, so no membership is tracked and no admin on the wire can seat a stranger in
-  it. Owning the account is what makes its DMs the agent's: a shared account's DMs are the
-  world's, read by every agent, save the one below.
-- **A member's DM with the shared bot** — in a workspace, where everyone writing to the
-  bot is a colleague: the DM is a surface of the member's own agent, the one the
-  classifier stamps on their line, when that agent runs and counts them among its
-  principals. Every DM with the bot anchors to the workspace stub, which grants nothing of
-  itself, and the ingest records a member's there (`mirrors.dms`, member → channel) the
-  first time they write: their lines, the agent's copies out and the echoes all ride the
-  stub. A DM nobody's agent takes, a stranger's or a paused agent's, is read by no one,
-  never the shared inbox.
+- **The principal's DM with an account the agent owns** — its own number, its own Teams or
+  Telegram account. A DM has no third party, so no membership is tracked and no admin on the
+  wire can seat a stranger in it.
+- **A member's DM with a shared account** — the Slack bot, and a WhatsApp, Telegram or
+  Microsoft account whose mode mirrors (below): the DM is a surface of the member's own
+  agent, the one the classifier stamps on their line, when that agent runs and answers to
+  them alone. The ingest records it (`mirrors.dms`, member → conversation) before the
+  member's first line there lands, so nothing of a mind goes to somebody who never wrote to
+  the account. Only the member's lines steer: what the account itself writes there, a
+  colleague on the org's phone, lands hidden, steers nothing and settles no card. While the
+  agent is paused the DM stays hidden and steers nothing. On Slack every DM with the bot
+  anchors to the workspace stub, which grants nothing of itself, and the member's lines, the
+  agent's copies out and the echoes all ride the stub. A DM nobody's agent
+  takes is read by no one on Slack and Teams; on WhatsApp and Telegram it is the shared
+  inbox's, a customer's like the rest.
 - **A steering room on a shared account** — the org-wide shape, and the one an account
   several agents share can host: a room where being in it is being a principal, so
-  whoever writes there steers. One exception stands by default: a roster member the
-  classifier stamped, who is not among the agent's principals, writes there as another
+  whoever writes there steers. None on WhatsApp or Telegram, whoever records it. One
+  exception stands by default: a roster member the classifier stamped, who is not among the agent's principals, writes there as another
   agent among us — the copy keeps who (`extra.via.agent`) and their `/y` settles nothing.
   `principals: "*"` on the agent lifts it: everyone writing in its steering room steers,
   a member included, recorded as the person they are. `"*"` lives in the mirror alone —
-  the `principals` view gives it no rows, so the aliases and the policy built on the view
-  are as `[]` leaves them. The room is recorded on the connection (`extra.mirrors.rooms`,
+  the `principals` view gives it no rows, so the chats of two and the policy built on the
+  view are as `[]` leaves them. The room is recorded on the connection (`extra.mirrors.rooms`,
   agent → conversation; `extra` merges by RFC 7396 at every depth on both engines, so a
   route is one upsert that leaves every other agent's room as it was, and `null` takes it
   out; one room per agent per connection): the connector of a system the org runs writes
@@ -1129,7 +1136,11 @@ it, and conversation identity (§3) says which platforms can host them:
   is its person's, which steers and whose `/y` settles a card. The
   Slack ingest adopts a channel named exactly as an agent, whatever the agent owns
   elsewhere, the first time the shared bot is met in it — by id, so a rename never moves
-  it — and lets it go when the bot is out of the channel. Neither move is said: the
+  it — and lets it go when the bot is out of the channel. Teams does the same for a shared
+  account at `full`, by the account's own listing of its channels: a channel has one
+  subscription for the whole app, and it may be another grant's. A group chat never steers
+  there, whatever its name, since an outsider may be able to start one and add the account.
+  Neither move is said: the
   record is the whole of it, and the room's own lines (a join, a rename) stay in the room,
   never fanned in. The room stays the agent's once recorded. A name is anyone's in the
   workspace to give, so an agent at `reach: own` (§6) gets no room by it, and one recorded
@@ -1140,7 +1151,7 @@ it, and conversation identity (§3) says which platforms can host them:
   so customers reach it alone, and the team steers it from `#support`, as its `principals`
   name. No binding can name one person, so each line is signed by
   the sender the wire names, and a line naming none crosses as nothing. The roster's
-  `principals` does not reach it: `[]` still says no member steers through a DM, and the
+  `principals` does not reach it: `[]` says no member steers through a DM, and the
   room's writers steer all the same, save one: a roster member the classifier stamped on
   the line who is not among the agent's principals is another agent among us. Its copy
   keeps who (`extra.via.agent`), renders as `<agent name="…">`, and its `/y` settles no
@@ -1149,12 +1160,12 @@ it, and conversation identity (§3) says which platforms can host them:
   here, only kept: a person's augmented self is steered from a room that holds that
   person alone.
 
-**Workspaces and open networks.** Slack and Teams are workspaces: everyone in one is a
-colleague, so a shared account's DMs and rooms can steer there. WhatsApp, Telegram and
-Google reach anyone, and a shared account there is the shared inbox alone. Teams is owned
-only: a shared Microsoft account is its mail and calendar, its Teams unread
-(`readsTeams`). So the shared account that steers is the Slack bot, and the connector
-of a system the org runs (its CRM), which records its own rooms.
+**Workspaces and open networks.** The channel says how anyone proves they may steer. Slack
+and Teams are workspaces, where being in the room is the proof: the workspace decided who
+comes in. WhatsApp and Telegram reach anyone, so there the roster is: a member is known by
+an account of theirs that is connected, or by the phone their entry declares. Anybody there
+can open a group, name it after an agent and add the account, so no group on either steers.
+The connector of a system the org runs (its CRM) records its own rooms on its own account.
 
 No other room hosts a mind. A group or a channel on a wire is room-defined —
 its identity survives churn, and whoever administers it on the wire decides who reads it;
@@ -1169,8 +1180,9 @@ WhatsApp number, a Telegram account, a Google account and a Microsoft account ma
 either. An agent speaks through the accounts it owns and, unless its `reach` is `own` (§6),
 through every shared account that holds a credential: a shared account is the world every
 other agent reads, and reaches a mind only through a steering room or a member's DM recorded
-on it. The account the agent acts as must be the agent's alone: a person also running that
-number on WhatsApp Web would read the mind's traffic and could write into it. That is a
+on it. An account that hosts a mind must be liquen's alone, an agent's own and a shared one
+alike: a person also running that number on WhatsApp Web would read the mind's traffic, and
+on an agent's own number could write into it. That is a
 deployment rule, not a classifier's — it cannot be checked, only kept.
 
 **How much of an account, and whether the mind is on it.** The owner of an account connects
@@ -1191,7 +1203,21 @@ leaves the account as it was, and a new one is `full`.
   it; the agent does not speak through it, its ingest leaves out the rest before the gate is
   asked, and it imports no history.
 
-In all three it is the agent's account, so the agent is a person's and steers itself. What
+A shared WhatsApp, Telegram or Microsoft account takes a mode too, and one whose row says
+none is `others`: an org turns its number into a place to steer from by asking for it.
+
+| | A member's DM | Everyone else |
+|---|---|---|
+| `others` | the shared inbox | the shared inbox |
+| `full` | steers the member's own agent | the shared inbox |
+| `self` (WhatsApp, Telegram) | steers the member's own agent | nothing lands |
+
+On Microsoft the mode is about Teams alone, since mail and calendar are the shared inbox in
+any: at `others` Teams is not read (`readsTeams`), and at `full` it is, a member's DM and a
+channel named after an agent steering, the other channels and the group chats the shared
+inbox. The Slack bot takes no mode, nor does the account of an org's own connector.
+
+In none of the modes does connecting an account change who steers an agent. What
 waits to go out on an account is held to the same: a landing fails for good the sends the
 account no longer takes as it is connected now, the mind's copies or the world's, and a
 removal fails them all.
@@ -1204,13 +1230,14 @@ the row, and a later sign-in begins no later than it does, within the same bound
 that was removed is owed nothing. What the bridge hands over as history is history, and what it
 hands over live is news.
 
-**Who steers.** Derived from the same rows when the entry says nothing: an agent that owns
-an account — a revoked one included — is a person's, and steers itself; an agent that
-owns none is an org agent, and the org's people steer it — every member who owns an
-account and every person alone, never another agent that holds none. `principals` (§9)
-overrides the derivation with the whole list, roster usernames, owner not implied: a list
-of one ties a member to an agent that is not their own, an empty list says nobody steers
-(a service agent, reached only through its door). Every principal is a roster entry; one
+**Who steers.** The entry says it (`principals`, §9), and nothing about the accounts does:
+connecting one, removing one or pausing the agent changes nobody's principals. An entry that
+says nothing is a person's agent, and its one principal is itself, which is to say that
+person. A list is the whole of who steers, roster usernames, the agent itself not implied: a
+list of one ties a member to an agent that is not their own, an empty list says nobody
+steers (a service agent, reached only through its door). `"*"` is a shared agent, which
+whoever writes in its steering room steers. `liquen agent` says who steers each time it makes
+or changes an entry. Every principal is a roster entry; one
 with `mind: false` is a person alone — identity, handles, a door, no session runs for
 them. The same knob on an agent that has a folder is a PAUSE: rows keep landing in the log
 and are owed when it comes back (the backlog, §5); `shared.agents.mind: false` pauses every
@@ -1225,13 +1252,17 @@ slack:  self-DM (an alter-ego posts via its owner's xoxp — notes-to-self)
         a member's DM with the shared bot, for their own agent
         a steering room: a channel the shared bot is met in, named as the agent
 wa:     self-chat ("Message Yourself") on the agent's own paired number
-        a principal's DM with the agent's own number
+        the principal's DM with the agent's own number
+        a member's DM with a shared number at `full` or `self`, for their own agent
 teams:  the self-chat of an account the agent owns
-        a principal's oneOnOne chat with an account the agent owns
+        the principal's oneOnOne chat with an account the agent owns
+        a member's oneOnOne chat with a shared account at `full`, for their own agent
+        a steering room: a channel a shared account at `full` is in, named as the agent
 tg:     Saved Messages on the agent's own account
-        a principal's DM with the agent's own account
+        the principal's DM with the agent's own account
+        a member's DM with a shared account at `full` or `self`, for their own agent
 crm:    a steering room the connector of a system the org runs records on its shared account
-email:  not a mind surface
+email:  not a mind surface, nor is a calendar
 cli/ui: native local conversations, through the door (§9) — the socket proves the
         speaker may, `sender` says which principal they are
         → all alias to the canonical local principal-DM (the agent's own DM)
@@ -1317,7 +1348,14 @@ cli/ui: native local conversations, through the door (§9) — the socket proves
   can't reach it. Every agent, not only its own: the classifier stamps a principal's line
   with THEIR agent id wherever it lands, and xi reads a principal's word anywhere as
   steering (§2) — so a member's DM with another agent's account, left visible there,
-  would wake that member's alter-ego on an instruction meant for someone else. **No backfill**: a surface connected
+  would wake that member's alter-ego on an instruction meant for someone else. **Hidden for
+  good**: the log's gate marks each row it takes on a surface (`extra.surface`), the
+  member's lines, the copies and the echoes alike, and the law hides a marked row in the
+  window and in `search`. So a surface that ends, by a mode, a removal or the roster, gives
+  up nothing that was said on it, and what lands there later carries no mark. Where a chat is
+  addressed by its other end, a member whose own number is connected sees the same DM from
+  their side, a second row on their account: that side is hidden too and steers nothing, so
+  one line reaches the mind once. **No backfill**: a surface connected
   mid-conversation starts mid-stream; history is asked of the log (an interface's `tail`
   takes a cursor), never replayed onto a surface. So a member's DM with the shared bot,
   written before their agent runs, reaches that agent from its first line after. A stop is
@@ -1337,7 +1375,11 @@ cli/ui: native local conversations, through the door (§9) — the socket proves
   principal — the same "who a wire address IS" semantics as the sender check — and a
   member's DM with the shared bot is recorded by the ingest on the workspace stub
   (`mirrors.dms`, member → channel) the first time that member writes there, since the
-  channel id is opaque; which member a Slack user is comes from the email on their
+  channel id is opaque, as a bridge's ingest records a member's DM with a shared number; the
+  member's handle is the key to it, their phone on WhatsApp and Telegram, their email on
+  Microsoft, so a handle the roster changes or drops takes the records it vouched for with
+  it, and their next line opens the mirror again if the classifier still knows them;
+  which member a Slack user is comes from the email on their
   profile (`users.info`, the `users:read.email` scope) scanned against the roster, never
   from a Slack user id; what a Slack user or room is CALLED comes from the same directory
   (`users.info`, `conversations.info`, the profile event, `channel_created` and the rename
@@ -1347,7 +1389,8 @@ cli/ui: native local conversations, through the door (§9) — the socket proves
   delivered the line, since a chat two connected accounts share reaches both: the chat
   whose only member is the account (`mirrors.self`, by the id the notices carry, so a send
   and its echo are one row), and a oneOnOne chat another member writes in (`mirrors.dms`),
-  that member named by their own grant or by the email the chat lists for them; a steering
+  that member named by their own grant or by the email the chat lists for them, and on a
+  shared account at `full` the members' chats alone; a steering
   room is `mirrors.rooms` on a shared account; local, native.
   The agent must never treat any of its principals as a peer/customer.
 - **`send` exteriorizes the mind.** The one door from the mind to the world: the mind is
@@ -1599,9 +1642,9 @@ The 3×2 grid, each cell real and distinct:
   the agent gets a **capability, not the raw secret** — it never enters the exec context.
   OAuth is exactly "delegate access without the password, with scopes + revocation."
 - **Ownership sets the authority ceiling; steering is a different set.** An alter-ego
-  acts **as** its owner (the duality) and nobody else. An org agent acts as the org —
+  acts **as** its owner (the duality) and nobody else. A shared agent acts as the org —
   bounded to org+self creds, **cannot act as anyone** — a hard blast-radius limit, however
-  many members steer it. Steering never lends a credential: a principal who wants an org
+  many members steer it. Steering never lends a credential: a member who wants a shared
   agent to speak as them is asking for their own leg, which is their alter-ego's. So no
   context ever holds more than one identity's tokens, and the resolver below never picks
   between people.
@@ -1685,10 +1728,10 @@ are rarer than `#`/`[` in real message bodies, so honest text seldom needs escap
   caps: their line is never redacted, whatever the world was doing around it. The agent's
   console; `send` never appears
   here. Every principal-identified conversation reaches here (§4): the mirror
-  copies the WA self-chat, the Slack self-DM and each principal's DM with the agent's own
+  copies the WA self-chat, the Slack self-DM and the principal's DM with the agent's own
   account into the mind, so a principal is plain in this mode whichever surface they
   typed from — the surface lives in `extra.via` (painted as a `[via slack]` tag in the
-  REPL, invisible to the model). An org agent with five principals reads the same window
+  REPL, invisible to the model). An agent five people steer reads the same window
   an alter-ego does: one thread, `<principal name>` lines, and the name is the only
   thing that tells them apart.
 - **World (peer convos)** — one `<conv service connection address kind name>`
@@ -2542,8 +2585,8 @@ with a time bound.
   emulates: a mid-run bind is visible on the next event, no reload, no restart. Who steers
   whom is derived the same way, as views the law reads (`speaks` · `principals` ·
   `aliases`, `store/roster.ts`): the connections an agent speaks through, its principals,
-  and the mind surfaces — an owned account's self-conversation and each principal's DM
-  with the account. Applied to folder-declared agents; explicit `principals` (tests) stay
+  and the mind surfaces — an owned account's self-conversation, the one principal's DM with
+  an account, a steering room — beside the mark the gate left on what was said on one (§4). Applied to folder-declared agents; explicit `principals` (tests) stay
   allow-all unless they pass their own.
   **How far an agent reaches is a setting, `reach`**, read by the law off `config` on every
   event, its own value over the org's. At `org`, which nobody has to say, an agent is a
@@ -4325,7 +4368,7 @@ A row present is a key set, no row is a key inherited, and `null` is a value ("e
 tool", "never sleeps"). An agent's setting resolves `agents.<name>` → `shared.agents` →
 the catalog's constant WHEN IT IS READ (`configOf`, runner.ts), so a change to
 `shared.agents` reaches every agent that does not set the key itself; `mind` is a setting
-like the rest, and the `principals` view resolves it with a `coalesce` over `config`, as
+like the rest, and the `aliases` view resolves it with a `coalesce` over `config`, as
 the law resolves `reach`. A
 `connections.<service>` scope is that connector's knobs, and its standing in the store is
 what makes `liquen start` spawn the connector.
@@ -4457,8 +4500,8 @@ also lists the rooms it always reads, `follow`), `processors` (media→text comm
 `name`/`email`/`phone`, the agent's own: the name it goes by and the handles of the
 account it acts as, the roster's columns; whether that account is a
 member's or the org's is the connection row's fact, §4 — `principals`, the whole list of
-who steers as roster usernames when the derivation of §4 is not wanted, `[]` for nobody,
-`"*"` for anyone writing in its steering room
+who steers as roster usernames, `[]` for nobody, `"*"` for a shared agent, which anyone
+writing in its steering room steers, and none for a person's agent, which that person steers
 — and `mind: false`, a member with no agent of their own), and `connections` (one subsection per connector, OWNED by the
 connector: its `config.ts` declares the defaults and validates its subsection through
 `connectorConfig`, so custom connectors configure identically). `rules` is the

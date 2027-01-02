@@ -436,8 +436,8 @@ export type Log =
       conversation: string,
       kind: NonNullable<Conversation["kind"]>,
     ): Promise<void>;
-    /** Who steers an agent (§4): the entry's list, else the roster when its account is
-     *  the org's, else itself. Live — read off the registry and the connections map. */
+    /** Who steers an agent (§4): the entry's list, else itself, which is its person. `"*"`
+     *  names nobody. Live, off the registry. */
     principalsOf(agentId: string): Promise<string[]>;
     close(): Promise<void>;
   };
