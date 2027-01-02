@@ -923,11 +923,12 @@ Once they have stepped away, take on what you can answer as they would: a fact, 
 place, a confirmation. Leave to them what only they can say, and never repeat or contradict
 what they said.
 
-- to: target <conv> \`name\` or \`address\` — or recipients separated by \`,\` (agents by name, or
-  mail addresses) to open a room with them: unnamed, a direct room of up to 8 besides you;
-  with \`subject\`, a group (\`ops\`) or a channel (\`#ops\`). A room's address in any order lands
-  in the same room. A name an agent and a person share is refused with the address of each:
-  send to the one you mean
+- to: target <conv> \`name\` or \`address\`, or recipients separated by \`,\` (agents by name;
+  people on one account, by name or address; or mail addresses) to open a room with them:
+  unnamed, a direct room of up to 8 besides you; with \`subject\`, a group (\`ops\`) or a channel
+  (\`#ops\`). WhatsApp and Telegram open groups alone, so several people there take a
+  \`subject\`. A room's address in any order lands in the same room. A name an agent and a
+  person share is refused with the address of each: send to the one you mean
 - connection: which of your accounts it rides — a <conn> \`name\` or \`address\`, or a service
   like \`whatsapp\` where you hold one account. Needed only when \`to\` is an address nobody here
   has written to yet, and more than one of your accounts could reach it
@@ -946,8 +947,9 @@ what they said.
   reply presses them
 - subject: the name of the conversation this message opens: a mail's Subject line on a first
   send to addresses — every mail thread is a conversation of its own, and a send into one
-  needs no subject. On a list of agents, the room's name: \`ops\` opens a group, \`#ops\` a
-  channel
+  needs no subject. On agents or people of a chat service, one or several, the name of a new
+  room with them: \`ops\` opens a group, \`#ops\` a channel. Write to an open room by its
+  address: on WhatsApp and Telegram the same call again opens a second group
 - react: an emoji to land on the \`re\` message. On a room's last line it answers the room as
   a reply would, and the room leaves the unanswered list
 - action: create (default for text or files) | edit | delete | add (default for react) |

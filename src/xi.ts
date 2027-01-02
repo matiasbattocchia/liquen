@@ -3139,7 +3139,11 @@ async function wireList(
   const on = new Map<string, Account>(); // the accounts they are on
   for (const p of parts) {
     const person = await personOn(p, self, ports, oneWord, via?.address);
-    const { address, name = person.spoken?.envelope.sender?.name } = person;
+    const { address } = person;
+    // a row found by the chat may be anybody's: its sender names them only when it is them
+    const row = person.spoken?.envelope;
+    const name = person.name ??
+      (row?.sender?.address === address ? row.sender.name : row?.conversation.name);
     members.set(address, name ? landing({ name, address }) : address);
     if (person.spoken) {
       const { service, connection_address: address } = person.spoken.envelope;
@@ -3189,6 +3193,49 @@ async function wireList(
   }
   const { name, kind } = roomOf(subject);
   return { address: "", wire: { ...wire, open: { members: addresses, name, kind } } };
+}
+
+/** Who a person's chat is with, by the address a room there takes them under. A bridge files
+ *  the chat at the person's own; elsewhere the chat has an id, and the person is the one who
+ *  writes in it besides the agent and the account (`T1:U9` writes as `U9`). */
+async function personIn(chat: string, on: Account, ports: XiPorts): Promise<string> {
+  if (MESSENGERS.includes(on.service)) return chat;
+  const rows = await ports.log.read({ conversation: chat, broadcasts: false, limit: NAME_REACH });
+  const own = on.address.slice(on.address.indexOf(":") + 1);
+  const people = new Set(
+    rows.filter((r) => !r.agent).map((r) => r.envelope.sender?.address)
+      .filter((a): a is string => a !== undefined && !sameHandle(a, own)),
+  );
+  if (people.size !== 1) {
+    throw new Error(
+      `${chat} is a chat, and who it is with is not on record: to open a group, give their ` +
+        "address on the service",
+    );
+  }
+  return [...people][0];
+}
+
+/** A group with one person (§9): a `subject` on a send to them, on a wire whose port opens
+ *  rooms, names a room to make with them, as it does on a list. Undefined where it names
+ *  something else: a mail's thread, the chat by the name it already has, or a room of several,
+ *  which no send renames. */
+async function groupWith(
+  address: string,
+  subject: string,
+  on: Partial<Account>,
+  prior: Event | undefined,
+  called: string | undefined,
+  self: { id: string },
+  ports: XiPorts,
+): Promise<Aim | undefined> {
+  const { service, address: account } = on;
+  if (!subject || foldName(subject) === foldName(called ?? "")) return undefined;
+  if (service === undefined || account === undefined) return undefined;
+  if (!ports.rooms?.[service]?.open || shapeOf(address) === "mail") return undefined;
+  if (prior && prior.envelope.conversation.kind !== "direct") return undefined;
+  const via = { service, address: account };
+  const who = prior ? await personIn(address, via, ports) : address;
+  return await wireList([who], subject, via, self, ports);
 }
 
 /** A conversation the log holds, by address: a direct local room is one by its spelling, a
@@ -3811,19 +3858,7 @@ async function settleSend(
   if (home.includes(to)) throw new Error(OWN_MIND);
   const subject = subjectOf(args);
   const aim = await aimOf(to, subject, self, ports, account);
-  if (aim.wire) {
-    // opened by the send itself, after the judgement: the account is known here, the
-    // address is not yet
-    const { service, connection, open, people } = aim.wire;
-    const room = `the ${open.kind} ${open.name ? `"${open.name}" ` : ""}of ` +
-      [...open.members].sort().join(", ");
-    return {
-      target: { service, connection },
-      place: `${room} on ${connection} (${service})`,
-      who: { name: people.join(", "), address: "", kind: open.kind },
-      send: { aim },
-    };
-  }
+  if (aim.wire) return settleOpen(aim, aim.wire);
   const { address } = aim;
   if (aim.local) return await settleLocal(aim, aim.local, subject, account, self, ports);
   const via = await rideOf(aim, account, self, ports);
@@ -3859,6 +3894,12 @@ async function settleSend(
   // the subject names the thread this send opens, and the wire's Re: on a reply is the
   // dispatcher's to spell
   const called = prior?.envelope.conversation.name;
+  // with `re` the send answers a line of the chat, so it stays there
+  if (args.re === undefined) {
+    const on = { service, address: connection };
+    const group = await groupWith(address, subject, on, prior, called ?? aim.name, self, ports);
+    if (group?.wire) return settleOpen(group, group.wire);
+  }
   if (prior && subject && foldName(subject) !== foldName(called ?? "")) {
     throw new Error(
       `${address} is ${called ? `"${called}"` : "unnamed"} — a send carries no rename; a new ` +
@@ -3872,6 +3913,20 @@ async function settleSend(
     place: `${address} on ${connection} (${service})`,
     ...(who ? { who } : {}),
     send: { aim, ...(via ? { via } : {}), ...(prior ? { prior } : {}) },
+  };
+}
+
+/** A send that opens its room on a wire (§9), after the judgement: the account is known here,
+ *  the address is not yet. */
+function settleOpen(aim: Aim, wire: NonNullable<Aim["wire"]>): Settled {
+  const { service, connection, open, people } = wire;
+  const room = `the ${open.kind} ${open.name ? `"${open.name}" ` : ""}of ` +
+    [...open.members].sort().join(", ");
+  return {
+    target: { service, connection },
+    place: `${room} on ${connection} (${service})`,
+    who: { name: people.join(", "), address: "", kind: open.kind },
+    send: { aim },
   };
 }
 

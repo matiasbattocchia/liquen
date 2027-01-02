@@ -3135,6 +3135,147 @@ Deno.test("send: a list of people on a wire opens a room through the port — un
   }
 });
 
+Deno.test("send `subject` at one person opens a group with them where the wire opens rooms; a mail keeps its thread, a group its name, and a reply its chat", async () => {
+  const dir = await Deno.makeTempDir();
+  const log = await orgLog(dir);
+  await log.putAgents([{ agentId: "a1", mind: "mind@a1" }]);
+  await log.upsertConnections([
+    { service: "whatsapp", address: "5491100000000", agentId: "a1", extra: { name: "Sole" } },
+    { service: "slack", address: "T1:U9", agentId: "a1", extra: { name: "Acme" } },
+    { service: "microsoft", address: "me@org.com", agentId: "a1" },
+  ]);
+  const opened: Record<string, unknown>[] = [];
+  const open = (req: { name?: string }) => {
+    opened.push(req);
+    return Promise.resolve({ address: `G${opened.length}`, name: req.name });
+  };
+  const rooms: XiPorts["rooms"] = {
+    whatsapp: { open },
+    slack: { open },
+    microsoft: { open },
+  };
+  type Wire = [service: "whatsapp" | "slack", account: string];
+  const line = (
+    [service, on]: Wire,
+    conversation: { address: string; kind: "direct" | "group"; name?: string },
+    sender: { address: string; name?: string },
+    id: string,
+  ) => log.publish(wireRow(service, on, conversation, sender, `${service}:${id}`));
+  const wa: Wire = ["whatsapp", "5491100000000"];
+  const slack: Wire = ["slack", "T1:U9"];
+  const clau = { address: "5492615550105", kind: "direct" as const, name: "Claudia" };
+  // she never wrote: the chat's only line is the account's own
+  await line(wa, clau, { address: "5491100000000", name: "Sole" }, "1");
+  const rodt = { address: "5492615550164", kind: "direct" as const, name: "Marina" };
+  const hers = await line(wa, rodt, { address: rodt.address, name: "Marina" }, "2");
+  await line(wa, { address: "120363-g", kind: "group", name: "Vecinos" }, clau, "3");
+  await line(slack, { address: "D1", kind: "direct" }, { address: "U1", name: "Vero" }, "4");
+  await line(slack, { address: "D1", kind: "direct" }, { address: "U9", name: "Sole" }, "5");
+  await line(slack, { address: "D3", kind: "direct" }, { address: "U9", name: "Sole" }, "6");
+
+  const send = (input: Record<string, string>) =>
+    ok([{ kind: "tool_use", name: "send", input: { text: "hola", ...input } }], "tool_use");
+  const { transport } = scripted([
+    send({ to: "Claudia", subject: "Consulta legal" }),
+    send({ to: "+54 9 261 555-0199", connection: "sole", subject: "Consulta legal" }),
+    send({ to: "D1", subject: "ops" }),
+    send({ to: "D3", subject: "ops" }),
+    send({ to: "120363-g", subject: "Consulta legal" }),
+    send({ to: rodt.address, subject: "Consulta legal", re: shortId(hers!.id) }),
+    send({ to: "Claudia", subject: "claudia" }),
+    send({ to: "bob@y.com", connection: "me@org.com", subject: "Lunch" }),
+    ok([{ kind: "assistant", text: "listo" }], "end_turn"),
+  ]);
+  const ports: XiPorts = { log, docs: await docsAt(`${dir}/docs`), transport, rooms };
+  const asked: (Target | undefined)[] = [];
+  const config: AgentConfig = {
+    ...CONFIG,
+    gate: (name, _input, target) => {
+      if (name === "send") asked.push(target);
+      return "allow";
+    },
+  };
+  try {
+    await log.publish(principalMsg("armá los grupos"));
+    for (let i = 0; i < 24; i++) await xi(config, ports);
+    const results = (await log.read({ types: ["tool_result"] })).map((e) =>
+      JSON.stringify(e.parts)
+    );
+    assertEquals(results.length, 8);
+    const at = (connection: string) => ({ connection, agent: "a1", kind: "group" });
+    assertEquals(opened, [
+      { ...at("5491100000000"), members: ["5492615550105"], name: "Consulta legal" },
+      { ...at("5491100000000"), members: ["5492615550199"], name: "Consulta legal" },
+      // the chat has an id of its own there: the person is who writes in it
+      { ...at("T1:U9"), members: ["U1"], name: "ops" },
+    ]);
+    // judged before the group exists, on the account it opens on
+    assertEquals(asked[0], { service: "whatsapp", connection: "5491100000000" });
+    assertStringIncludes(results[3], "who it is with is not on record");
+    assertStringIncludes(results[4], "a send carries no rename");
+    assertStringIncludes(results[5], "a send carries no rename");
+    const sent = (await log.read({ types: ["message"] }))
+      .filter((e) => e.agent?.id === "a1" && e.envelope.service !== "local")
+      .map((e) => [e.envelope.service, e.envelope.conversation]);
+    assertEquals(sent, [
+      ["whatsapp", { address: "G1", kind: "group", name: "Consulta legal" }],
+      ["whatsapp", { address: "G2", kind: "group", name: "Consulta legal" }],
+      ["slack", { address: "G3", kind: "group", name: "ops" }],
+      ["whatsapp", clau],
+      ["microsoft", { address: "bob@y.com", name: "Lunch" }],
+    ]);
+  } finally {
+    await log.close();
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("send: the card of a group with one person names them, though the chat's last line is the account's own", async () => {
+  const opened: unknown[] = [];
+  const open = (req: object) => {
+    opened.push(req);
+    return Promise.resolve({ address: "120363-g" });
+  };
+  await scenario(
+    [
+      ok([{
+        kind: "tool_use",
+        name: "send",
+        input: { to: "5492615550105", subject: "Consulta legal", text: "hola!" },
+      }], "tool_use"),
+      ok([{ kind: "assistant", text: "pedí permiso" }], "end_turn"),
+    ],
+    async ({ publish, publishAll, read }) => {
+      const chat = { address: "5492615550105", kind: "direct" as const, name: "Claudia" };
+      const own = { address: "5491100000000", name: "Sole" };
+      await publish(wireRow("whatsapp", "5491100000000", chat, own, "whatsapp:1"));
+      await publish(principalMsg("armá el grupo"));
+      await waitFor(async () => (await read("permission_request")).length === 1);
+      const [card] = cardsOf(await read());
+      assertEquals(card.send, {
+        conversation: { name: "Claudia (5492615550105)", address: "", kind: "group" },
+        subject: "Consulta legal",
+        text: "hola!",
+      });
+      assertEquals(opened, []);
+      await answering({ read, publishAll }, { line: "/y" });
+      await waitFor(async () => (await read("tool_result")).length === 2);
+      assertEquals(opened, [{
+        connection: "5491100000000",
+        agent: "a1",
+        members: ["5492615550105"],
+        name: "Consulta legal",
+        kind: "group",
+      }]);
+    },
+    { gate: (name) => name === "send" ? "ask" : "allow" },
+    [],
+    { rooms: { whatsapp: { open } } },
+    [{ agentId: "a1", mind: "mind@a1" }],
+    [{ service: "whatsapp", address: "5491100000000", agentId: "a1", extra: { name: "Sole" } }],
+  );
+});
+
 Deno.test("send at the principal lands nowhere — refused before it is ever gated", async () => {
   // gating ON, so the test also proves no card is raised: the whole point is that the
   // principal is not asked to approve a message they were already going to receive

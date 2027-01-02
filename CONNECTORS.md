@@ -430,7 +430,8 @@ on its accounts.
 
 A service whose API opens and changes conversations — Slack's `conversations.*`, Graph's
 chats and channels, a bridge's chats — keeps them, and the connector's port
-(`XiPorts.rooms`, one per service) asks it: `open` for `send` to a list of people there,
+(`XiPorts.rooms`, one per service) asks it: `open` for `send` to a list of people there, or
+to one person under a `subject`,
 `members` · `join` · `leave` · `add` · `remove` · `rename` for the `conversation` tool. Each
 leg answers within its call and keeps no queue, so the tool result is the whole outcome
 and a failed call is the model's to make again. What the log holds of a change is the
@@ -772,8 +773,8 @@ nothing of whether anybody is there.
 
 **The rooms** (`XiPorts.rooms`) go through the bridge's `/chats` routes. One person unnamed
 is their own chat, resolved to the address their lines arrive under (`direct` answers it
-alone); a list named by
-`subject` is a group made with those people; a bare list of two or more is refused with the
+alone); one person or
+a list named by `subject` is a group made with those people; a bare list of two or more is refused with the
 way to name it, and so is `#name`, since a bridge makes groups alone. `members`, `add`,
 `remove`, `rename` and `leave` are the platform's own, its refusals passed through, and a
 seat it would not fill fails `add` naming the person. `join` enters a Telegram room by its

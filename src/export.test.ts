@@ -52,6 +52,11 @@ Deno.test("export: one turn as a transcript — thinking, words, each call's ful
       extra: { exec: { exit_code: 0, duration_ms: 12, bytes: 2048 } },
       parts: [{ type: "data", kind: "tool_result", data: { output } }],
     });
+    await put({
+      type: "alarm",
+      extra: { signed_out: { service: "google", address: "ana@x.io" } },
+      parts: [{ type: "text", kind: "alarm", text: "google ana@x.io is signed out" }],
+    });
     const closing = await put({
       type: "message",
       agent: self,
@@ -91,11 +96,13 @@ Deno.test("export: one turn as a transcript — thinking, words, each call's ful
         "````text\na.txt\n```\nb.txt\n````",
         "## Step 2 · ",
         "### Done\n\ntwo files", // the model's heading sits under the document's
+        " signed out\n\ngoogle ana@x.io is signed out",
         "## Checkpoint ",
         "### Open\n- nothing",
       ]
     ) assertStringIncludes(doc, part);
     assert(doc.indexOf("listá") < doc.indexOf("## Step 1"));
+    assert(!doc.includes("⏰")); // no clock fired a sign-out
     // the same turn by its handle, a step's, or a row inside it
     for (const key of [closing.id, shortId("s2"), "s1"]) {
       assertEquals(await exportTurn(log, { agentId: "ana", id: "mind" }, key), doc);

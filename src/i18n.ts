@@ -26,6 +26,8 @@ const TONGUES = {
     system: "system",
     // an unload's label (§5): the turn that writes down a span before a checkpoint folds it
     unload: "agent memorizing...",
+    // an account of the agent's the service signed out (§5)
+    signedOut: (service: string, account: string) => `${account} was signed out of ${service}`,
     // a call below `tools` (§9): the call's line, unnamed
     working: "agent working...",
     approve: "approve",
@@ -121,6 +123,8 @@ const TONGUES = {
     asks: "agente pregunta",
     system: "sistema",
     unload: "agente memorizando...",
+    signedOut: (service: string, account: string) =>
+      `se cerró la sesión de ${account} en ${service}`,
     working: "agente trabajando...",
     approve: "aprobar",
     hint:

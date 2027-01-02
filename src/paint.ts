@@ -42,6 +42,7 @@ import {
   outcomeLine,
   ownVoice,
   shortId,
+  signedOutOf,
   SILENCE,
   silent,
   textOf,
@@ -542,12 +543,14 @@ function viaOf(e: Event): { service?: string } | undefined {
   return (e.extra?.via ?? undefined) as { service?: string } | undefined;
 }
 
-/** A fired alarm, as a row: when, and the lines it reminds of. */
+/** An alarm, as a row: a fired one is when, and the lines it reminds of; a sign-out is when,
+ *  and the account. */
 function alarmRow(e: AlarmEvent, stamp: (ts: string) => string): string {
   // the harness's own wake, the way a checkpoint is the harness's own write
   const span = unloadOf(e);
   if (span) return `${stamp(e.ts)}${DIM}≡ unload since ${shortId(span.since)}${RESET}`;
-  return `${stamp(e.ts)}${YELLOW}⏰ ${e.parts[0]?.text ?? ""}${RESET}`;
+  const mark = signedOutOf(e) ? "" : "⏰ "; // the clock is a wake's
+  return `${stamp(e.ts)}${YELLOW}${mark}${e.parts[0]?.text ?? ""}${RESET}`;
 }
 
 /** The answer, as a row of its own: what was decided and how far it reaches, in the

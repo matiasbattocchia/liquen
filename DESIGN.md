@@ -1306,7 +1306,8 @@ cli/ui: native local conversations, through the door (§9) — the socket proves
     which names the call, at every level), a
     model call that failed past its retries (what kept it: the model unreached, overloaded,
     or refusing the request, then the provider's own sentence, once until the model answers
-    again, since every arrival wakes a mind whose last call failed), a fired wake (`⏰` and the agent's note), a turn the principal cut (under their
+    again, since every arrival wakes a mind whose last call failed), a fired wake (`⏰` and the agent's note), an account
+    of the agent's signed out, in the org's tongue, a turn the principal cut (under their
     `/cancel`, which crosses as their line). An unload notice crosses as
     `[agent memorizing...]` unless presence is `off` or the stretch it ends was the
     world's, not asked for. A checkpoint written is the
@@ -2634,7 +2635,8 @@ with a time bound.
   the room as the agent's own line, so the member just added reads it where it happened.
   The line wakes nobody: what the adder says next does. A direct room is its
   members and takes no change. A wire's rooms are the wire's, reached through its rooms
-  port (§9): `send` to a list of people there opens one on the account, through the port,
+  port (§9): `send` to a list of people there, or to one with a `subject` that names the
+  room, opens one on the account, through the port,
   and the same verbs change it through the same port, as the agent on that account —
   nothing is said here, the wire says it. A wire with no port keeps its rooms.
   (The Slack membership mirror, landed 2026-08-12, fills the same rows from the wire —

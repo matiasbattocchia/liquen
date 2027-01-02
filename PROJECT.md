@@ -10071,6 +10071,31 @@ has been connected at `full`.
 Left as they are: the Slack bot, the accounts of an org's own connectors, and a number on an
 official API, whose 24-hour window would cut the mirror short.
 
+### A group with one person, and a sign-out that is no reminder (2027-01-02) — FIXED
+
+On 2 Dec the principal asked for a WhatsApp group with one neighbour, named, and the agent
+answered that it could not: `send` opened a room on a wire for a list alone, and a `subject`
+on a send to one person was refused as a rename of their chat. A person nobody had written to
+was worse off: the send went to their chat and the subject to its name.
+
+- A `subject` on a send to one person, where the wire's port opens rooms, opens a group (or a
+  `#channel`) with them, as it does on a list (`groupWith`). It is judged before the group
+  exists, on the card that names who is in it. A mail's subject is its thread's still, a group
+  takes no rename from a send, and with `re` the send is a line in the chat it answers.
+- On Slack and Teams a chat has an id of its own, so the person is the one who writes in it
+  besides the account; where that is not one person, the send is refused and asks for their
+  address.
+- The card named each person by the sender of the newest row found for them, so somebody who
+  had never answered went by the account's own name. A row names them only when they wrote it;
+  else the chat's name does.
+- The `send` doc said "agents by name, or mail addresses", and now names the people of an
+  account too.
+- A sign-out crossed to a surface as a fired wake, `⏰` and the model's English. It has words of
+  its own in each tongue (`signedOut`), and the REPL and the export draw it with no clock.
+
+Not run live: a group of one on a bridge. Still open: a group's invite link, which the bridge
+answers on no route.
+
 ### What is open (2026-10-20)
 
 Every open note from 2026-09-26 on was read against the code at 0.1.63, with the older ones

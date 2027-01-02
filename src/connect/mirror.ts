@@ -71,6 +71,7 @@ import {
   isLate,
   reactionOf,
   shortId,
+  signedOutOf,
   silenced,
   silent,
   unloadOf,
@@ -692,8 +693,8 @@ const under = (tag: string, said: string, files: Part[]) => ({
  *  `[agent asks] …` for a gate waiting on the principal, `[via <surface>] …` for a
  *  principal's own words replayed as output — `[<username> via <surface>]` on a surface
  *  that is another principal's — a `/y`, a `/n`, a `/cancel` among them — and `[system] …`
- *  for what the harness says there: a failure, a wake, an unload, a cut turn, a room joining
- *  or leaving the mind. Null ⇒ nothing to say
+ *  for what the harness says there: a failure, a wake, a sign-out, an unload, a cut turn, a
+ *  room joining or leaving the mind. Null ⇒ nothing to say
  *  there: a checkpoint (the presence line said the mind was compacting), a result that
  *  went fine, an approved call's included (the card asked for it, the `/y` gave it), a
  *  call refused (its `/n` said so) or cut (its `/cancel` said so), a settlement (the line that gave it said so; its row
@@ -746,6 +747,11 @@ async function ccParts(
     return level === "off" || !asked
       ? null
       : same([{ type: "text", kind: "text", text: `\`[${w.unload}]\`` }]);
+  }
+  const out = signedOutOf(e);
+  if (out) {
+    const said = w.signedOut(out.service, out.address);
+    return same([{ type: "text", kind: "text", text: `\`[${w.system}]\` ${said}` }]);
   }
   if (e.type === "alarm") {
     // a reminder of the agent's own lines, handed back: what the turn after it acts on, in

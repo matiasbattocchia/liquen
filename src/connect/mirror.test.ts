@@ -1270,6 +1270,13 @@ Deno.test("mirror fan-out: a wake, an unload and a failure cross as `[system]`; 
           },
         },
       );
+      // an account signed out is no reminder: its line names it, in the org's tongue
+      await harness(
+        "alarm",
+        [{ type: "text", kind: "alarm", text: "google ana@x.io is signed out" }],
+        {},
+        { signed_out: { service: "google", address: "ana@x.io" } },
+      );
       await harness("tool_result", [{
         type: "data",
         kind: "tool_result",
@@ -1304,10 +1311,11 @@ Deno.test("mirror fan-out: a wake, an unload and a failure cross as `[system]`; 
           is_error: true,
         },
       }], { ref_id: "u5", turn_id: "t3" });
-      await waitFor(async () => (await inConv("549")).length === 5);
+      await waitFor(async () => (await inConv("549")).length === 6);
       assertEquals((await inConv("549")).map(textOf), [
         "`[agente memorizando...]`",
         "`[sistema]` ⏰ 19 Nov recordarle a Mecha el mail",
+        "`[sistema]` se cerró la sesión de ana@x.io en google",
         "`[sistema]` ✗ Command exited with code 1",
         "`[sistema]` ✗ send(to: Vivian) — the bridge is down",
         '`[sistema]` ✗ …{status: 404, body: "not found"}\nCommand exited with code 1',

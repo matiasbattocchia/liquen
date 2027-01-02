@@ -639,6 +639,21 @@ Deno.test("a fired wake paints its note, live and reopened alike", () => {
   assertEquals(seen.trimEnd(), "2 Oct 17:56 ⏰ recordarle a Mecha el mail\n\n⚙ search(549)");
 });
 
+// a sign-out is the harness's alarm too, and no clock fired it
+Deno.test("a sign-out paints its account with no clock on it", () => {
+  const s = surface();
+  s.p.event({
+    id: "a1",
+    ts: "2026-10-02T20:56:23Z",
+    type: "alarm",
+    payload: {},
+    extra: { signed_out: { service: "google", address: "ana@x.io" } },
+    envelope: { service: "local", connection_address: "default", conversation: { address: HOME } },
+    parts: [{ type: "text", kind: "alarm", text: "google ana@x.io is signed out" }],
+  } as unknown as Event);
+  assertEquals(plain(s.screen()).trimEnd(), "2 Oct 17:56 google ana@x.io is signed out");
+});
+
 // a refusal reads as the principal's `/n` and the row under it: their reason is their line,
 // and the call it refused never ran, so no outcome follows. A cut turn reads as their
 // `/cancel` — a Ctrl-C, typed nowhere, included — and nothing under it: the row is the cut,

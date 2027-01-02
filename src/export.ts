@@ -16,7 +16,7 @@ import type { UsageRow } from "./store/log.ts";
 import type { KeptRequest, Requests } from "./store/requests.ts";
 import type { ExecRecord } from "./xi.ts";
 import { describeCall, lineOf } from "./describe.ts";
-import { errorTextOf, hhmm, ownVoice, shortId, textOf, unloadOf } from "./render.ts";
+import { errorTextOf, hhmm, ownVoice, shortId, signedOutOf, textOf, unloadOf } from "./render.ts";
 import { sessionAddress } from "./session.ts";
 import {
   count,
@@ -207,6 +207,10 @@ export function transcript(
     const span = unloadOf(e);
     if (span) {
       out.push("", `## ≡ ${hhmm(e.ts, zone)} unload since ${shortId(span.since)}`);
+      continue;
+    }
+    if (signedOutOf(e)) {
+      out.push("", `## ${hhmm(e.ts, zone)} signed out`, "", textOf(e));
       continue;
     }
     if (e.type === "alarm") {
