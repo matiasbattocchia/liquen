@@ -547,8 +547,6 @@ principal. Anyone else's DM is the shared inbox's.
 - **The phone is the key.** When the roster changes or drops a member's phone, their records
   on shared accounts go with it, whichever path wrote the change. Their next line opens the
   mirror again if the classifier still knows them.
-- **`reach: own` changes nothing here.** Such an agent is steered from the org's number and
-  reads none of its inbox.
 
 ## 4. Hidden for good
 
@@ -578,8 +576,7 @@ stands today. It takes no `self`. With `full`, `readsTeams` takes the shared gra
 - **Anyone else's DM is read by nobody,** a member's whose agent never ran included, as with
   the Slack bot.
 - **A channel named after an agent is its steering room,** found by the account's own listing
-  of channels: a channel's one subscription may belong to another grant. An agent at
-  `reach: own` gets none, as on Slack.
+  of channels: a channel's one subscription may belong to another grant.
 - **A group chat never steers,** whatever its name. An outsider may be able to start one and
   add the account.
 - **The rest is the shared inbox,** other channels and group chats, as the Slack bot's are.
