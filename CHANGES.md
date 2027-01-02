@@ -464,7 +464,7 @@ None of these is part of the batch until it is settled.
 
 Decided 1 and 2 Jan 2027, apart from the wakes: either batch may land first. An org may
 give out one WhatsApp or Telegram account as its contact, and a member who writes there
-steers their own agent. The eight below are settled. What is still open closes the batch.
+steers their own agent. All nine below are settled.
 
 1. Group steering requires a group. An agent with one principal is steered by DM, and one
    with more only from a room.
@@ -479,11 +479,13 @@ steers their own agent. The eight below are settled. What is still open closes t
    unless the sign-in says otherwise.
 7. On a shared account that mirrors, a member's DM steers the agent of the same name.
 8. A mirrored conversation is out of band. What was said there stays hidden for good.
+9. Teams follows Slack. A shared Microsoft account connected as `full` takes a member's DM
+   and hosts steering rooms, in channels alone.
 
 | Channel | An agent with one principal | An agent with more, or `"*"` |
 |---|---|---|
 | Slack | the DM with oneself, the DM with the bot, its steering room | its steering room |
-| Teams | the chat with oneself, the DM with its own account | nowhere |
+| Teams | the chat with oneself, the DM with its own account, the DM with the org's, its steering room | its steering room |
 | WhatsApp, Telegram | the chat with oneself, the DM with its own account, the DM with the org's | nowhere |
 | Mail, calendar | nowhere | nowhere |
 | Terminal | its socket | its socket |
@@ -509,6 +511,8 @@ states nothing needs its `"*"`, or it answers to itself alone. In the files of t
 `dubiku` and `sonar` state theirs, and `chiche` in `vibes` needs the line if it is shared.
 
 ## 2. A shared account's mode
+
+On WhatsApp and Telegram. §5 has Microsoft's.
 
 | Mode | A member's DM | Everyone else |
 |---|---|---|
@@ -559,16 +563,31 @@ later carries no mark.
 On an owned account turned to `others`, the lines mirrored until then stay hidden too. Rows
 from before the batch are left as they are.
 
-## 5. Docs
+## 5. Teams on a shared account
+
+| Mode | Mail and calendar | Teams |
+|---|---|---|
+| `others` | the shared inbox | not read |
+| `full` | the shared inbox | read, and it steers |
+
+A shared Microsoft row that carries no mark reads as `others`, which is how every one of them
+stands today. It takes no `self`. With `full`, `readsTeams` takes the shared grant too.
+
+- **A member's DM with the account steers their own agent,** by the rules of §3. The roster's
+  email does here what the phone does there.
+- **Anyone else's DM is read by nobody,** a member's whose agent never ran included, as with
+  the Slack bot.
+- **A channel named after an agent is its steering room,** found by the account's own listing
+  of channels: a channel's one subscription may belong to another grant. An agent at
+  `reach: own` gets none, as on Slack.
+- **A group chat never steers,** whatever its name. An outsider may be able to start one and
+  add the account.
+- **The rest is the shared inbox,** other channels and group chats, as the Slack bot's are.
+
+No org of ours has a shared Teams account, so this lands without a live run.
+
+## 6. Docs
 
 DESIGN §4: the surface shapes and their table, workspaces and open networks, whose account,
 the modes, and who steers. CONNECTORS: the mode section, which says a shared account takes
-none. The catalog's words on `principals`, and the help of both doors.
-
-## Open
-
-- **Teams in step with Slack.** The shared Microsoft account would read Teams again: a
-  member's DM with it steers their own agent, and a channel named after an agent is its
-  steering room. Channels alone, since an outsider may be able to start a group chat and add
-  the account. Its mail and calendar are read as they are now and steer nobody. Still to
-  settle is whether this joins the batch, and what tells a shared account to read Teams.
+none. The catalog's words on `principals`, and the help of the three doors.
